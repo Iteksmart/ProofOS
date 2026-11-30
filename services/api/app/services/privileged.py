@@ -5,7 +5,31 @@ import hmac
 from fastapi import HTTPException
 from app.core.proof import emit
 from app.core.security import actor_of
-from app.models.models import AccessGrant
+from app.models.models import AccessGrant, User
+
+
+def terminal_approval(db, org_id, user_id, device_id):
+    """Dual control for interactive terminals.
+
+    Returns (mode, grant). "approved": a second person approved a live grant. "single_operator": the
+    organization has no other admin/manager who could approve, which is recorded in the proof.
+    Raises 403 when a second approver exists and no live grant does.
+    """
+    rows = db.query(AccessGrant).filter(AccessGrant.org_id == org_id, AccessGrant.requester_id == user_id,
+        AccessGrant.capability == "terminal", AccessGrant.target_id == device_id, AccessGrant.status == "approved").all()
+    for grant in rows:
+        if grant.expires_at and utc(grant.expires_at) > datetime.now(timezone.utc):
+            return "approved", grant
+    role = db.query(User.role).filter(User.id == user_id).scalar()
+    other = db.query(User.id).filter(User.org_id == org_id, User.id != user_id, User.role.in_(["admin", "manager"])).first()
+    if role in {"admin", "manager"} and not other:
+        return "single_operator", None
+    raise HTTPException(status_code=403, detail="terminal access needs a time-limited grant approved by a second admin or manager")
+
+
+def grant_is_live(db, grant_id):
+    grant = db.get(AccessGrant, grant_id)
+    return bool(grant and grant.status == "approved" and grant.expires_at and utc(grant.expires_at) > datetime.now(timezone.utc))
 
 
 def utc(value):

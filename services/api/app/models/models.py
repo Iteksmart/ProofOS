@@ -404,6 +404,7 @@ class MonitorDefinition(Base):
     """A saved, scheduled probe: ICMP ping, TCP port, HTTP or SNMP GET."""
 
     __tablename__ = "monitor_definitions"
+    run_from: Mapped[str] = mapped_column(String(10), default="server", server_default="server")  # server | agent
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
     device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), nullable=True, index=True)

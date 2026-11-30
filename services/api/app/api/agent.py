@@ -16,8 +16,8 @@ from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit, public_key_hex
 from app.core.security import agent_actor, require_agent, verify_agent
-from app.models.models import Device, ScriptRun
-from app.services import agent_jobs
+from app.models.models import Device, MonitorDefinition, ScriptRun
+from app.services import agent_jobs, monitoring, probes
 
 router = APIRouter()
 
@@ -69,6 +69,38 @@ def output(run_id: int, payload: OutputIn, request: Request, db: Session = Depen
         raise HTTPException(status_code=409, detail="run is not running")
     agent_jobs.append_output(db, run, payload.chunk)
     return {"cancel": run.status == "cancelling"}
+
+
+class MonitorResultIn(BaseModel):
+    status: str = Field(pattern=r"^(ok|critical|unknown)$")
+    latency_ms: float = Field(default=0, ge=0, le=600000)
+    detail: str = Field(default="", max_length=300)
+    value: str | None = Field(default=None, max_length=300)
+
+
+@router.get("/monitors")
+def agent_monitors(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """Due monitors this endpoint runs, signed so a forged list cannot make it probe a network."""
+    now = dt.datetime.now(dt.timezone.utc)
+    items = []
+    for m in db.query(MonitorDefinition).filter(MonitorDefinition.device_id == device_id,
+            MonitorDefinition.run_from == "agent", MonitorDefinition.enabled.is_(True)).all():
+        last = m.last_run_at if m.last_run_at is None or m.last_run_at.tzinfo else m.last_run_at.replace(tzinfo=dt.timezone.utc)
+        if last is None or (now - last).total_seconds() >= max(30, m.interval_s):
+            items.append({"id": m.id, "kind": m.kind, "host": m.host, "port": m.port, "url": m.url,
+                          "expect_status": m.expect_status, "snmp_oid": m.snmp_oid, "snmp_community": m.snmp_community})
+    env = {"purpose": agent_jobs.MONITORS_PURPOSE, "device_id": device_id, "monitors": items,
+           "issued_at": now.isoformat(), "expires_at": (now + dt.timedelta(minutes=5)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+@router.post("/monitors/{monitor_id}/result")
+def agent_monitor_result(monitor_id: int, payload: MonitorResultIn, request: Request, db: Session = Depends(get_db)):
+    m = db.get(MonitorDefinition, monitor_id)
+    if not m or m.run_from != "agent":
+        raise HTTPException(status_code=404, detail="monitor not found")
+    verify_agent(request, db, m.device_id)
+    return monitoring.apply_result(db, m, probes.ProbeResult(payload.status, payload.latency_ms, payload.detail, payload.value))
 
 
 @router.get("/release")

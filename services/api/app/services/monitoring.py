@@ -77,10 +77,14 @@ def probe(m: MonitorDefinition) -> probes.ProbeResult:
 
 
 def run_definition(db: Session, m: MonitorDefinition) -> dict:
-    """Run one monitor, record the result, and raise or resolve its alert."""
+    """Run one monitor from the server, record the result, and raise or resolve its alert."""
+    return apply_result(db, m, probe(m))
+
+
+def apply_result(db: Session, m: MonitorDefinition, result: probes.ProbeResult) -> dict:
+    """Record a result (from the server or an agent) and raise or resolve the monitor's alert."""
     from app.services.notifier import send_alert
 
-    result = probe(m)
     status = result.status
     if status == "ok" and m.threshold_ms and result.latency_ms > m.threshold_ms:
         status = "warning"
@@ -117,7 +121,7 @@ def run_definition(db: Session, m: MonitorDefinition) -> dict:
 def due(db: Session, now: dt.datetime | None = None) -> list[MonitorDefinition]:
     now = now or _now()
     out = []
-    for m in db.query(MonitorDefinition).filter(MonitorDefinition.enabled.is_(True)).all():
+    for m in db.query(MonitorDefinition).filter(MonitorDefinition.enabled.is_(True), MonitorDefinition.run_from == "server").all():
         last = _aware(m.last_run_at)
         if last is None or (now - last).total_seconds() >= max(30, m.interval_s):
             out.append(m)

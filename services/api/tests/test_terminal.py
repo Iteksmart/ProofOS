@@ -80,3 +80,31 @@ def test_terminal_refusals(auth_client):
     with c.websocket_connect(f"/v1/ws/terminal/{dev['id']}?session={session['token']}&token={token}") as ws:
         assert "not connected" in json.loads(ws.receive_text())["reason"]
     assert c.get(f"/v1/remote/{session['session_id']}/recording").status_code == 409
+
+
+def test_terminal_needs_a_second_person_and_revoke_ends_it(auth_client, monkeypatch):
+    from app.api import terminal
+
+    monkeypatch.setattr(terminal, "GRANT_RECHECK_SECONDS", 0.1)
+    c, org_id, token = auth_client
+    dev, agent = _device(c, org_id, "term-dual")
+    c.post("/v1/auth/users", json={"org_id": org_id, "email": "second-term@proofos.dev", "password": "a-long-test-password", "role": "manager"})
+    other = c.post("/v1/auth/login", json={"email": "second-term@proofos.dev", "password": "a-long-test-password"}).json()["access_token"]
+    second = {"Authorization": f"Bearer {other}"}
+    url = f"/v1/remote/devices/{dev['id']}/remote-session"
+
+    refused = c.post(url, json={"kind": "console"})
+    assert refused.status_code == 403 and "second" in refused.json()["detail"]
+    grant = c.post("/v1/access", json={"capability": "terminal", "target_id": dev["id"], "reason": "investigate disk alert"}).json()
+    assert c.post(f"/v1/access/{grant['id']}/approve").status_code == 403  # not your own
+    assert c.post(f"/v1/access/{grant['id']}/approve", headers=second).status_code == 200
+    session = _console(c, dev["id"])
+
+    with c.websocket_connect(f"/v1/agent/ws?device_id={dev['id']}", headers=agent) as agent_ws:
+        agent_ws.receive_text()
+        with c.websocket_connect(f"/v1/ws/terminal/{dev['id']}?session={session['token']}&token={token}") as browser:
+            assert json.loads(agent_ws.receive_text())["type"] == "term.open"
+            assert c.post(f"/v1/access/{grant['id']}/revoke", headers=second).status_code == 200
+            assert "revoked" in json.loads(browser.receive_text())["reason"]
+        assert json.loads(agent_ws.receive_text())["type"] == "term.close"
+    assert c.post(url, json={"kind": "console"}).status_code == 403

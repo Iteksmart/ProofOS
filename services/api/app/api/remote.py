@@ -13,6 +13,7 @@ from app.core.security import actor_of, get_current_user
 from app.models.models import Device, RemoteSession
 from app.schemas.schemas import RemoteSessionIn, RemoteSessionOut
 from app.services.execution import queue_command
+from app.services.privileged import terminal_approval
 
 settings = get_settings()
 router = APIRouter()
@@ -38,7 +39,11 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
     _scope(user, dev.org_id)
-    if user.role not in {"admin", "manager"}:
+    if payload.kind == "console":
+        if user.role not in {"admin", "manager", "engineer"}:
+            raise HTTPException(status_code=403, detail="staff only for remote sessions")
+        terminal_approval(db, dev.org_id, user.id, device_id)
+    elif user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only for remote sessions")
     token = _secrets.token_urlsafe(24)
     s = RemoteSession(org_id=dev.org_id, device_id=device_id, kind=payload.kind, provider=payload.provider, token=token)

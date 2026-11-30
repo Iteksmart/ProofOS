@@ -177,3 +177,26 @@ agent tests, full Playwright suite), report `scripts/ci-reports/20261130-165907-
 - **MeshCentral / Tactical RMM** — browser terminal with session recording:
   adopted, with signed envelopes and a proof record as the difference.
 - **NetLock RMM** — remote event-log viewer: not built yet; next candidate.
+
+## 30 November, second round: toward 9
+
+Evidence: all 12 local gates pass (157 API tests, 16 agent tests, Playwright
+suite), report `scripts/ci-reports/20261130-172551-6cdd517.json`. Scores are our
+own judgement, not a benchmark.
+
+| Area | Before | Now | What changed | Needed for 9 |
+| --- | :-: | :-: | --- | --- |
+| Active monitoring | 8 | **9** | Monitors can run from an endpoint's agent (signed monitor list, agent 2.3.0), reaching networks the server cannot; new service-running check (verified with `sc query` on Windows 11) | Next: SNMP v3 and traps. Agent-run monitors are covered by tests, not yet by a live enrolled agent |
+| Privileged access | 6 | **8** | Terminals need a time-limited grant approved by a second person; revoking or expiring it ends the live session. An organization with no second admin/manager is allowed and recorded as `single_operator` | Credential injection and automatic secret rotation |
+| Endpoint management | 8 | **8.5** | Event-log and service viewer through signed jobs with fixed, validated commands (event query run on Windows 11; Linux path not run live) | Signed MSI/pkg installers, subnet discovery |
+| PSA / ITSM | 8 | **8.5** | Emailed 24-hour portal sign-in links without account enumeration (needs SMTP); change calendar. QuickBooks/Xero CSV export already existed and was missed in the earlier rating | API sync with accounting systems |
+| Remote access | 7 | **7.5** | Dual control on terminals; request access from the device page | Graphical desktop inside the console with recording and file transfer (needs a running MeshCentral) |
+| Device posture | 7 | 7 | No change | Entra ID / Okta compliance hand-off (needs an identity tenant) |
+| Patch management | 8 | 8 | No change | Vendor catalogue, rings, macOS, live validation |
+| Logs, metrics and traces | 6 | 6 | No change | OTLP metrics, long retention, query language |
+| AI troubleshooting and remediation | 7 | 7 | No change | Published fault benchmark |
+| Ease of use | 7 | 7 | No change | Shared layout on older views, setup wizard, user testing |
+| Verifiable evidence | 10 | 10 | | |
+| Scale, maturity, certifications | 2 | 2 | No change | Cannot reach 9 through code: needs load tests, HA, SOC 2, customers and time |
+
+Average: 7.0 to **7.4**.

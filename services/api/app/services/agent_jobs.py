@@ -26,6 +26,7 @@ from app.models.models import Script, ScriptRun
 log = logging.getLogger("proofos.agent")
 
 JOB_PURPOSE = "proofos.agent.job.v1"
+MONITORS_PURPOSE = "proofos.agent.monitors.v1"
 RELEASE_PURPOSE = "proofos.agent.release.v1"
 JOB_TTL = dt.timedelta(hours=24)  # queued jobs older than this are never executed
 DEFAULT_TIMEOUT = 600

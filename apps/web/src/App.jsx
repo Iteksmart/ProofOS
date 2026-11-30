@@ -8,7 +8,7 @@ import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, Thresholds
 import { BillingPage, CustomersPage, TicketAssist } from "./Psa";
 import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
-import { ChangesPage, KnowledgeSuggestions, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
+import { ChangesPage, Diagnostics, KnowledgeSuggestions, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -1232,6 +1232,7 @@ export default function App() {
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
                   <CommandConsole api={api} device={selDevice} canWrite={canWrite} />
                   <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />
+                  <Diagnostics api={api} device={selDevice} canWrite={canWrite} />
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
                   <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>

@@ -231,7 +231,7 @@ export function PortalApp({ apiBase }) {
     if (portalToken) load(); else setError("This page needs the private link your service provider sent you.");
   }, []);
 
-  if (!me) return <main className="portal-shell"><div className="card portal-card"><h1>Support portal</h1>{error ? <p role="alert">{error}</p> : <p className="ops-muted">Loading…</p>}</div></main>;
+  if (!me) return <main className="portal-shell"><div className="card portal-card"><h1>Support portal</h1>{error ? <><p role="alert">{error}</p><EmailLinkForm apiBase={apiBase} /></> : <p className="ops-muted">Loading…</p>}</div></main>;
   const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(n);
   return (
     <main className="portal-shell">
@@ -267,4 +267,21 @@ export function PortalApp({ apiBase }) {
       </section>
     </main>
   );
+}
+
+function EmailLinkForm({ apiBase }) {
+  const [email, setEmail] = useState("");
+  const [note, setNote] = useState("");
+  async function send(e) {
+    e.preventDefault();
+    try {
+      const r = await fetch(apiBase + "/v1/portal/request-link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+      setNote((await r.json()).detail || "Request sent.");
+    } catch { setNote("Could not reach the server. Try again."); }
+  }
+  return <form className="ops-connect-form" onSubmit={send}>
+    <label>Your work email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+    <button className="ops-button primary" type="submit">Email me a sign-in link</button>
+    {note && <p role="status">{note}</p>}
+  </form>;
 }

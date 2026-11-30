@@ -9,12 +9,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, executor, inventory, jobs, updater
+from proofos_agent import __version__, executor, inventory, jobs, monitors, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -209,6 +209,23 @@ class Agent:
             else:
                 break
 
+    # ---------------------------------------------------------------- monitors
+    def run_monitors(self) -> None:
+        r = self.http.get("/v1/agent/monitors", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            due = jobs.check_monitors(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("monitor list rejected: %s", exc)
+            return
+        for item in due:
+            result = monitors.run(item)
+            self.http.post(f"/v1/agent/monitors/{item['id']}/result", json={"status": result.status,
+                "latency_ms": result.latency_ms, "detail": result.detail[:300],
+                "value": None if result.value is None else str(result.value)[:300]})
+
     # ---------------------------------------------------------------- loop
     def heartbeat(self) -> None:
         data = inventory.inventory()
@@ -220,7 +237,8 @@ class Agent:
     def run_forever(self) -> int:
         log.info("ProofOS agent %s device=%s api=%s", __version__, self.cfg.device_id, self.cfg.api)
         threading.Thread(target=self.push_loop, name="push", daemon=True).start()
-        next_beat = next_inventory = next_poll = 0.0
+        next_beat = next_inventory = next_poll = next_monitors = 0.0
+        monitor_run = None
         next_update = time.monotonic() + 300
         backoff = self.cfg.interval
         while not self.stop.is_set():
@@ -229,6 +247,9 @@ class Agent:
                 if now >= next_beat:
                     self.heartbeat()
                     next_beat = now + self.cfg.interval
+                if now >= next_monitors and (monitor_run is None or monitor_run.done()):
+                    monitor_run = self.pool.submit(self.run_monitors)  # off the loop: probes can take seconds
+                    next_monitors = now + 30
                 if now >= next_inventory:
                     try:
                         self.http.post(f"/v1/devices/{self.cfg.device_id}/inventory", json=inventory.detailed_inventory(), timeout=60).raise_for_status()

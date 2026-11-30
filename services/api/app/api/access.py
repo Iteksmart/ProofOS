@@ -14,7 +14,7 @@ router = APIRouter()
 
 
 class GrantIn(BaseModel):
-    capability: Literal["device_command", "vault_reveal"]
+    capability: Literal["device_command", "vault_reveal", "terminal"]
     target_id: int = Field(gt=0)
     command: str = Field(default="", max_length=10000)
     reason: str = Field(min_length=10, max_length=1000)
@@ -40,13 +40,13 @@ def listing(db: Session = Depends(get_db), user=Depends(get_current_user)):
 
 @router.post("", status_code=201)
 def request_grant(payload: GrantIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    model = Device if payload.capability == "device_command" else Secret
+    model = Secret if payload.capability == "vault_reveal" else Device
     if not db.query(model).filter(model.id == payload.target_id, model.org_id == user.org_id).first():
         raise HTTPException(status_code=404, detail="target not found in organization")
     if payload.capability == "device_command" and not payload.command.strip():
         raise HTTPException(status_code=422, detail="exact command required")
-    if payload.capability == "vault_reveal" and payload.command:
-        raise HTTPException(status_code=422, detail="command is not applicable to a vault grant")
+    if payload.capability != "device_command" and payload.command:
+        raise HTTPException(status_code=422, detail="command is not applicable to this grant")
     row = AccessGrant(org_id=user.org_id, requester_id=user.id, **payload.model_dump())
     db.add(row)
     db.flush()

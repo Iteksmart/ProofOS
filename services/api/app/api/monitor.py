@@ -211,7 +211,8 @@ from app.models.models import AlertMute, MonitorDefinition
 
 class MonitorIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    kind: Literal["ping", "tcp", "http", "snmp"]
+    kind: Literal["ping", "tcp", "http", "snmp", "service"]
+    run_from: Literal["server", "agent"] = "server"
     device_id: int | None = None
     host: str = Field(default="", max_length=255)
     port: int = Field(default=0, ge=0, le=65535)
@@ -226,6 +227,10 @@ class MonitorIn(BaseModel):
 
     @model_validator(mode="after")
     def _shape(self):
+        if self.run_from == "agent" and not self.device_id:
+            raise ValueError("choose the endpoint that runs this monitor")
+        if self.kind == "service" and (self.run_from != "agent" or not self.host):
+            raise ValueError("service monitors run on an agent and need a service name in host")
         if self.kind in ("ping", "tcp", "snmp") and not self.host:
             raise ValueError("host is required")
         if self.kind == "tcp" and not self.port:

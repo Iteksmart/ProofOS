@@ -32,6 +32,10 @@ def send_password_reset_email(user) -> None:
         "If you did not request this, you can ignore this message."
     )
 
+    deliver(message)
+
+
+def deliver(message: EmailMessage) -> None:
     if settings.smtp_port == 465:
         with smtplib.SMTP_SSL(
             settings.smtp_host, settings.smtp_port, timeout=10, context=ssl.create_default_context()

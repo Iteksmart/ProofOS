@@ -275,8 +275,8 @@ export function AccessPage({ api, orgId, devices, users, claims }) {
   useEffect(() => { load(); const timer = setInterval(() => tick((n) => n + 1), 15000); return () => clearInterval(timer); }, [orgId]);
 
   async function act(fn, message) { setError(""); setNotice(""); try { await fn(); if (message) setNotice(message); await load(); } catch (e) { setError(e.message); } }
-  const targets = form.capability === "device_command" ? devices.map((d) => [d.id, d.hostname]) : secrets.map((s) => [s.id, s.name]);
-  const targetName = (g) => (g.capability === "device_command" ? devices.find((d) => d.id === g.target_id)?.hostname : secrets.find((s) => s.id === g.target_id)?.name) || `#${g.target_id}`;
+  const targets = form.capability !== "vault_reveal" ? devices.map((d) => [d.id, d.hostname]) : secrets.map((s) => [s.id, s.name]);
+  const targetName = (g) => (g.capability !== "vault_reveal" ? devices.find((d) => d.id === g.target_id)?.hostname : secrets.find((s) => s.id === g.target_id)?.name) || `#${g.target_id}`;
   const who = (id) => users.find((u) => u.id === id)?.email || (id === me ? "You" : `User #${id}`);
   const live = (g) => g.status === "approved" && new Date(g.expires_at).getTime() > Date.now();
   const pending = grants.filter((g) => g.status === "pending");
@@ -296,8 +296,8 @@ export function AccessPage({ api, orgId, devices, users, claims }) {
 
       <form className="card ops-connect-form access-form" onSubmit={(e) => { e.preventDefault(); act(async () => { await api("/v1/access", { method: "POST", body: JSON.stringify({ capability: form.capability, target_id: Number(form.target_id), command: form.capability === "device_command" ? form.command : "", reason: form.reason, minutes: Number(form.minutes) }) }); setForm({ ...form, target_id: "", command: "", reason: "" }); }, "Request submitted. It grants nothing until a different admin or manager approves it."); }}>
         <div><h2>Request access</h2><p>{privileged ? "Admins and managers already hold these capabilities; a request is useful for a recorded, time-boxed exception." : "State exactly what you need and why. The approver sees this text."}</p></div>
-        <label>Capability<select value={form.capability} onChange={(e) => setForm({ ...form, capability: e.target.value, target_id: "" })}><option value="device_command">Run one command on an endpoint</option><option value="vault_reveal">Reveal one vault secret</option></select></label>
-        <label>{form.capability === "device_command" ? "Endpoint" : "Secret"}<select required value={form.target_id} onChange={(e) => setForm({ ...form, target_id: e.target.value })}><option value="">Choose…</option>{targets.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
+        <label>Capability<select value={form.capability} onChange={(e) => setForm({ ...form, capability: e.target.value, target_id: "" })}><option value="device_command">Run one command on an endpoint</option><option value="vault_reveal">Reveal one vault secret</option><option value="terminal">Open a terminal on an endpoint</option></select></label>
+        <label>{form.capability !== "vault_reveal" ? "Endpoint" : "Secret"}<select required value={form.target_id} onChange={(e) => setForm({ ...form, target_id: e.target.value })}><option value="">Choose…</option>{targets.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
         {form.capability === "device_command" && <label className="wide">Exact command<input required maxLength={10000} value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} placeholder="e.g. systemctl status nginx" /></label>}
         <label className="wide">Reason<input required minLength={10} maxLength={1000} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Ticket or incident, and what you need to confirm" /></label>
         <label>Duration<select value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value })}>{[5, 15, 30, 60].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
@@ -308,7 +308,7 @@ export function AccessPage({ api, orgId, devices, users, claims }) {
       {grants.length ? <DataTable columns={["Request", "Scope", "Reason", "Status", "Decision"]}>
         {grants.map((g) => <tr key={g.id}>
           <td><strong>#{g.id} · {who(g.requester_id)}</strong><small>{g.minutes} minute window</small></td>
-          <td><strong>{g.capability === "device_command" ? "Command" : "Vault reveal"} · {targetName(g)}</strong>{g.command && <small><code>{g.command}</code></small>}</td>
+          <td><strong>{{ device_command: "Command", terminal: "Terminal", vault_reveal: "Vault reveal" }[g.capability] || g.capability} · {targetName(g)}</strong>{g.command && <small><code>{g.command}</code></small>}</td>
           <td>{g.reason}</td>
           <td><Status tone={live(g) ? "good" : g.status === "pending" ? "warn" : g.status === "denied" || g.status === "revoked" ? "bad" : "neutral"}>{g.status}</Status>{live(g) && <small>{remaining(g.expires_at)}</small>}{g.approver_id && g.status !== "pending" && <small>by {who(g.approver_id)}</small>}</td>
           <td>{privileged && g.status === "pending" && <span className="ops-head-actions">

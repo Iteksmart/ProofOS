@@ -58,6 +58,23 @@ def check(job: dict, *, public_key_hex: str, device_id: int, seen: set[int], now
 
 
 TERMINAL_PURPOSE = "proofos.agent.terminal.v1"
+MONITORS_PURPOSE = "proofos.agent.monitors.v1"
+
+
+def check_monitors(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> list[dict]:
+    """Verify the server-signed list of monitors this endpoint should run."""
+    env, sig = msg.get("envelope"), msg.get("signature", "")
+    if not isinstance(env, dict) or not isinstance(sig, str) or not verify_signature(env, sig, public_key_hex):
+        raise Rejected("monitor list signature does not verify against the pinned server key")
+    if env.get("purpose") != MONITORS_PURPOSE or env.get("device_id") != device_id:
+        raise Rejected("monitor list is not addressed to this device")
+    try:
+        expires = dt.datetime.fromisoformat(env["expires_at"])
+    except (KeyError, ValueError) as exc:
+        raise Rejected("missing expiry") from exc
+    if (now or dt.datetime.now(dt.timezone.utc)) > expires:
+        raise Rejected("monitor list expired")
+    return [m for m in env.get("monitors", []) if isinstance(m, dict) and isinstance(m.get("id"), int)][:100]
 
 
 def check_terminal(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> dict:

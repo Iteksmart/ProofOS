@@ -4,8 +4,10 @@ import hashlib
 import json
 import secrets as _secrets
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -15,6 +17,7 @@ from app.core.security import actor_of, agent_actor, get_current_user, require_a
 from app.models.models import Device, DeviceInventory, DeviceMetric, Org, Script, ScriptRun
 from app.schemas.inventory import InventoryIn
 from app.schemas.schemas import CommandIn, DeviceCreate, DeviceCreateOut, DeviceHeartbeat, DeviceMetricOut, DeviceOut
+from app.services import diagnostics
 from app.services.execution import queue_command
 from app.services.privileged import authorize
 
@@ -128,6 +131,28 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
 
         logging.getLogger("proofos").warning("posture evaluation failed for device %s: %s", device_id, exc)
     return {"ok": True, "collected_at": snap.collected_at}
+
+
+class DiagnosticIn(BaseModel):
+    kind: Literal["events", "services"]
+    log: Literal["System", "Application", "Security"] = "System"
+    level: Literal["critical", "error", "warning"] = "error"
+    count: int = Field(default=50, ge=1, le=200)
+
+
+@router.post("/{device_id}/diagnostics", status_code=201)
+def run_diagnostic(device_id: int, payload: DiagnosticIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Read the endpoint's event log or service list through a signed job. Poll /v1/scripts/runs/{run_id}."""
+    dev = db.query(Device).filter(Device.id == device_id).first()
+    if not dev:
+        raise HTTPException(status_code=404, detail="device not found")
+    _scope_check(db, user, dev.org_id)
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only: event logs can contain sensitive data")
+    body = diagnostics.command(dev.os, payload.kind, payload.log, payload.level, payload.count)
+    run = queue_command(db, dev.org_id, device_id, body, actor_of(user))
+    db.commit()
+    return {"run_id": run.id, "kind": payload.kind}
 
 
 @router.get("/{device_id}", response_model=DeviceOut)

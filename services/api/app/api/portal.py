@@ -5,16 +5,20 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
 import secrets
+from email.message import EmailMessage
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.db import get_db
+from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
-from app.models.models import Customer, Invoice, PortalLink, Ticket, TicketComment
+from app.models.models import Contact, Customer, Invoice, PortalLink, Ticket, TicketComment
+from app.services import password_reset
 
 router = APIRouter()
 public_limiter = SlidingWindowLimiter(60, 60)
@@ -64,6 +68,56 @@ def create_link(payload: LinkIn, db: Session = Depends(get_db), user=Depends(get
         actor_of(user), {"org_id": user.org_id}, {"reason": "grant customer portal access"})
     # The token sits in the URL fragment, which browsers never send to servers or put in referrers.
     return {**_link_out(row), "token": token, "path": f"/portal#{token}"}
+
+
+request_limiter = SlidingWindowLimiter(5, 900)
+EMAIL_SENT = {"detail": "If that address belongs to a customer contact, a sign-in link is on its way."}
+MAGIC_LINK_HOURS = 24
+
+
+class AccessRequestIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _email_links(email: str) -> None:
+    """Runs after the response, so timing does not reveal whether the address is known."""
+    with SessionLocal() as db:
+        for contact in db.query(Contact).filter(func.lower(Contact.email) == email).limit(5).all():
+            token = secrets.token_urlsafe(32)
+            row = PortalLink(org_id=contact.org_id, customer_id=contact.customer_id, contact_email=email,
+                token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                expires_at=dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=MAGIC_LINK_HOURS))
+            db.add(row)
+            db.commit()
+            message = EmailMessage()
+            message["Subject"] = "Your support portal sign-in link"
+            message["From"] = password_reset.settings.smtp_from or password_reset.settings.smtp_user
+            message["To"] = email
+            message.set_content(f"Use this link within {MAGIC_LINK_HOURS} hours to open your support portal:\n"
+                f"{password_reset.settings.web_url.rstrip('/')}/portal#{token}\n\nIf you did not ask for it, ignore this message.")
+            try:
+                password_reset.deliver(message)
+            except Exception as exc:  # noqa: BLE001 - never leaks to the caller
+                row.revoked = True
+                db.commit()
+                logging.getLogger("proofos").warning("portal sign-in email failed: %s", type(exc).__name__)
+                continue
+            emit(db, "portal.link.emailed", {"id": row.id, "customer_id": row.customer_id},
+                {"actor_id": f"portal:{row.id}:{email}", "actor_type": "customer"}, {"org_id": row.org_id},
+                {"reason": "customer requested a sign-in link"})
+
+
+@router.post("/request-link", status_code=202)
+def request_link(payload: AccessRequestIn, request: Request, background: BackgroundTasks):
+    """Public. A known customer contact gets a 24-hour portal link by email; the reply is the same for everyone."""
+    email = payload.email.strip().lower()
+    client = request.client.host if request.client else "?"
+    if not (request_limiter.allow(f"ip:{client}") and request_limiter.allow(f"email:{email}")):
+        raise HTTPException(status_code=429, detail="too many requests; try again later")
+    if not password_reset.email_delivery_configured():
+        raise HTTPException(status_code=503, detail="email sign-in is not set up; ask your provider for a portal link")
+    background.add_task(_email_links, email)
+    return EMAIL_SENT
 
 
 @router.get("/links")

@@ -22,11 +22,13 @@ from app.core.proof import emit
 from app.core.security import decode_token, get_current_user
 from app.models.models import Device, RemoteSession, User
 from app.services import agent_jobs
+from app.services.privileged import grant_is_live, terminal_approval
 
 router = APIRouter()
 TERMINAL_PURPOSE = "proofos.agent.terminal.v1"
 MAX_TRANSCRIPT = 1_000_000
-STAFF = {"admin", "manager"}
+STAFF = {"admin", "manager", "engineer"}  # all need a second-person grant, see terminal_approval
+GRANT_RECHECK_SECONDS = 5
 
 
 class _Live:
@@ -81,11 +83,14 @@ def _authorize(token: str, session_token: str, device_id: int):
         user = db.query(User).filter(User.id == int(claims.get("sub", 0))).first() if str(claims.get("sub", "")).isdigit() \
             else db.query(User).filter(User.email == claims.get("sub")).first()
         if not user or user.role not in STAFF:
-            raise PermissionError("admin or manager required")
+            raise PermissionError("staff role required")
         s = db.query(RemoteSession).filter(RemoteSession.token == session_token).first()
         if not s or s.device_id != device_id or s.kind != "console" or s.status != "active" or s.org_id != user.org_id:
             raise PermissionError("no active console session for this device")
-        return {"session_id": s.id, "org_id": s.org_id, "user_email": user.email, "user_id": user.id}
+        mode, grant = terminal_approval(db, s.org_id, user.id, device_id)
+        return {"session_id": s.id, "org_id": s.org_id, "user_email": user.email, "user_id": user.id,
+                "approval": mode, "grant_id": grant.id if grant else None,
+                "approver_id": grant.approver_id if grant else None}
 
 
 def _finish(info: dict, live: _Live, started: dt.datetime) -> None:
@@ -130,7 +135,8 @@ async def terminal_socket(ws: WebSocket, device_id: int):
            "nonce": secrets.token_hex(8)}
     agent_jobs.hub.notify(device_id, {"type": "term.open", "envelope": env, "signature": agent_jobs.sign(env)})
     with SessionLocal() as db:
-        emit(db, "remote.terminal.opened", {"session_id": info["session_id"], "device_id": device_id},
+        emit(db, "remote.terminal.opened", {"session_id": info["session_id"], "device_id": device_id,
+             "approval": info["approval"], "grant_id": info["grant_id"], "approver_id": info["approver_id"]},
              {"actor_id": info["user_email"], "actor_type": "user"}, {"org_id": info["org_id"], "device_id": device_id},
              {"reason": "interactive terminal requested"})
 
@@ -156,9 +162,28 @@ async def terminal_socket(ws: WebSocket, device_id: int):
             pass
         live.done.set()
 
+    def still_granted() -> bool:
+        with SessionLocal() as db:
+            return grant_is_live(db, info["grant_id"])
+
+    async def watch_grant():
+        """Revoking or expiring the grant ends the live session."""
+        while not live.done.is_set():
+            await asyncio.sleep(GRANT_RECHECK_SECONDS)
+            if not await asyncio.to_thread(still_granted):
+                live.exit_reason = "access grant expired or was revoked"
+                try:
+                    await ws.send_text(json.dumps({"type": "exit", "reason": live.exit_reason}))
+                except Exception:  # noqa: BLE001
+                    pass
+                live.done.set()
+
     reader = asyncio.create_task(pump_browser())
+    watcher = asyncio.create_task(watch_grant()) if info["grant_id"] else None
     await live.done.wait()
     reader.cancel()
+    if watcher:
+        watcher.cancel()
     agent_jobs.hub.notify(device_id, {"type": "term.close", "session": info["session_id"]})
     LIVE.pop(info["session_id"], None)
     await asyncio.to_thread(_finish, info, live, started)
