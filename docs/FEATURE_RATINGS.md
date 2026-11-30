@@ -1,0 +1,172 @@
+# ProofOS feature ratings and improvement notes — 30 November 2026
+
+Every feature in the product, rated 1–10 against what an MSP or internal IT team
+would expect from Atera, NinjaOne, ServiceNow or Datadog for the same job.
+These are our own judgements from the code, the tests and what was run live on
+the development host. They are not a benchmark or a customer survey.
+
+**How to read a score:** 9–10 leads the market · 8 on par with the leaders ·
+7 solid, minor gaps · 5–6 works, clear gaps · 3–4 early · 1–2 placeholder.
+"Live" means exercised against a real system on this host, not only in tests.
+
+## Summary
+
+| Area | Score | Change today |
+| --- | :-: | --- |
+| Verifiable evidence (proof ledger, anchoring, receipts) | **10** | — |
+| Active monitoring | **9** | — |
+| Endpoint management / RMM | **8.5** | — |
+| PSA / ITSM | **8.5** | — |
+| Patch management | **8** | — |
+| Privileged access | **8** | — |
+| Remote access | **7.5** | — |
+| Logs, metrics and traces | **7** | 6 → 7 |
+| Device posture / zero trust | **7** | — |
+| AI troubleshooting and remediation | **7** | — |
+| Ease of use | **7** | — |
+| Scale, maturity, certifications | **3** | 2 → 3 |
+| **Average** | **7.5** | 7.4 → 7.5 |
+
+## Endpoint management and RMM
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Agent (signed jobs, push channel, spool, self-update, lockdown) | 8 | Ships as a Python zipapp: build signed MSI (Windows) and pkg (macOS) installers so no Python is needed. Pin the server key in a KMS-backed store. |
+| Agents page (fleet health, bulk run, policy) | 8 | Add staged agent updates (canary 5% → all) and an update-failure rollback. |
+| Inventory (hardware, disks, network, software, drift) | 8 | Add warranty lookup and licence counts; export to CMDB. |
+| Command console (live output, cancel) | 8 | Saved snippets per OS; run-as user selection. |
+| Scripts library and runs | 7 | Script versioning with diff, parameters with types, and a shared community library. |
+| Event-log and services viewer | 7 | Windows query run live; Linux path untested live. Add start/stop/restart service actions behind approval, and saved filters. |
+| Network discovery | 5 | Passive neighbour table only. Add an agent-side subnet sweep with SNMP sysDescr and link the results into Topology. |
+| Thresholds (CPU, memory, disk) | 7 | Per-device overrides and time-of-day profiles. |
+| Device list and detail | 8 | Bulk tag editing; custom fields. |
+
+## Remote access
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Browser terminal (signed, recorded, dual control) | 8 | Unit- and API-tested; not yet run end to end with a live agent through Docker. Add file upload/download and a typed-command search over recordings. |
+| Graphical desktop (KVM) | 5 | Opens MeshCentral or VNC in a separate window. Embed MeshCentral's desktop in the console, record it, and require the same terminal grant. Needs a running MeshCentral with an admin account. |
+| Session recordings and replay | 8 | Add playback speed control and redaction of typed passwords. |
+
+## Monitoring and alerting
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Monitors: ping, TCP, HTTP, SNMP v2c | 9 | Add SNMP v3 (auth/priv) and trap reception; certificate-expiry and DNS checks. |
+| Agent-run monitors and service checks | 8 | Tested by API; not yet run by a live enrolled agent. Add process and port-listening checks. |
+| Alert dedup, auto-resolve, counts | 9 | Add alert correlation across devices (one incident for a site outage). |
+| Maintenance windows | 8 | Recurring windows (every Sunday 02:00) and calendar view. |
+| Notifications (Slack, email, webhook) | 7 | Add on-call schedules, escalation steps and acknowledgement from the message. |
+| SLOs and error budgets | 7 | Multi-window burn-rate alerts; SLOs over the new metrics, not only spans. |
+
+## Logs, metrics and traces
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| OTLP logs and traces (JSON) | 7 | Accept OTLP protobuf and gRPC so stock collectors work without the JSON exporter. |
+| OTLP metrics (new today) | 6 | Gauges, sums and histogram means; series with avg/min/max per bucket. Store full histogram buckets for percentiles; add rate() for counters. |
+| Search query language (new today) | 7 | `service:` `severity:` `kind:` `trace:` `name:` `attr.<key>:` `duration>` with negation and phrases. Add OR, saved searches and alert-on-query. |
+| Retention (new today) | 6 | Now 30 days, configurable up to 400 with `PROOFOS_TELEMETRY_RETENTION_DAYS`. Still PostgreSQL: move high-volume data to ClickHouse or partitioned tables before large customers. |
+| Trace waterfall and service table | 7 | Add a service map coloured by error rate and a span-attribute side panel. |
+| Dashboards | 4 | Only the fixed metrics chart. Add user-built dashboards with saved panels. |
+
+## Patch management
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Windows and Linux patch scan, approve, deploy | 8 | Validate on real endpoints; add deployment rings (pilot → broad). |
+| Policies, auto-approval, maintenance windows, reboots | 8 | Add user deferral prompts for workstations. |
+| macOS patching | 2 | Not supported. Add `softwareupdate -l` scanning and install. |
+| Third-party application catalogue | 4 | Add winget/Chocolatey catalogue with version tracking. |
+
+## PSA and ITSM
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Tickets (SLA, priority, comments, customer-visible replies) | 8 | Ticket merge/split and parent-child; canned responses. |
+| Email to ticket | 8 | Add outbound threading so replies by email append to the ticket. |
+| Customers, contacts, contracts | 8 | Contract renewal reminders. |
+| Time tracking and billing (signed invoices) | 8 | Add tax rates and multiple currencies. |
+| QuickBooks / Xero export (CSV) | 7 | Direct API sync instead of CSV upload. |
+| Customer portal with emailed sign-in | 8 | Emailed links need SMTP configured. Add customer satisfaction ratings on closed tickets. |
+| Change workflow, conflicts, calendar | 8 | Add CAB voting with quorum and post-implementation review. |
+| Knowledge base and suggestions | 7 | Term overlap only. Use embeddings for suggestions; let the portal show public articles. |
+| Automations | 7 | Visual rule builder; dry-run on past events. |
+| Approvals | 8 | Mobile approval via push notification. |
+
+## Security, posture and access
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Device posture (encryption, firewall, antivirus) | 7 | OS-update status on Linux/macOS; compliance hand-off to Entra ID or Okta (needs a tenant). |
+| Secure workspaces (enclaves) with auto suspend/resume | 7 | Show the user why access was suspended and what to fix. |
+| Just-in-time access grants (command, vault, terminal) | 8 | Credential injection so engineers never see secrets; scheduled grants. |
+| Vault | 7 | Automatic secret rotation for common systems (AD, local admin). |
+| Vulnerability matching (OSV) | 6 | Add exploit-known (CISA KEV) priority and patch linkage. |
+| Kill switch | 8 | Scope by customer or device group, not only global. |
+| SSO (SAML, Google) | 7 | Add SCIM user provisioning and OIDC. |
+
+## Evidence and compliance
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Signed, hash-chained proof ledger | 10 | Keep: this is the differentiator. Add a public verification page per receipt. |
+| RFC 3161 anchoring | 10 | Add a second independent timestamp authority. |
+| Proof center and compliance reports | 8 | Map evidence to SOC 2 and ISO 27001 controls automatically. |
+| Audits | 7 | Scheduled audits with trend over time. |
+
+## AI
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Copilot and ticket assist | 7 | Cite the telemetry and proof records used in each answer. |
+| Investigations and probable cause | 6 | Correlate recent changes and deploys with incidents; publish a fault benchmark (top-1 and top-3 accuracy). |
+| Remediation with approval and recovery checks | 7 | Typed runbooks with mandatory verification and automatic rollback. |
+| Recovery probes | 8 | Link probe results to SLOs. |
+
+## Platform, scale and operations
+
+| Feature | Score | Notes for improvement |
+| --- | :-: | --- |
+| Backups, PITR, offsite B2 with retention lock | 8 | Automate a monthly restore drill with a published result. |
+| Load and scale (new today) | 3 | See the load test below. Next: two API replicas behind Redis for the push hub and rate limits, then 10,000 agents. |
+| CI gates (12 local gates) | 7 | GitHub Actions still blocked by billing; run the same gates in CI once unblocked. |
+| Integrations and MCP registry | 7 | Slack/Teams apps, Jira and PagerDuty two-way sync. |
+| Search and command menu | 7 | Search across telemetry and proof records too. |
+| Ease of use | 7 | Move older views (Tickets, Monitor) onto the shared layout; add a first-run wizard; run five user tests. |
+| Certifications and customers | 1 | No SOC 2 report, no paying customers yet. Not solvable in code. |
+
+## Load test — 30 November 2026
+
+`scripts/load_test.py` against the Docker stack on the development PC
+(one API process, PostgreSQL 15, both on the same machine):
+
+| Phase | Volume | Errors | Throughput | p50 | p95 | p99 |
+| --- | --- | :-: | --- | --- | --- | --- |
+| Enroll | 2,000 devices | 0 | 88/s | 547 ms | 708 ms | 762 ms |
+| Heartbeat | 6,000 | 0 | 117/s | 416 ms | 599 ms | 717 ms |
+| Push connect storm | 1,000 sockets at once | 0 | 145/s | 1.9 s | 5.9 s | 5.9 s |
+| Command fan-out | 1,000 agents | 0 | 114/s | 5.4 s | 8.3 s | 8.7 s |
+
+**Bugs the test found and fixed today:**
+1. The device-status sweep ran on the web server's event loop and walked every
+   device, freezing all requests and websockets for seconds each minute
+   (6,000 heartbeats → 100 timeouts). It now runs on a worker thread, and its
+   per-device query became one query. The patch-policy loop had the same flaw.
+2. The database pool held 15 connections for 40 request threads. It is now 30
+   plus 20 overflow, configurable with `PROOFOS_DB_POOL_SIZE` and
+   `PROOFOS_DB_MAX_OVERFLOW`.
+
+**What the numbers mean:** a single API process handles about 117 heartbeats a
+second. At one heartbeat a minute per agent, that is roughly 7,000 agents per
+process before queuing, on a desktop PC. Command fan-out is the weak spot: each
+endpoint's job is signed and written to the proof ledger one at a time, so
+1,000 endpoints take about 9 seconds to be notified.
+
+**Next steps for scale:**
+- Batch the fan-out: sign all jobs and write one proof record per bulk action
+  (target: 1,000 endpoints notified in under 1 second).
+- Move the push hub and rate limits to Redis so several API processes can run.
+- Repeat at 10,000 agents on server hardware, not a desktop.
+- Partition `device_metrics` and `telemetry_events` by month.

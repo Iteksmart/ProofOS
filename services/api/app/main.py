@@ -62,11 +62,14 @@ async def _status_sync_loop() -> None:
     while True:
         await asyncio.sleep(60)
         try:
-            db = SessionLocal()
-            try:
-                sync_device_statuses(db)
-            finally:
-                db.close()
+            def sweep() -> None:
+                db = SessionLocal()
+                try:
+                    sync_device_statuses(db)
+                finally:
+                    db.close()
+
+            await asyncio.to_thread(sweep)  # never on the event loop: it walks every device
         except Exception as e:  # noqa: BLE001
             log.warning("status sync error: %s", e)
 
@@ -78,11 +81,14 @@ async def _patch_policy_loop() -> None:
     while True:
         await asyncio.sleep(300)
         try:
-            db = SessionLocal()
-            try:
-                run_due_policies(db)
-            finally:
-                db.close()
+            def policies() -> None:
+                db = SessionLocal()
+                try:
+                    run_due_policies(db)
+                finally:
+                    db.close()
+
+            await asyncio.to_thread(policies)
         except Exception as e:  # noqa: BLE001
             log.warning("patch policy scheduler error: %s", e)
 

@@ -5,6 +5,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import os
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,8 +14,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, get_current_user
-from app.models.models import IntegrationConnection, TelemetryEvent
-from app.services import topology
+from app.models.models import IntegrationConnection, TelemetryEvent, TelemetryMetric
+from app.services import telemetry_query, topology
 from app.services.dlp import PATTERNS
 
 router = APIRouter()
@@ -22,7 +23,7 @@ ingest_limiter = SlidingWindowLimiter(240, 60)
 
 MAX_BODY_BYTES = 1_048_576
 MAX_RECORDS = 1000
-RETENTION = dt.timedelta(days=7)
+RETENTION = dt.timedelta(days=max(1, min(int(os.getenv("PROOFOS_TELEMETRY_RETENTION_DAYS", "30") or 30), 400)))
 _HEX = re.compile(r"^[0-9a-f]+$")
 _ERRORS = {"ERROR", "FATAL", "CRITICAL"}
 _CREDENTIAL_PATTERNS = {"aws_access_key", "google_api_key", "private_key", "generic_secret"}
@@ -123,6 +124,42 @@ def _parse_spans(data: dict) -> list[dict]:
     return rows
 
 
+def _number(point: dict) -> float | None:
+    for key in ("asDouble", "asInt"):
+        if key in point:
+            try:
+                return float(point[key])
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _parse_metrics(data: dict) -> list[dict]:
+    rows = []
+    for resource in data.get("resourceMetrics") or []:
+        service = _service(resource.get("resource"))
+        for scope in resource.get("scopeMetrics") or []:
+            for metric in scope.get("metrics") or []:
+                if not isinstance(metric, dict) or not isinstance(metric.get("name"), str):
+                    raise ValueError("metrics need a name")
+                name, unit = metric["name"][:255], str(metric.get("unit") or "")[:40]
+                for kind in ("gauge", "sum", "histogram"):
+                    body = metric.get(kind)
+                    if not isinstance(body, dict):
+                        continue
+                    for point in body.get("dataPoints") or []:
+                        if kind == "histogram":
+                            count = float(point.get("count") or 0)
+                            value = float(point.get("sum") or 0) / count if count else None
+                        else:
+                            value = _number(point)
+                        if value is None:
+                            continue
+                        rows.append({"service": service, "name": name, "kind": kind, "unit": unit, "value": value,
+                                     "attributes": _attributes(point.get("attributes")), "observed_at": _time(point.get("timeUnixNano"))})
+    return rows
+
+
 async def _ingest(connection_id: int, request: Request, db: Session, parser, root_key: str) -> dict:
     row = db.query(IntegrationConnection).filter(IntegrationConnection.id == connection_id,
         IntegrationConnection.enabled.is_(True), IntegrationConnection.provider == "otlp").first()
@@ -150,8 +187,9 @@ async def _ingest(connection_id: int, request: Request, db: Session, parser, roo
 
     org_id, connection_name = row.org_id, row.name
     now = dt.datetime.now(dt.timezone.utc)
+    model = TelemetryMetric if root_key == "resourceMetrics" else TelemetryEvent
     for item in rows:
-        db.add(TelemetryEvent(org_id=org_id, received_at=now, **{**item, "attributes": json.dumps(item["attributes"])}))
+        db.add(model(org_id=org_id, received_at=now, **{**item, "attributes": json.dumps(item["attributes"])}))
     new_edges: list[dict] = []
     if root_key == "resourceSpans":
         owners = {(r["trace_id"], r["span_id"]): r["service"] for r in rows}
@@ -169,7 +207,7 @@ async def _ingest(connection_id: int, request: Request, db: Session, parser, roo
             topology.get_or_create_node(db, org_id, service)
     row.received_count += len(rows)
     row.last_received_at = now
-    db.query(TelemetryEvent).filter(TelemetryEvent.org_id == org_id, TelemetryEvent.received_at < now - RETENTION).delete(synchronize_session=False)
+    db.query(model).filter(model.org_id == org_id, model.received_at < now - RETENTION).delete(synchronize_session=False)
     db.commit()
     for edge in new_edges:
         emit(db, "topology.dependency.observed", {**edge, "origin": "trace"}, {"actor_id": f"integration:{connection_id}", "actor_type": "integration"},
@@ -180,6 +218,41 @@ async def _ingest(connection_id: int, request: Request, db: Session, parser, roo
 @router.post("/otlp/{connection_id}/v1/logs", status_code=202)
 async def ingest_logs(connection_id: int, request: Request, db: Session = Depends(get_db)):
     return await _ingest(connection_id, request, db, _parse_logs, "resourceLogs")
+
+
+@router.post("/otlp/{connection_id}/v1/metrics", status_code=202)
+async def ingest_metrics(connection_id: int, request: Request, db: Session = Depends(get_db)):
+    return await _ingest(connection_id, request, db, _parse_metrics, "resourceMetrics")
+
+
+@router.get("/metrics")
+def metric_names(minutes: int = Query(1440, ge=5, le=43200), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)
+    rows = db.query(TelemetryMetric.service, TelemetryMetric.name, TelemetryMetric.unit).filter(
+        TelemetryMetric.org_id == user.org_id, TelemetryMetric.observed_at >= since).distinct().limit(500).all()
+    return [{"service": s, "name": n, "unit": u} for s, n, u in sorted(rows)]
+
+
+@router.get("/metrics/series")
+def metric_series(name: str = Query(..., max_length=255), service: str | None = Query(None, max_length=255),
+        minutes: int = Query(60, ge=5, le=43200), points: int = Query(60, ge=5, le=500),
+        db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Time series bucketed into `points` intervals, with avg, min, max and sample count per bucket."""
+    now = dt.datetime.now(dt.timezone.utc)
+    since = now - dt.timedelta(minutes=minutes)
+    query = db.query(TelemetryMetric.observed_at, TelemetryMetric.value).filter(TelemetryMetric.org_id == user.org_id,
+        TelemetryMetric.name == name, TelemetryMetric.observed_at >= since)
+    if service:
+        query = query.filter(TelemetryMetric.service == service)
+    step = minutes * 60 / points
+    buckets: dict[int, list[float]] = {}
+    for observed, value in query.limit(200_000).all():
+        observed = observed if observed.tzinfo else observed.replace(tzinfo=dt.timezone.utc)
+        index = min(points - 1, int((observed - since).total_seconds() // step))
+        buckets.setdefault(index, []).append(value)
+    series = [{"t": (since + dt.timedelta(seconds=i * step)).isoformat(), "avg": round(sum(v) / len(v), 4),
+               "min": min(v), "max": max(v), "count": len(v)} for i, v in sorted(buckets.items())]
+    return {"name": name, "service": service, "window_minutes": minutes, "step_seconds": round(step, 1), "points": series}
 
 
 @router.post("/otlp/{connection_id}/v1/traces", status_code=202)
@@ -200,7 +273,8 @@ def _out(row: TelemetryEvent) -> dict:
 @router.get("/events")
 def events(kind: str | None = Query(None, pattern="^(log|span)$"), service: str | None = Query(None, max_length=255),
         severity: str | None = Query(None, max_length=30), q: str | None = Query(None, max_length=200),
-        trace_id: str | None = Query(None, max_length=32), limit: int = Query(100, ge=1, le=500),
+        trace_id: str | None = Query(None, max_length=32), query_text: str | None = Query(None, alias="query", max_length=500),
+        minutes: int | None = Query(None, ge=1, le=576000), limit: int = Query(100, ge=1, le=500),
         db: Session = Depends(get_db), user=Depends(get_current_user)):
     query = db.query(TelemetryEvent).filter(TelemetryEvent.org_id == user.org_id)
     if kind:
@@ -216,6 +290,15 @@ def events(kind: str | None = Query(None, pattern="^(log|span)$"), service: str 
     if q:
         needle = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         query = query.filter(TelemetryEvent.body.ilike(needle, escape="\\") | TelemetryEvent.name.ilike(needle, escape="\\"))
+    if query_text:
+        try:
+            condition = telemetry_query.parse(query_text)
+        except telemetry_query.QueryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if condition is not None:
+            query = query.filter(condition)
+    if minutes:
+        query = query.filter(TelemetryEvent.observed_at >= dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes))
     return [_out(r) for r in query.order_by(TelemetryEvent.observed_at.desc(), TelemetryEvent.id.desc()).limit(limit).all()]
 
 

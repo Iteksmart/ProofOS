@@ -175,12 +175,43 @@ function TraceWaterfall({ trace, onClose }) {
   );
 }
 
+function MetricsExplorer({ api }) {
+  const [names, setNames] = useState([]);
+  const [pick, setPick] = useState("");
+  const [minutes, setMinutes] = useState(60);
+  const [series, setSeries] = useState(null);
+  useEffect(() => { api("/v1/telemetry/metrics").then((rows) => { setNames(rows); if (rows[0]) setPick(`${rows[0].service}|${rows[0].name}`); }).catch(() => setNames([])); }, []);
+  useEffect(() => {
+    if (!pick) return;
+    const [service, name] = pick.split("|");
+    api(`/v1/telemetry/metrics/series?${new URLSearchParams({ name, service, minutes: String(minutes), points: "60" })}`).then(setSeries).catch(() => setSeries(null));
+  }, [pick, minutes]);
+  if (!names.length) return null;
+  const pts = series?.points || [];
+  const max = Math.max(1, ...pts.map((p) => p.max));
+  const unit = names.find((n) => `${n.service}|${n.name}` === pick)?.unit || "";
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${(i / Math.max(1, pts.length - 1)) * 600},${120 - (p.avg / max) * 110}`).join(" ");
+  return (
+    <section className="card ops-section" aria-label="Metrics">
+      <div className="ops-toolbar"><h3 className="ops-section-title">Metrics</h3>
+        <div className="ops-head-actions">
+          <select aria-label="Metric" value={pick} onChange={(e) => setPick(e.target.value)}>{names.map((n) => <option key={`${n.service}|${n.name}`} value={`${n.service}|${n.name}`}>{n.service} · {n.name}</option>)}</select>
+          <select aria-label="Metric range" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>{[[60, "1 hour"], [1440, "24 hours"], [10080, "7 days"], [43200, "30 days"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        </div></div>
+      {pts.length ? <><svg viewBox="0 0 600 125" className="metric-chart" role="img" aria-label={`${pick} average over time`}><path d={path} fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+        <small className="ops-muted">Latest avg {pts[pts.length - 1].avg} {unit} · peak {max} {unit} · {pts.reduce((n, p) => n + p.count, 0)} samples · {series.step_seconds}s buckets</small></>
+        : <p className="ops-muted">No samples in this range.</p>}
+    </section>
+  );
+}
+
 export function TelemetryPage({ api, onNavigate }) {
   const [summary, setSummary] = useState({ services: [], window_minutes: 60 });
   const [events, setEvents] = useState([]);
   const [filter, setFilter] = useState("all");
   const [service, setService] = useState("");
   const [query, setQuery] = useState("");
+  const [range, setRange] = useState(60);
   const [trace, setTrace] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -191,13 +222,14 @@ export function TelemetryPage({ api, onNavigate }) {
     if (filter === "log" || filter === "span") params.set("kind", filter);
     if (filter === "errors") params.set("severity", "errors");
     if (service) params.set("service", service);
-    if (query.trim()) params.set("q", query.trim());
+    if (query.trim()) params.set("query", query.trim());
+    params.set("minutes", String(range));
     try {
       const [s, e] = await Promise.all([api("/v1/telemetry/services"), api(`/v1/telemetry/events?${params}`)]);
       setSummary(s); setEvents(e);
     } catch (e) { setError(e.message); } finally { setLoading(false); }
   }
-  useEffect(() => { const timer = setTimeout(load, query ? 220 : 0); return () => clearTimeout(timer); }, [filter, service, query]);
+  useEffect(() => { const timer = setTimeout(load, query ? 220 : 0); return () => clearTimeout(timer); }, [filter, service, query, range]);
 
   const rows = summary.services;
   const spans = rows.reduce((n, r) => n + r.spans, 0);
@@ -222,13 +254,15 @@ export function TelemetryPage({ api, onNavigate }) {
         {rows.map((r) => <tr key={r.service}><td><button className="ops-link" onClick={() => setService(r.service)}>{r.service}</button></td><td>{r.spans}</td><td>{r.error_rate == null ? "—" : <Status tone={r.error_rate >= 0.1 ? "bad" : r.error_rate > 0 ? "warn" : "good"}>{(r.error_rate * 100).toFixed(1)}%</Status>}</td><td>{r.p95_ms == null ? "—" : `${r.p95_ms} ms`}</td><td>{r.logs}{r.log_errors ? <small>{r.log_errors} errors</small> : null}</td><td>{date(r.last_received_at)}</td></tr>)}
       </DataTable>}
 
+      <MetricsExplorer api={api} />
       {trace && <TraceWaterfall trace={trace} onClose={() => setTrace(null)} />}
 
       <div className="ops-toolbar">
         <div className="segmented" role="group" aria-label="Telemetry filter">{[["all", "All"], ["log", "Logs"], ["span", "Spans"], ["errors", "Errors"]].map(([key, label]) => <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>)}</div>
         <div className="ops-head-actions">
           <select aria-label="Filter by service" value={service} onChange={(e) => setService(e.target.value)}><option value="">All services</option>{rows.map((r) => <option key={r.service} value={r.service}>{r.service}</option>)}</select>
-          <input aria-label="Search telemetry" placeholder="Search messages and span names…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select aria-label="Time range" value={range} onChange={(e) => setRange(Number(e.target.value))}>{[[15, "15 min"], [60, "1 hour"], [360, "6 hours"], [1440, "24 hours"], [10080, "7 days"], [43200, "30 days"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <input aria-label="Search telemetry" className="telemetry-query" placeholder='service:checkout severity:error duration>500 "card declined"' value={query} onChange={(e) => setQuery(e.target.value)} title="Fields: service, severity, kind, trace, name, attr.<key>, duration>ms. Prefix - to exclude. Quotes for phrases." />
         </div>
       </div>
 

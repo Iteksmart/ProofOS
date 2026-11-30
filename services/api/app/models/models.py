@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -693,6 +693,7 @@ class ServiceDependency(Base):
 
 class TelemetryEvent(Base):
     __tablename__ = "telemetry_events"
+    __table_args__ = (Index("ix_telemetry_events_org_observed", "org_id", "observed_at"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
     kind: Mapped[str] = mapped_column(String(10), index=True)
@@ -707,6 +708,23 @@ class TelemetryEvent(Base):
     attributes: Mapped[str] = mapped_column(Text, default="{}")
     observed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     received_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class TelemetryMetric(Base):
+    """One OTLP metric data point (gauge, sum, or a histogram's mean)."""
+
+    __tablename__ = "telemetry_metrics"
+    __table_args__ = (Index("ix_telemetry_metrics_lookup", "org_id", "name", "observed_at"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_telemetry_metrics_org"))
+    service: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[str] = mapped_column(String(12), default="gauge", server_default="gauge")
+    unit: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    value: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    attributes: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    observed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class AccessGrant(Base):

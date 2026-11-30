@@ -42,10 +42,10 @@ def sync_device_statuses(db: Session, org_id: int | None = None) -> dict:
 
     changed = 0
     new_alerts: list[Alert] = []
+    # Only consider devices that have heartbeated at least once (agent enrolled). One query, not one per device.
+    reporting = {i for (i,) in db.query(DeviceMetric.device_id).filter(DeviceMetric.device_id.in_([d.id for d in devices])).distinct().all()} if devices else set()
     for dev in devices:
-        # Only consider devices that have heartbeated at least once (agent enrolled).
-        has_metric = db.query(DeviceMetric.id).filter(DeviceMetric.device_id == dev.id).first() is not None
-        if not has_metric:
+        if dev.id not in reporting:
             continue
         desired = _desired_status(dev, now)
         if desired == dev.status:

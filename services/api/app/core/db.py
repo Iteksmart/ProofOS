@@ -27,7 +27,10 @@ def _make_engine():
         if ":memory:" in url:
             kwargs["poolclass"] = StaticPool
         return create_engine(url, **kwargs)
-    return create_engine(url, pool_pre_ping=True)
+    # Sized for the API's request thread pool (40) plus the background loops; Postgres allows 100 by default.
+    return create_engine(url, pool_pre_ping=True, pool_size=int(os.getenv("PROOFOS_DB_POOL_SIZE", "30")),
+                         max_overflow=int(os.getenv("PROOFOS_DB_MAX_OVERFLOW", "20")),
+                         pool_timeout=float(os.getenv("PROOFOS_DB_POOL_TIMEOUT", "30")))
 
 
 engine = _make_engine()
