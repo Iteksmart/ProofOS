@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.security import get_current_user
 from app.models.models import Alert, Dashboard, Device, DevicePosture, MonitorDefinition, TelemetryEvent
-from app.services import telemetry_query
+from app.services import clickhouse_store, telemetry_query
 
 router = APIRouter()
 
@@ -136,12 +136,15 @@ def data(dashboard_id: int, db: Session = Depends(get_db), user=Depends(get_curr
             if kind == "metric":
                 value = metric_series(name=p["name"], service=p.get("service") or None, minutes=p["minutes"], points=60, db=db, user=user)
             elif kind == "query_count":
-                q = db.query(func.count(TelemetryEvent.id)).filter(TelemetryEvent.org_id == user.org_id,
-                    TelemetryEvent.observed_at >= now - dt.timedelta(minutes=p["minutes"]))
-                condition = telemetry_query.parse(p.get("query") or "")
-                if condition is not None:
-                    q = q.filter(condition)
-                value = {"count": q.scalar() or 0}
+                if clickhouse_store.enabled():
+                    value = {"count": clickhouse_store.count(user.org_id, p.get("query") or "", p["minutes"])}
+                else:
+                    q = db.query(func.count(TelemetryEvent.id)).filter(TelemetryEvent.org_id == user.org_id,
+                        TelemetryEvent.observed_at >= now - dt.timedelta(minutes=p["minutes"]))
+                    condition = telemetry_query.parse(p.get("query") or "")
+                    if condition is not None:
+                        q = q.filter(condition)
+                    value = {"count": q.scalar() or 0}
             elif kind == "fleet":
                 value = {"count": _fleet(db, user.org_id, p["stat"])}
             elif kind == "monitors":

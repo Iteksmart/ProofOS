@@ -1,0 +1,47 @@
+# OpenTelemetry Collector -> ProofOS.
+# Create an OpenTelemetry connection in ProofOS (Integrations), then set PROOFOS_OTLP_CONNECTION_ID and
+# PROOFOS_OTLP_TOKEN in infra/.env and start with: docker compose --profile telemetry up -d otel-collector
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+  batch:
+    send_batch_size: 500        # ProofOS accepts up to 1,000 records and 1 MiB per request
+    send_batch_max_size: 900
+    timeout: 2s
+
+exporters:
+  otlphttp/proofos:
+    endpoint: http://api:8000/v1/telemetry/otlp/${env:PROOFOS_OTLP_CONNECTION_ID}
+    encoding: json
+    compression: none
+    headers:
+      X-Integration-Token: ${env:PROOFOS_OTLP_TOKEN}
+    retry_on_failure:
+      enabled: true
+    sending_queue:
+      enabled: true
+      queue_size: 5000
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/proofos]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/proofos]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/proofos]

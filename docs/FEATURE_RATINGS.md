@@ -20,12 +20,12 @@ the development host. They are not a benchmark or a customer survey.
 | Patch management | **8.5** | 8 → 8.5 (macOS) |
 | Privileged access | **8** | — |
 | Remote access | **8** | 7.5 → 8 (desktop in the console) |
-| Logs, metrics and traces | **7.5** | 7 → 7.5 (custom dashboards) |
+| Logs, metrics and traces | **8** | 7 → 8 (dashboards, ClickHouse, real collector) |
 | Device posture / zero trust | **7** | — |
 | AI troubleshooting and remediation | **7** | — |
 | Ease of use | **7** | — |
 | Scale, maturity, certifications | **4** | 3 → 4 (multi-process, 10,000-device test) |
-| **Average** | **7.9** | 7.5 → 7.9 |
+| **Average** | **8.0** | 7.5 → 8.0 |
 
 ## Endpoint management and RMM
 
@@ -64,10 +64,10 @@ the development host. They are not a benchmark or a customer survey.
 
 | Feature | Score | Notes for improvement |
 | --- | :-: | --- |
-| OTLP logs and traces (JSON) | 7 | Accept OTLP protobuf and gRPC so stock collectors work without the JSON exporter. |
-| OTLP metrics (new today) | 6 | Gauges, sums and histogram means; series with avg/min/max per bucket. Store full histogram buckets for percentiles; add rate() for counters. |
+| OTLP logs and traces | 8 | Bundled OpenTelemetry Collector accepts gRPC and protobuf/JSON HTTP from stock SDKs and forwards to ProofOS; verified end to end with telemetrygen. Accept protobuf directly in the API to drop the collector hop. |
+| OTLP metrics | 7 | Gauges, sums and histogram means, bucketed inside ClickHouse; verified through the collector. Store full histogram buckets for percentiles; add rate() for counters. |
 | Search query language (new today) | 7 | `service:` `severity:` `kind:` `trace:` `name:` `attr.<key>:` `duration>` with negation and phrases. Add OR, saved searches and alert-on-query. |
-| Retention (new today) | 6 | Now 30 days, configurable up to 400 with `PROOFOS_TELEMETRY_RETENTION_DAYS`. Still PostgreSQL: move high-volume data to ClickHouse or partitioned tables before large customers. |
+| Storage and retention | 8 | ClickHouse store (Docker default): monthly partitions, TTL expiry (30 days default, up to 400), bloom-filter index on trace ids, parameterized queries only. PostgreSQL remains the fallback for small installs. About 40,000 spans in 20 s with ~50 ms queries on this PC. Next: replication and a separate ClickHouse server. |
 | Trace waterfall and service table | 7 | Add a service map coloured by error rate and a span-attribute side panel. |
 | Dashboards | 7 | User-built dashboards with fleet counts, search counts, metric charts and monitor status, refreshing every 30 s. Add drag-to-arrange, sharing to a TV link, and alert thresholds per panel. |
 
@@ -202,3 +202,20 @@ instead of one per device) and running four processes.
 5,000-socket connect storm is limited mostly by the single test client. A
 server-class run, PostgreSQL failover and a separate telemetry store
 (ClickHouse) are still to do.
+
+## Telemetry pipeline test — 30 November 2026
+
+telemetrygen v0.110.0 → OpenTelemetry Collector Contrib 0.110.0 (OTLP gRPC in, OTLP/JSON out)
+→ ProofOS API (4 processes) → ClickHouse 24.8, all on this PC.
+
+| Check | Result |
+| --- | --- |
+| Traces, logs and metrics through the collector | 202 spans, 200 logs, 200 metric points received; 0 collector errors |
+| Stored in ClickHouse, not PostgreSQL | 202 events in ClickHouse, 0 in PostgreSQL for the test tenant |
+| Volume | 39,740 spans in 20 s (about 2,000 per second) with no collector errors |
+| Query speed at that volume | search queries ~50 ms; service summary ~60 ms |
+| Search language on ClickHouse | same tests as PostgreSQL, plus tenant isolation and SQL-injection attempts, pass |
+
+**Found:** Docker does not publish ports for containers that are only on an internal
+network. ClickHouse now has its own private network for its loopback port. PostgreSQL and
+Redis have the same issue: their `127.0.0.1` port lines have no effect today.

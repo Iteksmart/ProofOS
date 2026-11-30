@@ -535,3 +535,21 @@ All routes are under `/v1/*`, JWT via `Authorization: Bearer <token>`. Interacti
 ---
 
 *ProofOS — secure by design, provable by default.*
+
+## Telemetry storage and the OpenTelemetry Collector
+
+**Storage.** Logs, spans and metrics go to ClickHouse when `PROOFOS_TELEMETRY_STORE=clickhouse`
+(the Docker default). Tables are partitioned by month and expire automatically after
+`PROOFOS_TELEMETRY_RETENTION_DAYS` (default 30). PostgreSQL keeps only topology and connection
+counters. Set `PROOFOS_TELEMETRY_STORE=postgres` to keep everything in PostgreSQL (small installs).
+Set `CLICKHOUSE_PASSWORD` in `infra/.env` for anything beyond local development.
+
+**Collector.** Stock OpenTelemetry SDKs and agents can send OTLP over gRPC (4317) or HTTP (4318)
+to the bundled collector, which forwards to ProofOS:
+
+1. In ProofOS, open **Integrations** and create an **OpenTelemetry** connection. Copy its id and token.
+2. In `infra/.env`, set `PROOFOS_OTLP_CONNECTION_ID=<id>` and `PROOFOS_OTLP_TOKEN=<token>`.
+3. Start it: `docker compose --profile telemetry up -d otel-collector`.
+4. Point applications at `http://127.0.0.1:4318` (HTTP) or `127.0.0.1:4317` (gRPC).
+
+The collector configuration is `infra/otel-collector.yaml` (batches of 500, retry and a send queue).

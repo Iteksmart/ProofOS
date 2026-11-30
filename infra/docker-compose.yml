@@ -64,6 +64,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      clickhouse:
+        condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -88,6 +90,53 @@ services:
       # Per process. Keep workers x (pool + overflow) well under PostgreSQL max_connections (4 x 30 = 120 of 200).
       PROOFOS_DB_POOL_SIZE: ${PROOFOS_DB_POOL_SIZE:-20}
       PROOFOS_DB_MAX_OVERFLOW: ${PROOFOS_DB_MAX_OVERFLOW:-10}
+      # Logs, spans and metrics in ClickHouse (set to postgres to keep them in PostgreSQL).
+      PROOFOS_TELEMETRY_STORE: ${PROOFOS_TELEMETRY_STORE:-clickhouse}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: proofos
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-proofos-dev-only}
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
+    # The API reaches it on the internal data network. Docker publishes no ports for a container that is only on
+    # an internal network, so a private network shared with nothing else carries the loopback-only, password-protected port.
+    networks: [data, clickhouse-host]
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_DB: proofos
+      CLICKHOUSE_USER: proofos
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-proofos-dev-only}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    ulimits:
+      nofile: {soft: 262144, hard: 262144}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.110.0
+    restart: unless-stopped
+    profiles: ["telemetry"]
+    networks: [web]
+    # Apps send OTLP (gRPC 4317 or protobuf/JSON HTTP 4318) here; the collector forwards to ProofOS as OTLP/JSON.
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    environment:
+      PROOFOS_OTLP_CONNECTION_ID: ${PROOFOS_OTLP_CONNECTION_ID:-0}
+      PROOFOS_OTLP_TOKEN: ${PROOFOS_OTLP_TOKEN:-}
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      api:
+        condition: service_healthy
 
   omniroute:
     image: diegosouzapw/omniroute:latest
@@ -159,9 +208,12 @@ networks:
     driver: bridge
   meshcentral:
     driver: bridge
+  clickhouse-host:
+    driver: bridge
 
 volumes:
   pgdata:
+  clickhouse-data:
   omniroute-data:
   meshcentral-data:
   meshcentral-recordings:

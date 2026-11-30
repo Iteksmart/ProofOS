@@ -1,6 +1,7 @@
 """OpenTelemetry (OTLP/JSON) log and trace ingestion, query, and trace-derived topology."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import hashlib
 import hmac
@@ -15,7 +16,7 @@ from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, get_current_user
 from app.models.models import IntegrationConnection, TelemetryEvent, TelemetryMetric
-from app.services import telemetry_query, topology
+from app.services import clickhouse_store as ch, telemetry_query, topology
 from app.services.dlp import PATTERNS
 
 router = APIRouter()
@@ -188,16 +189,23 @@ async def _ingest(connection_id: int, request: Request, db: Session, parser, roo
     org_id, connection_name = row.org_id, row.name
     now = dt.datetime.now(dt.timezone.utc)
     model = TelemetryMetric if root_key == "resourceMetrics" else TelemetryEvent
-    for item in rows:
-        db.add(model(org_id=org_id, received_at=now, **{**item, "attributes": json.dumps(item["attributes"])}))
+    use_ch = ch.enabled()
+    if use_ch:
+        # High-volume data goes to ClickHouse; PostgreSQL keeps only the topology and connection counters.
+        await asyncio.to_thread(ch.insert, model.__tablename__, org_id, rows, now)
+    else:
+        for item in rows:
+            db.add(model(org_id=org_id, received_at=now, **{**item, "attributes": json.dumps(item["attributes"])}))
     new_edges: list[dict] = []
     if root_key == "resourceSpans":
         owners = {(r["trace_id"], r["span_id"]): r["service"] for r in rows}
         missing = {(r["trace_id"], r["parent_span_id"]) for r in rows if r["parent_span_id"]} - set(owners)
         if missing:
             trace_ids = {trace_id for trace_id, _ in missing}
-            for trace_id, span_id, service in db.query(TelemetryEvent.trace_id, TelemetryEvent.span_id, TelemetryEvent.service).filter(
-                    TelemetryEvent.org_id == org_id, TelemetryEvent.kind == "span", TelemetryEvent.trace_id.in_(trace_ids)).all():
+            found = await asyncio.to_thread(ch.span_owners, org_id, trace_ids) if use_ch else db.query(
+                TelemetryEvent.trace_id, TelemetryEvent.span_id, TelemetryEvent.service).filter(
+                TelemetryEvent.org_id == org_id, TelemetryEvent.kind == "span", TelemetryEvent.trace_id.in_(trace_ids)).all()
+            for trace_id, span_id, service in found:
                 owners.setdefault((trace_id, span_id), service)
         for item in rows:
             parent = owners.get((item["trace_id"], item["parent_span_id"])) if item["parent_span_id"] else None
@@ -207,7 +215,8 @@ async def _ingest(connection_id: int, request: Request, db: Session, parser, roo
             topology.get_or_create_node(db, org_id, service)
     row.received_count += len(rows)
     row.last_received_at = now
-    db.query(model).filter(model.org_id == org_id, model.received_at < now - RETENTION).delete(synchronize_session=False)
+    if not use_ch:  # ClickHouse expires rows itself (TTL)
+        db.query(model).filter(model.org_id == org_id, model.received_at < now - RETENTION).delete(synchronize_session=False)
     db.commit()
     for edge in new_edges:
         emit(db, "topology.dependency.observed", {**edge, "origin": "trace"}, {"actor_id": f"integration:{connection_id}", "actor_type": "integration"},
@@ -227,6 +236,8 @@ async def ingest_metrics(connection_id: int, request: Request, db: Session = Dep
 
 @router.get("/metrics")
 def metric_names(minutes: int = Query(1440, ge=5, le=43200), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if ch.enabled():
+        return ch.metric_names(user.org_id, minutes)
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)
     rows = db.query(TelemetryMetric.service, TelemetryMetric.name, TelemetryMetric.unit).filter(
         TelemetryMetric.org_id == user.org_id, TelemetryMetric.observed_at >= since).distinct().limit(500).all()
@@ -238,6 +249,9 @@ def metric_series(name: str = Query(..., max_length=255), service: str | None = 
         minutes: int = Query(60, ge=5, le=43200), points: int = Query(60, ge=5, le=500),
         db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Time series bucketed into `points` intervals, with avg, min, max and sample count per bucket."""
+    if ch.enabled():
+        return {"name": name, "service": service, "window_minutes": minutes, "step_seconds": round(minutes * 60 / points, 1),
+                "points": ch.metric_series(user.org_id, name, service, minutes, points)}
     now = dt.datetime.now(dt.timezone.utc)
     since = now - dt.timedelta(minutes=minutes)
     query = db.query(TelemetryMetric.observed_at, TelemetryMetric.value).filter(TelemetryMetric.org_id == user.org_id,
@@ -276,6 +290,12 @@ def events(kind: str | None = Query(None, pattern="^(log|span)$"), service: str 
         trace_id: str | None = Query(None, max_length=32), query_text: str | None = Query(None, alias="query", max_length=500),
         minutes: int | None = Query(None, ge=1, le=576000), limit: int = Query(100, ge=1, le=500),
         db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if ch.enabled():
+        try:
+            return ch.events(user.org_id, kind=kind, service=service, severity=severity, trace_id=trace_id, q=q,
+                             query_text=query_text, minutes=minutes, limit=limit)
+        except telemetry_query.QueryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     query = db.query(TelemetryEvent).filter(TelemetryEvent.org_id == user.org_id)
     if kind:
         query = query.filter(TelemetryEvent.kind == kind)
@@ -304,6 +324,8 @@ def events(kind: str | None = Query(None, pattern="^(log|span)$"), service: str 
 
 @router.get("/services")
 def services(minutes: int = Query(60, ge=5, le=1440), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if ch.enabled():
+        return {"window_minutes": minutes, "services": ch.services(user.org_id, minutes)}
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)
     rows = db.query(TelemetryEvent.service, TelemetryEvent.kind, TelemetryEvent.severity, TelemetryEvent.duration_ms, TelemetryEvent.received_at).filter(
         TelemetryEvent.org_id == user.org_id, TelemetryEvent.received_at >= since).all()
@@ -334,8 +356,11 @@ def trace(trace_id: str, db: Session = Depends(get_db), user=Depends(get_current
     trace_id = trace_id.lower()
     if not _hex_id(trace_id, 32):
         raise HTTPException(status_code=422, detail="trace id must be 32 hex characters")
-    rows = db.query(TelemetryEvent).filter(TelemetryEvent.org_id == user.org_id, TelemetryEvent.trace_id == trace_id).order_by(
-        TelemetryEvent.observed_at.asc(), TelemetryEvent.id.asc()).limit(1000).all()
-    if not rows:
+    if ch.enabled():
+        found = ch.trace(user.org_id, trace_id)
+    else:
+        found = [_out(r) for r in db.query(TelemetryEvent).filter(TelemetryEvent.org_id == user.org_id, TelemetryEvent.trace_id == trace_id).order_by(
+            TelemetryEvent.observed_at.asc(), TelemetryEvent.id.asc()).limit(1000).all()]
+    if not found:
         raise HTTPException(status_code=404, detail="trace not found in organization")
-    return {"trace_id": trace_id, "spans": [_out(r) for r in rows if r.kind == "span"], "logs": [_out(r) for r in rows if r.kind == "log"]}
+    return {"trace_id": trace_id, "spans": [r for r in found if r["kind"] == "span"], "logs": [r for r in found if r["kind"] == "log"]}
