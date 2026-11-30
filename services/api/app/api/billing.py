@@ -8,12 +8,15 @@ import io
 import json
 import re
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.csv_utils import safe_cell
 from app.core.db import get_db
 from app.core.proof import canonical, decode_canonical, emit, verify
 from app.core.security import actor_of, get_current_user
@@ -181,3 +184,53 @@ def invoice_csv(invoice_id: int, db: Session = Depends(get_db), user=Depends(get
     writer.writerow(["Signed proof", data["proof_id"], "Verified", data["verified"]])
     return Response(buffer.getvalue(), media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="proofos-invoice-{data["id"]}-{data["period"]}.csv"'})
+
+
+@router.get("/export/accounting")
+def accounting_export(
+    format: Literal["quickbooks", "xero"] = "quickbooks",
+    period: str | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Export issued invoices in QuickBooks Online or Xero importable CSV format."""
+    _reader(user)
+    if period is not None:
+        _bounds(period)
+    names = {c.id: c.name for c in db.query(Customer).filter(Customer.org_id == user.org_id).all()}
+    q = db.query(Invoice).filter(Invoice.org_id == user.org_id)
+    if period:
+        q = q.filter(Invoice.period == period)
+    rows = q.order_by(Invoice.period.desc(), Invoice.id.desc()).limit(500).all()
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf)
+    if format == "xero":
+        writer.writerow(["ContactName", "InvoiceNumber", "InvoiceDate", "DueDate", "Description", "Quantity", "UnitAmount", "AccountCode", "TaxType"])
+        for inv in rows:
+            cust = names.get(inv.customer_id, f"Customer #{inv.customer_id}")
+            inv_date = inv.created_at.date().isoformat() if inv.created_at else f"{inv.period}-01"
+            for line in json.loads(inv.lines or "[]"):
+                writer.writerow([
+                    safe_cell(cust), f"PO-{inv.id}", inv_date, inv_date,
+                    safe_cell(line.get("description", "Managed Services")),
+                    line.get("quantity", 1), line.get("unit_price", 0), "200", "Tax Exempt",
+                ])
+    else:
+        writer.writerow(["*InvoiceNo", "*Customer", "*InvoiceDate", "*DueDate", "Item(Product/Service)", "ItemDescription", "ItemQuantity", "ItemRate", "*ItemAmount"])
+        for inv in rows:
+            cust = names.get(inv.customer_id, f"Customer #{inv.customer_id}")
+            inv_date = inv.created_at.date().isoformat() if inv.created_at else f"{inv.period}-01"
+            for line in json.loads(inv.lines or "[]"):
+                writer.writerow([
+                    f"PO-{inv.id}", safe_cell(cust), inv_date, inv_date, "Managed IT Services",
+                    safe_cell(line.get("description", "Managed Services")),
+                    line.get("quantity", 1), line.get("unit_price", 0), line.get("amount", 0),
+                ])
+    return Response(
+        "\ufeff" + buf.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="proofos-accounting-{format}{f"-{period}" if period else ""}.csv"',
+            "Cache-Control": "no-store",
+        },
+    )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -13,6 +15,14 @@ from app.services.execution import queue_command
 router = APIRouter()
 
 HYPERVISORS = {"hyper-v", "libvirt", "vmware", "qemu", "other"}
+_SAFE_VM_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _validate_vm_name(name: str) -> str:
+    cleaned = (name or "").strip()
+    if not _SAFE_VM_NAME.match(cleaned):
+        raise HTTPException(status_code=422, detail="VM name must start with alphanumeric and use only letters, digits, ., _, -")
+    return cleaned
 
 COMMANDS = {
     "hyper-v": {
@@ -77,7 +87,8 @@ def register_vm(payload: VmCreate, db: Session = Depends(get_db), user=Depends(g
         raise HTTPException(status_code=404, detail="host device not found")
     if payload.hypervisor not in HYPERVISORS:
         raise HTTPException(status_code=400, detail=f"invalid hypervisor: {payload.hypervisor}")
-    vm = VirtualMachine(org_id=payload.org_id, host_id=payload.host_id, name=payload.name, hypervisor=payload.hypervisor, state=payload.state, vcpu=payload.vcpu, memory_mb=payload.memory_mb, notes=payload.notes)
+    vm_name = _validate_vm_name(payload.name)
+    vm = VirtualMachine(org_id=payload.org_id, host_id=payload.host_id, name=vm_name, hypervisor=payload.hypervisor, state=payload.state, vcpu=payload.vcpu, memory_mb=payload.memory_mb, notes=payload.notes)
     db.add(vm)
     db.commit()
     db.refresh(vm)
@@ -91,12 +102,13 @@ def _control(db: Session, user, vm_id: int, action: str) -> dict:
         raise HTTPException(status_code=404, detail="VM not found")
     _scope(user, vm.org_id)
     _require_admin(user)
+    safe_name = _validate_vm_name(vm.name)
     cmd = COMMANDS.get(vm.hypervisor, COMMANDS["other"]).get(action)
     if not cmd:
         raise HTTPException(status_code=400, detail="unsupported action")
-    run = queue_command(db, vm.org_id, vm.host_id, cmd(vm.name), actor_of(user))
-    emit(db, f"vm.{action}", {"vm_id": vm.id, "name": vm.name, "run_id": run.id}, actor_of(user), {"org_id": vm.org_id}, {"reason": "VM control"})
-    return {"vm_id": vm.id, "action": action, "run_id": run.id, "command": cmd(vm.name)}
+    run = queue_command(db, vm.org_id, vm.host_id, cmd(safe_name), actor_of(user))
+    emit(db, f"vm.{action}", {"vm_id": vm.id, "name": safe_name, "run_id": run.id}, actor_of(user), {"org_id": vm.org_id}, {"reason": "VM control"})
+    return {"vm_id": vm.id, "action": action, "run_id": run.id, "command": cmd(safe_name)}
 
 
 @router.post("/{vm_id}/start")

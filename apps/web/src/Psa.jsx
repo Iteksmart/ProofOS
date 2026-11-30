@@ -110,10 +110,20 @@ export function BillingPage({ api, apiBase, canWrite }) {
       const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setError(e.message); }
   }
+  async function downloadAccounting(format) {
+    try {
+      const r = await fetch(`${apiBase}/v1/billing/export/accounting?format=${format}&period=${period}`, { headers: { Authorization: `Bearer ${localStorage.getItem("proofos_token") || ""}` } });
+      if (!r.ok) throw new Error(`Export failed (${r.status})`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a"); a.href = url; a.download = `proofos-accounting-${format}-${period}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { setError(e.message); }
+  }
   return (
     <div className="ops-page">
       <PageHead eyebrow="Billing" title="Bill from the work you can prove." description="Charges come from each customer's contract and billable ticket time. Issued invoices are frozen and signed, so any later change is detected.">
         <input type="month" aria-label="Billing period" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
+        <button className="ops-button" onClick={() => downloadAccounting("quickbooks")}>↓ QuickBooks CSV</button>
+        <button className="ops-button" onClick={() => downloadAccounting("xero")}>↓ Xero CSV</button>
       </PageHead>
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
       {data && <>

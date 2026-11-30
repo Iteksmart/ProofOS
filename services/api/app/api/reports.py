@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.csv_utils import safe_cell
 from app.core.db import get_db
 from app.core.security import get_current_user
 from app.models.models import Alert, Device, DeviceInventory, IntegrationConnection, Patch, ScriptRun, Ticket
@@ -67,12 +68,6 @@ def operations(org_id: int, days: int = Query(30, ge=1, le=365), db: Session = D
             "failed": total(ScriptRun, ScriptRun.completed_at >= since, ScriptRun.exit_code != 0)},
         "integrations": {"configured": total(IntegrationConnection), "enabled": total(IntegrationConnection, IntegrationConnection.enabled.is_(True)),
             "receiving": total(IntegrationConnection, IntegrationConnection.enabled.is_(True), IntegrationConnection.last_received_at >= now - timedelta(hours=24))}}
-
-
-def safe_cell(value):
-    text = "" if value is None else str(value)
-    # Quoting alone does not prevent formulas from executing in spreadsheet apps.
-    return "'" + text if text.lstrip().startswith(("=", "+", "-", "@")) or text.startswith(("\t", "\r", "\n")) else text
 
 
 @router.get("/export")

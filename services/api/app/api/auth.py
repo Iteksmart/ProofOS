@@ -47,11 +47,14 @@ def _user_out(u: User) -> dict:
 
 @router.post("/orgs", response_model=OrgOut, status_code=201)
 def create_org(payload: OrgCreate, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """Authenticated self-service org creation. Anonymous creation is blocked."""
-    existing = db.query(Org).filter(Org.name == payload.name).first()
+    """Authenticated self-service org creation. Existing names return 409 to prevent enumeration."""
+    name = payload.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=422, detail="workspace name must contain at least 2 characters")
+    existing = db.query(Org).filter(func.lower(Org.name) == name.lower()).first()
     if existing:
-        return existing
-    org = Org(name=payload.name)
+        raise HTTPException(status_code=409, detail="workspace name is already in use")
+    org = Org(name=name)
     db.add(org)
     db.commit()
     db.refresh(org)
@@ -111,7 +114,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user=Depends
         raise HTTPException(status_code=403, detail="admin/manager only")
     if user.org_id != payload.org_id:
         raise HTTPException(status_code=403, detail="org scope mismatch")
-    if db.query(User).filter(User.email == payload.email).first():
+    email = str(payload.email).strip().lower()
+    if db.query(User).filter(func.lower(User.email) == email).first():
         raise HTTPException(status_code=400, detail="email exists")
     org = db.query(Org).filter(Org.id == payload.org_id).first()
     if not org:
@@ -120,7 +124,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user=Depends
         raise HTTPException(status_code=400, detail=f"invalid role: {payload.role}")
     new_user = User(
         org_id=payload.org_id,
-        email=payload.email,
+        email=email,
         hashed_password=hash_password(payload.password),
         role=payload.role,
     )
@@ -140,7 +144,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user=Depends
 
 @router.post("/login", response_model=TokenOut)
 def login(payload: LoginIn, db: Session = Depends(get_db), _rl: None = Depends(rate_limit_login)):
-    user = db.query(User).filter(User.email == payload.email).first()
+    email = str(payload.email).strip().lower()
+    user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="bad credentials")
     token = create_access_token(

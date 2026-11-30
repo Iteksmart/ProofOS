@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, Status } from "./Operations";
+import { DEVICE_TYPES, LIVE_RUN_STATUSES as LIVE, SHELLS } from "./shared";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const SEVERITIES = ["critical", "important", "moderate", "low"];
-const DEVICE_TYPES = ["workstation", "server", "access_point", "gateway", "switch", "node"];
 const pad = (h) => `${String(h).padStart(2, "0")}:00`;
 const sevTone = (s) => (s === "critical" ? "bad" : s === "important" ? "warn" : "neutral");
 const approvalTone = { approved: "good", rejected: "bad", deferred: "warn", unreviewed: "neutral" };
@@ -164,9 +164,6 @@ export function AgentInstall({ apiBase, device }) {
     </div>
   );
 }
-
-const SHELLS = [["", "Default shell"], ["powershell", "PowerShell"], ["pwsh", "PowerShell 7"], ["bash", "bash"], ["python", "Python"]];
-const LIVE = new Set(["pending", "running", "cancelling"]);
 
 export function CommandConsole({ api, device, canWrite }) {
   const windows = /windows/i.test(device.os || "");

@@ -1298,3 +1298,77 @@ def test_enclave_lifecycle(auth_client):
     r = client.patch(f"/v1/enclaves/{enclave_id}", json={"status": "suspended"})
     assert r.status_code == 200
     assert r.json()["status"] == "suspended"
+
+
+def test_proof_report_remains_valid_with_interleaved_tenants(auth_client):
+    client, org_id, _ = auth_client
+    other = client.post("/v1/auth/bootstrap", json={"name": "Interleaved Org B"}).json()
+    token_b = other["access_token"]
+
+    assert client.post("/v1/proof/emit", json={"what": "ticket.created", "payload": {"n": 1}}).status_code == 201
+    assert client.post("/v1/proof/emit", json={"what": "device.created", "payload": {"n": 2}}, headers={"Authorization": f"Bearer {token_b}"}).status_code == 201
+    assert client.post("/v1/proof/emit", json={"what": "auth.checked", "payload": {"n": 3}}).status_code == 201
+
+    rep_a = client.get("/v1/proof/report")
+    assert rep_a.status_code == 200, rep_a.text
+    body_a = rep_a.json()
+    assert body_a["chain_ok"] is True
+    assert body_a["broken_ids"] == []
+    assert "soc2" in body_a["frameworks"]
+    assert "iso27001" in body_a["frameworks"]
+
+    rep_b = client.get("/v1/proof/report", headers={"Authorization": f"Bearer {token_b}"})
+    assert rep_b.status_code == 200, rep_b.text
+    assert rep_b.json()["chain_ok"] is True
+
+
+def test_proof_export_filters_and_escapes_csv(auth_client):
+    client, org_id, _ = auth_client
+    assert client.post("/v1/proof/emit", json={"what": "=CMD_TEST", "payload": {"a": 1}}).status_code == 201
+    assert client.post("/v1/proof/emit", json={"what": "ticket.opened", "payload": {"a": 2}}).status_code == 201
+
+    csv_resp = client.get("/v1/proof/export", params={"fmt": "csv", "what": "CMD_TEST"})
+    assert csv_resp.status_code == 200, csv_resp.text
+    assert "'=CMD_TEST" in csv_resp.text
+
+    soc2_json = client.get("/v1/proof/export", params={"fmt": "json", "framework": "soc2"})
+    assert soc2_json.status_code == 200, soc2_json.text
+    whats = [r["what"] for r in soc2_json.json()["records"]]
+    assert "ticket.opened" in whats
+    assert "=CMD_TEST" not in whats
+
+    assert client.get("/v1/proof/export", params={"fmt": "xml"}).status_code == 422
+
+
+def test_create_org_rejects_duplicate_and_case_insensitive_login(auth_client):
+    client, org_id, _ = auth_client
+    dup = client.post("/v1/auth/orgs", json={"name": "test org"})
+    assert dup.status_code == 409, dup.text
+
+    created = client.post(
+        "/v1/auth/users",
+        json={"org_id": org_id, "email": "CaseUser@ProofOS.dev", "password": "password1234", "role": "engineer"},
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["email"] == "caseuser@proofos.dev"
+
+    dup_user = client.post(
+        "/v1/auth/users",
+        json={"org_id": org_id, "email": "CASEUSER@proofos.dev", "password": "password1234", "role": "engineer"},
+    )
+    assert dup_user.status_code == 400
+
+    signed_in = client.post("/v1/auth/login", json={"email": "CaseUser@ProofOS.DEV", "password": "password1234"})
+    assert signed_in.status_code == 200, signed_in.text
+
+
+def test_monitor_threshold_latency_raises_warning_alert(auth_client):
+    client, org_id, _ = auth_client
+    dev = client.post("/v1/devices", json={"org_id": org_id, "hostname": "mon-lat-1", "os": "Linux", "ip": "10.0.0.50"}).json()
+    chk = client.post(
+        "/v1/monitor",
+        json={"org_id": org_id, "device_id": dev["id"], "kind": "http", "target": "https://example.local", "status": "ok", "latency_ms": 250.0, "threshold_ms": 100.0},
+    )
+    assert chk.status_code == 201, chk.text
+    alerts = client.get(f"/v1/monitor/alerts?org_id={org_id}").json()
+    assert any(a["severity"] == "warning" and "exceeded threshold" in a["message"] for a in alerts)

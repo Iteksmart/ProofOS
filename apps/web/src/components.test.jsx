@@ -1,8 +1,10 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { ProofBadge, HealthPill, DeviceCard, TicketRow } from "@proofos/ui";
+import { ProofPage } from "./ProofPage";
+import { formatApiError, safeJsonParse } from "./shared";
 
 describe("HealthPill", () => {
   it("renders the status label", () => {
@@ -36,5 +38,65 @@ describe("TicketRow", () => {
   it("renders the ticket title", () => {
     render(<TicketRow ticket={{ id: 1, title: "printer down", status: "open", priority: "high" }} />);
     expect(screen.getByText("printer down")).toBeInTheDocument();
+  });
+});
+
+describe("shared helpers", () => {
+  it("formats FastAPI validation detail cleanly", () => {
+    expect(formatApiError(422, "/v1/tickets", { detail: [{ loc: ["body", "title"], msg: "Field required" }] })).toBe(
+      "422: title: Field required"
+    );
+    expect(formatApiError(403, "/v1/auth/users", { detail: "admin/manager only" })).toBe("403: admin/manager only");
+  });
+
+  it("parses JSON safely without throwing on malformed input", () => {
+    expect(safeJsonParse('["dropbox"]', [])).toEqual(["dropbox"]);
+    expect(safeJsonParse("{bad json", [])).toEqual([]);
+  });
+});
+
+describe("ProofPage", () => {
+  it("renders chain integrity, compliance breakdown, and verifies a receipt", async () => {
+    const api = vi.fn(async (path) => {
+      if (path === "/v1/proof/chain") return { count: 1, chain_ok: true, broken_ids: [] };
+      if (path === "/v1/proof/report") {
+        return {
+          total_records: 1,
+          chain_ok: true,
+          signature_verified: 1,
+          signature_invalid: 0,
+          key_trust: "self-attested",
+          frameworks: { soc2: { "CC8 Change & Incident Mgmt": 1 }, iso27001: {} },
+          framework_prefixes: { soc2: ["ticket."], iso27001: ["ticket."] },
+        };
+      }
+      if (path === "/v1/anchors") return { authorities: ["freetsa.org"], anchors: [] };
+      if (path === "/v1/proof/verify/abc1234567890000") {
+        return {
+          id: "abc1234567890000",
+          what: "ticket.created",
+          verified: true,
+          checks: { hash_matches_canonical: true, signature_valid: true },
+          trust: { signing_key_id: "ed25519:proofos-1" },
+        };
+      }
+      return {};
+    });
+
+    render(
+      <ProofPage
+        api={api}
+        apiBase="http://localhost:8000"
+        authToken="tok"
+        canWrite={true}
+        proofs={[{ id: "abc1234567890000", what: "ticket.created", payload_digest: "deadbeef1234567890abcdef" }]}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByText("Intact")).toBeInTheDocument());
+    expect(screen.getByText("CC8 Change & Incident Mgmt")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "VERIFY" }));
+    await waitFor(() => expect(screen.getByText("Verified")).toBeInTheDocument());
   });
 });

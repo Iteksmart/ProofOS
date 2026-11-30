@@ -4,10 +4,13 @@ import csv
 import hashlib
 import io
 import json
+from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
+from app.core.csv_utils import safe_cell
 from app.core.db import get_db
 from app.core.proof import decode_canonical, emit, verify, verify_chain
 from app.core.security import actor_of, get_current_user
@@ -15,6 +18,38 @@ from app.models.models import ProofRecord
 from app.schemas.schemas import ProofEmitIn, ProofOut, ProofVerifyOut
 
 router = APIRouter()
+
+FRAMEWORK_DOMAINS: dict[str, dict[str, tuple[str, ...]]] = {
+    "soc2": {
+        "CC6 Access & Authentication": ("auth.", "user.", "org.", "sso.", "secret.", "access.", "enclave."),
+        "CC7 Operations & Monitoring": ("device.", "monitor.", "alert.", "script.", "command.", "patch.", "vuln", "slo."),
+        "CC8 Change & Incident Mgmt": ("change.", "ticket.", "automation.", "approval."),
+        "C1/A1 Evidence & Anchors": ("proof.", "audit.", "anchor.", "recovery."),
+    },
+    "iso27001": {
+        "A.5/A.8 Access & Secrets": ("auth.", "user.", "org.", "sso.", "secret.", "access.", "enclave."),
+        "A.8 Endpoint & Vuln Mgmt": ("device.", "patch.", "vuln", "script.", "command."),
+        "A.5/A.8 Incident & Change": ("ticket.", "alert.", "monitor.", "change.", "automation.", "approval."),
+        "A.5.33 Audit & Integrity": ("proof.", "audit.", "anchor.", "recovery."),
+    },
+}
+
+
+def _framework_prefixes(framework: str) -> tuple[str, ...]:
+    domains = FRAMEWORK_DOMAINS.get(framework)
+    if not domains:
+        return ()
+    return tuple(p for prefixes in domains.values() for p in prefixes)
+
+
+def _framework_counts(recs: list[ProofRecord]) -> dict[str, dict[str, int]]:
+    out: dict[str, dict[str, int]] = {}
+    for fw, domains in FRAMEWORK_DOMAINS.items():
+        out[fw] = {
+            domain: sum(1 for r in recs if r.what.startswith(prefixes))
+            for domain, prefixes in domains.items()
+        }
+    return out
 
 
 @router.get("", response_model=list[ProofOut])
@@ -25,13 +60,15 @@ def list_proofs(limit: int = Query(100, le=500), db: Session = Depends(get_db), 
 
 @router.get("/chain")
 def chain(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    # The embedded ledger is one global chain. Verify its links using all
-    # records, but return only counts and broken IDs belonging to this tenant.
-    recs = db.query(ProofRecord).order_by(ProofRecord.created_at.asc()).limit(500).all()
+    # The embedded ledger is one global chain. Verify the latest 500 links using
+    # all records, then return only counts and broken IDs belonging to this tenant.
+    recs = list(reversed(db.query(ProofRecord).order_by(ProofRecord.created_at.desc()).limit(500).all()))
     result = verify_chain(recs)
     own_ids = {rec.id for rec in recs if rec.org_id == user.org_id}
+    broken_own = [rid for rid in result["broken_ids"] if rid in own_ids]
     result["count"] = len(own_ids)
-    result["broken_ids"] = [rid for rid in result["broken_ids"] if rid in own_ids]
+    result["broken_ids"] = broken_own
+    result["chain_ok"] = len(broken_own) == 0
     return result
 
 
@@ -46,16 +83,28 @@ def verify_proof(rid: str, db: Session = Depends(get_db), user=Depends(get_curre
 
 
 @router.get("/export")
-def export_proofs(fmt: str = "csv", db: Session = Depends(get_db), user=Depends(get_current_user)):
+def export_proofs(
+    fmt: Literal["csv", "json"] = "csv",
+    framework: Literal["all", "soc2", "iso27001"] = "all",
+    what: str | None = Query(None, max_length=120),
+    days: int | None = Query(None, ge=1, le=3650),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
     """Export org proof records for audit/compliance (SOC2/ISO evidence)."""
-    recs = (
-        db.query(ProofRecord)
-        .filter(ProofRecord.org_id == user.org_id)
-        .order_by(ProofRecord.created_at.asc())
-        .all()
-    )
+    q = db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id)
+    if days is not None:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        q = q.filter(ProofRecord.created_at >= since)
+    recs = q.order_by(ProofRecord.created_at.asc()).all()
+    prefixes = _framework_prefixes(framework)
+    needle = (what or "").strip().lower()
     rows = []
     for r in recs:
+        if prefixes and not r.what.startswith(prefixes):
+            continue
+        if needle and needle not in r.what.lower():
+            continue
         body = decode_canonical(r) or {}
         rows.append(
             {
@@ -73,28 +122,32 @@ def export_proofs(fmt: str = "csv", db: Session = Depends(get_db), user=Depends(
             }
         )
     if fmt == "json":
-        return {"count": len(rows), "records": rows}
+        return {"count": len(rows), "framework": framework, "records": rows}
     fieldnames = ["id", "what", "when", "who", "where", "why", "payload_digest", "prev_hash", "signature", "signing_key_id", "created_at"]
-    buf = io.StringIO()
+    buf = io.StringIO(newline="")
     w = csv.DictWriter(buf, fieldnames=fieldnames)
     w.writeheader()
-    w.writerows(rows)
+    for row in rows:
+        w.writerow({k: safe_cell(v) for k, v in row.items()})
     return Response(
-        content=buf.getvalue(),
+        content="\ufeff" + buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="proofos-proof-{user.org_id}.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="proofos-proof-{user.org_id}-{framework}.csv"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
 @router.get("/report")
 def compliance_report(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    recs = (
-        db.query(ProofRecord)
-        .filter(ProofRecord.org_id == user.org_id)
-        .order_by(ProofRecord.created_at.asc())
-        .all()
-    )
-    chain = verify_chain(recs)
+    # Verify hash links across the contiguous global ledger, then report only this
+    # organization's receipts and link integrity.
+    ledger = db.query(ProofRecord).order_by(ProofRecord.created_at.asc()).all()
+    recs = [r for r in ledger if r.org_id == user.org_id]
+    own_ids = {r.id for r in recs}
+    chain_result = verify_chain(ledger)
+    broken_own = [rid for rid in chain_result["broken_ids"] if rid in own_ids]
     verified = invalid = unchecked = 0
     for r in recs:
         sig = verify(r)["checks"]["signature_valid"]
@@ -107,10 +160,13 @@ def compliance_report(db: Session = Depends(get_db), user=Depends(get_current_us
     return {
         "org_id": user.org_id,
         "total_records": len(recs),
-        "chain_ok": chain["chain_ok"],
+        "chain_ok": len(broken_own) == 0,
+        "broken_ids": broken_own,
         "signature_verified": verified,
         "signature_invalid": invalid,
         "signature_unchecked": unchecked,
+        "frameworks": _framework_counts(recs),
+        "framework_prefixes": {fw: list(_framework_prefixes(fw)) for fw in FRAMEWORK_DOMAINS},
         "key_trust": "self-attested (embedded in receipt) — not pinned to a CA/KMS",
         "note": "Verifiable self-attested hash chain. Independent verification requires pinning the signing public key.",
     }

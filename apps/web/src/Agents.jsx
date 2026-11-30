@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
+import { LIVE_RUN_STATUSES as LIVE, SHELLS } from "./shared";
 
-const LIVE = new Set(["pending", "running", "cancelling"]);
-const SHELLS = [["", "Default shell"], ["powershell", "PowerShell"], ["pwsh", "PowerShell 7"], ["bash", "bash"], ["python", "Python"]];
 const HEALTH = { healthy: ["good", "healthy"], offline: ["bad", "offline"], restricted: ["warn", "restricted"], not_installed: ["neutral", "no agent"] };
 const FILTERS = [["all", "All"], ["healthy", "Healthy"], ["offline", "Offline"], ["outdated", "Outdated"], ["restricted", "Restricted"], ["not_installed", "No agent"]];
 

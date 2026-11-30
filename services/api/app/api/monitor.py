@@ -76,8 +76,17 @@ def record_check(payload: CheckCreate, db: Session = Depends(get_db), user=Depen
             org_id=payload.org_id,
             device_id=payload.device_id,
             kind=payload.kind,
-            severity="warning" if payload.status == "warning" else "critical",
+            severity="critical",
             message=f"Monitor {payload.kind}={payload.status} latency={payload.latency_ms}ms target={payload.target}",
+        )
+        db.add(alert)
+    elif payload.threshold_ms and payload.threshold_ms > 0 and payload.latency_ms > payload.threshold_ms:
+        alert = Alert(
+            org_id=payload.org_id,
+            device_id=payload.device_id,
+            kind=payload.kind,
+            severity="warning",
+            message=f"Monitor {payload.kind} latency {payload.latency_ms:.1f}ms exceeded threshold {payload.threshold_ms:.1f}ms target={payload.target}",
         )
         db.add(alert)
     db.commit()

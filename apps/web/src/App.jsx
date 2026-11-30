@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { HealthPill, ProofBadge } from "@proofos/ui";
+import { HealthPill } from "@proofos/ui";
 import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, TelemetryChart } from "./Operations";
 import CommandMenu from "./CommandMenu";
 import InvestigationPanel from "./InvestigationPanel";
 import { AccessPage, RecoveryPanel, TelemetryPage, TopologyPage } from "./Evidence";
 import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, ThresholdsPanel } from "./Rmm";
 import { BillingPage, CustomersPage, TicketAssist } from "./Psa";
-import { AnchorsPanel, SloPanel, VulnerabilitiesPage } from "./Assurance";
+import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
+import { ProofPage } from "./ProofPage";
+import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
 // browser traffic on the current origin. Local Vite dev keeps localhost:8000.
@@ -15,18 +17,6 @@ const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
 function token() {
   return localStorage.getItem("proofos_token") || "";
-}
-
-// FastAPI validation errors return `detail` as a list of {msg, loc, ...}
-// objects rather than a string; rendering that directly as a React child
-// crashes the app, so always reduce it to displayable text first.
-function errorText(detail, fallback) {
-  if (!detail) return fallback;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) {
-    return detail.map((d) => (typeof d === "string" ? d : d?.msg || JSON.stringify(d))).join("; ") || fallback;
-  }
-  return typeof detail === "object" ? detail.msg || JSON.stringify(detail) : String(detail);
 }
 
 function tokenClaims(value) {
@@ -54,12 +44,13 @@ async function api(path, opts = {}) {
   if (r.status === 401) {
     localStorage.removeItem("proofos_token");
     localStorage.removeItem("proofos_org");
+    localStorage.removeItem("proofos_orgname");
     if (!window.__proofos_unauthorized) {
       window.__proofos_unauthorized = true;
       window.location.reload();
     }
   }
-  if (!r.ok) throw new Error(`${r.status} ${path}: ${JSON.stringify(data).slice(0, 300)}`);
+  if (!r.ok) throw new Error(formatApiError(r.status, path, data));
   return data;
 }
 
@@ -204,6 +195,7 @@ export default function App() {
   const [scripts, setScripts] = useState([]);
   const [runs, setRuns] = useState([]);
   const [err, setErr] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [setupCredentials, setSetupCredentials] = useState(null);
@@ -221,7 +213,7 @@ export default function App() {
   const [newScript, setNewScript] = useState({ name: "", body: "echo ok", version: "1.0.0" });
   const [newDevice, setNewDevice] = useState({ hostname: "", os: "", ip: "", device_type: "workstation", customer_id: "" });
   const [enrolled, setEnrolled] = useState(null);
-  const [newAutomation, setNewAutomation] = useState({ name: "", trigger: "ticket.opened", action: "notify", condition: "", remediation_script_id: "" });
+  const [newAutomation, setNewAutomation] = useState({ name: "", trigger: "ticket.opened", action: "notify", condition: "", autonomy: "semi", remediation_script_id: "" });
   const [newCheck, setNewCheck] = useState({ device_id: "", kind: "port", target: "", threshold_ms: "" });
   const [login, setLogin] = useState({ email: "", password: "" });
 
@@ -381,6 +373,9 @@ export default function App() {
   }, [authToken, orgId, load]);
 
   async function activateSession(accessToken) {
+    window.__proofos_unauthorized = false;
+    setErr("");
+    setNotice("");
     const claims = tokenClaims(accessToken);
     const sessionOrgId = Number(claims.org_id);
     localStorage.setItem("proofos_token", accessToken);
@@ -663,25 +658,33 @@ export default function App() {
     }
   }
 
-  async function queueRun(scriptId, deviceId) {
+  async function runAction(fn, message) {
+    setErr("");
+    setNotice("");
     try {
-      const j = await api(`/v1/scripts/${scriptId}/runs?device_id=${deviceId}`, { method: "POST", body: "{}" });
-      alert(`queued run ${j.id}`);
-      openScript(scriptId);
+      const result = await fn();
+      if (message) setNotice(typeof message === "function" ? message(result) : message);
+      return result;
     } catch (e) {
       setErr(e.message);
+      return null;
     }
   }
 
+  async function queueRun(scriptId, deviceId) {
+    await runAction(async () => {
+      const j = await api(`/v1/scripts/${scriptId}/runs?device_id=${deviceId}`, { method: "POST", body: "{}" });
+      openScript(scriptId);
+      return j;
+    }, (j) => `Queued script run #${j.id}.`);
+  }
+
   async function runChecks() {
-    setErr("");
-    try {
+    await runAction(async () => {
       const j = await api(`/v1/monitor/run?org_id=${orgId}`, { method: "POST", body: "{}" });
-      setErr(`Ran checks: ${j.checked} device(s). See Monitor list.`);
       load();
-    } catch (e) {
-      setErr(e.message);
-    }
+      return j;
+    }, (j) => `Ran checks: ${j.checked} device(s). See Monitor list.`);
   }
 
   async function loadAudits() {
@@ -925,7 +928,7 @@ export default function App() {
         <div className="ml-auto flex items-center gap-1">
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="icon-btn" title="Toggle theme" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
           <button onClick={load} className="icon-btn" title="Reload workspace data" aria-label="Refresh"><Icon name="refresh" /><span className="hidden md:inline">Refresh</span></button>
-          <button onClick={() => { localStorage.removeItem("proofos_token"); setAuthToken(""); setSetupCredentials(null); }} className="icon-btn danger" aria-label="Logout"><Icon name="logout" /><span className="hidden sm:inline">Logout</span></button>
+          <button onClick={() => { localStorage.removeItem("proofos_token"); localStorage.removeItem("proofos_org"); localStorage.removeItem("proofos_orgname"); setAuthToken(""); setSetupCredentials(null); setSelDevice(null); setSelTicket(null); setSelScript(null); setErr(""); setNotice(""); }} className="icon-btn danger" aria-label="Logout"><Icon name="logout" /><span className="hidden sm:inline">Logout</span></button>
         </div>
       </header>
 
@@ -940,7 +943,8 @@ export default function App() {
         </div>
         <button onClick={() => navigator.clipboard?.writeText(`${setupCredentials.email}\n${setupCredentials.password}`)} className="mt-3 btn-ghost rounded-lg px-3 py-1.5 text-xs">Copy login details</button>
       </section>}
-      {err && <div role="alert" className="mx-4 md:mx-6 mt-3 text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">{err}</div>}
+      {err && <div role="alert" className="mx-4 md:mx-6 mt-3 flex items-center justify-between gap-3 text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2"><span>{err}</span><button type="button" aria-label="Dismiss error" onClick={() => setErr("")} className="text-xs text-red-200 hover:text-white shrink-0">✕</button></div>}
+      {notice && <div role="status" className="mx-4 md:mx-6 mt-3 flex items-center justify-between gap-3 text-sm text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2"><span>{notice}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice("")} className="text-xs text-emerald-200 hover:text-white shrink-0">✕</button></div>}
       {loading && <div role="status" className="mx-4 md:mx-6 mt-3 text-xs text-slate-500">Loading workspace…</div>}
 
       <div className="lg:flex lg:items-start">
@@ -957,7 +961,7 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "integrations" && <IntegrationsPage api={api} orgId={orgId} apiBase={API} />}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
@@ -1143,9 +1147,9 @@ export default function App() {
               <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="Search hostname…" value={search} onChange={(e) => setSearch(e.target.value)} />
               <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={deviceTypeFilter} onChange={(e) => setDeviceTypeFilter(e.target.value)}>
                 <option value="">all types</option>
-                {["workstation", "server", "access_point", "gateway", "switch", "node"].map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
+                {DEVICE_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
               </select>
-              <button className="ops-button" onClick={async () => { try { const j = await api(`/v1/devices/refresh-status?org_id=${orgId}`, { method: "POST", body: "{}" }); setErr(`Status sync: ${j.changed} changed, ${j.alerts} alert(s).`); load(); } catch (e) { setErr(e.message); } }}>Sync statuses</button>
+              <button className="ops-button" onClick={() => runAction(async () => { const j = await api(`/v1/devices/refresh-status?org_id=${orgId}`, { method: "POST", body: "{}" }); load(); return j; }, (j) => `Status sync: ${j.changed} changed, ${j.alerts} alert(s).`)}>Sync statuses</button>
               <div className="segmented" role="group" aria-label="Endpoint status filter">{[["all", "All"], ["online", "Online"], ["attention", "Offline or stale"], ["alerts", "With open alerts"], ["patches", "Patches pending"]].map(([key, label]) => <button key={key} aria-pressed={deviceStatusFilter === key} onClick={() => setDeviceStatusFilter(key)}>{label}</button>)}</div>
               <span className="device-result-count">{filteredDevices.length} of {devices.length} endpoints</span>
             </div>
@@ -1154,15 +1158,16 @@ export default function App() {
               <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="os" value={newDevice.os} onChange={(e) => setNewDevice({ ...newDevice, os: e.target.value })} />
               <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="ip" value={newDevice.ip} onChange={(e) => setNewDevice({ ...newDevice, ip: e.target.value })} />
               <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newDevice.device_type} onChange={(e) => setNewDevice({ ...newDevice, device_type: e.target.value })}>
-                {["workstation", "server", "access_point", "gateway", "switch", "node"].map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
+                {DEVICE_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
               </select>
               {customers.length > 0 && <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" aria-label="Customer" value={newDevice.customer_id} onChange={(e) => setNewDevice({ ...newDevice, customer_id: e.target.value })}><option value="">No customer</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                 const j = await api(`/v1/devices`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newDevice, customer_id: newDevice.customer_id ? Number(newDevice.customer_id) : null }) });
                 setNewDevice({ hostname: "", os: "", ip: "", device_type: "workstation", customer_id: "" });
                 setEnrolled(j);
                 load();
-              }}>Register</button>
+                return j;
+              }, (j) => `Registered ${j.hostname}.`)}>Register</button>
             </div></details>
             {enrolled && (
               <Panel title={`Device enrolled · ${enrolled.hostname}`} onClose={() => setEnrolled(null)}>
@@ -1221,18 +1226,18 @@ export default function App() {
                 </div>}
                 {devicePanelTab === "overview" && <button className="mb-3 text-xs text-violet-300 hover:underline" onClick={() => { setNewTicket({ title: `${selDevice.hostname}: `, body: "", priority: "normal", device_id: String(selDevice.id) }); setSelDevice(null); setView("tickets"); }}>Create linked incident ticket</button>}
                 {devicePanelTab === "patches" && <div className="mb-3">
-                  <div className="flex items-center justify-between gap-2 mb-2"><h3 className="text-xs text-slate-400">Patch posture</h3><button className="text-xs text-sky-400 hover:underline" onClick={async () => { const j = await api(`/v1/patches/scan?org_id=${orgId}&device_id=${selDevice.id}`, { method: "POST", body: "{}" }); setErr(`Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`); }}>Scan for patches</button></div>
-                  {devicePatches.length === 0 ? <p className="text-sm text-slate-500">No patch inventory has been reported for this device. Run a scan to collect it.</p> : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">{devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950"><div><div className="font-medium">{p.name}</div><div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div></div><div className="flex items-center gap-2"><HealthPill status={p.severity} /><span className="text-slate-400">{p.status}</span>{["pending", "failed"].includes(p.status) && <button className="text-violet-300 hover:underline" onClick={async () => { const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }); const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`); setDevicePatches(Array.isArray(refreshed) ? refreshed : []); setErr(`Patch deployment queued as run #${deployment.run_id}; it will be marked installed only after the agent reports success.`); }}>Deploy</button>}{p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}</div></div>)}</div>}
+                  <div className="flex items-center justify-between gap-2 mb-2"><h3 className="text-xs text-slate-400">Patch posture</h3><button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(() => api(`/v1/patches/scan?org_id=${orgId}&device_id=${selDevice.id}`, { method: "POST", body: "{}" }), (j) => `Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`)}>Scan for patches</button></div>
+                  {devicePatches.length === 0 ? <p className="text-sm text-slate-500">No patch inventory has been reported for this device. Run a scan to collect it.</p> : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">{devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950"><div><div className="font-medium">{p.name}</div><div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div></div><div className="flex items-center gap-2"><HealthPill status={p.severity} /><span className="text-slate-400">{p.status}</span>{["pending", "failed"].includes(p.status) && <button className="text-violet-300 hover:underline" onClick={() => runAction(async () => { const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }); const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`); setDevicePatches(Array.isArray(refreshed) ? refreshed : []); return deployment; }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`)}>Deploy</button>}{p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}</div></div>)}</div>}
                 </div>}
                 {devicePanelTab === "operations" && <><div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
                   <CommandConsole api={api} device={selDevice} canWrite={canWrite} />
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
-                  <button className="text-xs text-sky-400 hover:underline" onClick={async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); }}>Open console session</button>
-                  <button className="text-xs text-sky-400 hover:underline" onClick={async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); }}>Open KVM (VNC)</button>
-                  <button className="text-xs text-sky-400 hover:underline" onClick={async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, device_secret: j.device_secret }); }}>Rotate agent secret</button>
-                  <button className="text-xs text-red-400 hover:underline" onClick={async () => { await api(`/v1/devices/${selDevice.id}`, { method: "DELETE" }); setSelDevice(null); load(); }}>Delete device</button>
+                  <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
+                  <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); })}>Open KVM (VNC)</button>
+                  <button className="text-xs text-sky-400 hover:underline" onClick={() => { if (!window.confirm(`Rotate the agent secret for ${selDevice.hostname}? Any agent using the old secret stops working.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); }, "Agent secret rotated. Copy the new enrollment command above."); }}>Rotate agent secret</button>
+                  <button className="text-xs text-red-400 hover:underline" onClick={() => { if (!window.confirm(`Delete endpoint "${selDevice.hostname}"? Historical proof receipts remain in the ledger.`)) return; runAction(async () => { await api(`/v1/devices/${selDevice.id}`, { method: "DELETE" }); setSelDevice(null); load(); }, `Deleted ${selDevice.hostname}.`); }}>Delete device</button>
                 </div>
                 {remoteSession && (
                   <div className="text-xs bg-slate-950 border border-slate-800 rounded p-2 mb-2 break-all">
@@ -1306,7 +1311,11 @@ export default function App() {
                 <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}>
                   <option value="low">low</option><option value="normal">normal</option><option value="high">high</option><option value="urgent">urgent</option>
                 </select>
-                <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/tickets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newTicket, device_id: newTicket.device_id ? Number(newTicket.device_id) : null, customer_id: newTicket.customer_id ? Number(newTicket.customer_id) : null }) }); setNewTicket({ title: "", body: "", priority: "normal", device_id: "" }); load(); }}>Create ticket</button>
+                <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
+                  await api(`/v1/tickets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newTicket, device_id: newTicket.device_id ? Number(newTicket.device_id) : null, customer_id: newTicket.customer_id ? Number(newTicket.customer_id) : null }) });
+                  setNewTicket({ title: "", body: "", priority: "normal", device_id: "", customer_id: "" });
+                  load();
+                }, "Ticket created.")}>Create ticket</button>
               </div>
             </div>
             {selTicket && (
@@ -1324,7 +1333,7 @@ export default function App() {
                     </select>
                   </Field>
                   <Field label="Assignee">
-                    <input className={inputCls} value={selTicket.assignee} onBlur={(e) => updateTicket({ assignee: e.target.value })} onChange={() => {}} />
+                    <input className={inputCls} value={selTicket.assignee || ""} onChange={(e) => setSelTicket({ ...selTicket, assignee: e.target.value })} onBlur={(e) => updateTicket({ assignee: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); updateTicket({ assignee: selTicket.assignee || "" }); } }} />
                   </Field>
                   <Field label="Linked device">
                     <select className={inputCls} value={selTicket.device_id || ""} onChange={(e) => updateTicket({ device_id: e.target.value ? Number(e.target.value) : null })}>
@@ -1359,7 +1368,7 @@ export default function App() {
                   <label className="flex items-center gap-2 text-xs text-slate-400 mt-1"><input type="checkbox" checked={commentPublic} onChange={(e) => setCommentPublic(e.target.checked)} />Reply to customer (shown in their portal{selTicket.requester_email ? ` · requested by ${selTicket.requester_email}` : ""})</label>
                 </div>
                 {["open", "in_progress", "pending"].includes(selTicket.status) && (
-                  <button className="text-xs text-violet-400 hover:underline" onClick={async () => { await api(`/v1/tickets/${selTicket.id}/close`, { method: "POST", body: "{}" }); openTicket(selTicket.id); load(); }}>Close ticket</button>
+                  <button className="text-xs text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${selTicket.id}/close`, { method: "POST", body: "{}" }); openTicket(selTicket.id); load(); }, "Ticket closed.")}>Close ticket</button>
                 )}
               </Panel>
             )}
@@ -1376,8 +1385,8 @@ export default function App() {
                   <td className="px-4 py-3">{t.priority}</td>
                   <td className="px-4 py-3 text-xs">{t.due_at ? (isBreached(t) ? <span className="text-red-400">breached · {t.due_at}</span> : <span className="text-slate-500">{t.due_at}</span>) : "—"}</td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
-                    {t.status === "open" && <button className="text-sky-400 hover:underline" onClick={async () => { await api(`/v1/tickets/${t.id}`, { method: "PATCH", body: JSON.stringify({ status: "in_progress" }) }); load(); }}>Start</button>}
-                    {["open", "in_progress", "pending"].includes(t.status) && <button className="text-violet-400 hover:underline" onClick={async () => { await api(`/v1/tickets/${t.id}/close`, { method: "POST", body: "{}" }); load(); }}>Close</button>}
+                    {t.status === "open" && <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${t.id}`, { method: "PATCH", body: JSON.stringify({ status: "in_progress" }) }); load(); })}>Start</button>}
+                    {["open", "in_progress", "pending"].includes(t.status) && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${t.id}/close`, { method: "POST", body: "{}" }); load(); })}>Close</button>}
                   </td>
                 </tr>
               ))}
@@ -1406,10 +1415,10 @@ export default function App() {
               <Field label="Threshold (ms)">
                 <input className={inputCls} placeholder="2000" value={newCheck.threshold_ms} onChange={(e) => setNewCheck({ ...newCheck, threshold_ms: e.target.value })} />
               </Field>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                 await api(`/v1/monitor`, { method: "POST", body: JSON.stringify({ org_id: orgId, device_id: Number(newCheck.device_id), kind: newCheck.kind, target: newCheck.target, status: "ok", latency_ms: 0, threshold_ms: Number(newCheck.threshold_ms || 0) }) });
                 load();
-              }}>Add check</button>
+              }, "Monitor check added.")}>Add check</button>
               <button className="bg-sky-600 px-3 py-2 rounded text-sm" onClick={runChecks}>Run checks for all devices</button>
             </div>
             <div className="grid md:grid-cols-2 gap-4">
@@ -1423,7 +1432,7 @@ export default function App() {
                 {alerts.map((a) => (
                   <div key={a.id} className="text-xs py-1 flex justify-between">
                     <span><HealthPill status={a.severity} /> · {a.kind} · {a.message?.slice(0, 80)}</span>
-                    {!a.acked && <button className="text-sky-400" onClick={async () => { await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" }); load(); }}>ACK</button>}
+                    {!a.acked && <button className="text-sky-400" onClick={() => runAction(async () => { await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" }); load(); }, "Alert acknowledged.")}>ACK</button>}
                   </div>
                 ))}
                 {alerts.length === 0 && <p className="text-sm text-slate-500">No alerts.</p>}
@@ -1447,7 +1456,7 @@ export default function App() {
             <div className="grid md:grid-cols-3 gap-2">
               <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="name e.g. disk-check" value={newScript.name} onChange={(e) => setNewScript({ ...newScript, name: e.target.value })} />
               <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="body e.g. echo ok" value={newScript.body} onChange={(e) => setNewScript({ ...newScript, body: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/scripts`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newScript }) }); setNewScript({ name: "", body: "echo ok", version: "1.0.0" }); load(); }}>Create script</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/scripts`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newScript }) }); setNewScript({ name: "", body: "echo ok", version: "1.0.0" }); load(); }, "Script created.")}>Create script</button>
             </div>
             {selScript && (
               <Panel title={`Script · ${selScript.name} (v${selScript.version})`} onClose={() => setSelScript(null)}>
@@ -1511,15 +1520,15 @@ export default function App() {
                 </>
               )}
               <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder='condition JSON {"field":"priority","op":"eq","value":"urgent"}' value={newAutomation.condition} onChange={(e) => setNewAutomation({ ...newAutomation, condition: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                 await api(`/v1/automations`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newAutomation, remediation_script_id: newAutomation.remediation_script_id ? Number(newAutomation.remediation_script_id) : null }) });
                 setNewAutomation({ name: "", trigger: "ticket.opened", action: "notify", condition: "", autonomy: "semi", remediation_script_id: "" });
                 load();
-              }}>Create rule</button>
-              <button className="bg-sky-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              }, "Automation rule created.")}>Create rule</button>
+              <button className="bg-sky-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                 const j = await api(`/v1/automations/simulate`, { method: "POST", body: JSON.stringify({ org_id: orgId, trigger: newAutomation.trigger || "ticket.opened", context: { priority: "urgent" } }) });
-                setErr("Simulation: " + j.map((p) => `${p.name} → ${p.would_fire ? `${p.planned} (blast ${p.blast_radius}, safe path: ${p.safe_path})` : "not fired"}`).join(" | "));
-              }}>Simulate</button>
+                return j;
+              }, (j) => "Simulation: " + (j.length ? j.map((p) => `${p.name} → ${p.would_fire ? `${p.planned} (blast ${p.blast_radius}, safe path: ${p.safe_path})` : "not fired"}`).join(" | ") : "no matching rules."))}>Simulate</button>
             </div>
             <Table head={["ID", "Name", "Trigger", "Action", "Condition", "Enabled"]}>
               {automations.map((a) => (
@@ -1530,7 +1539,7 @@ export default function App() {
                   <td className="px-4 py-3">{a.action}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">{a.condition || "—"}</td>
                   <td className="px-4 py-3">
-                    <button className="text-sky-400 text-xs" onClick={async () => { await api(`/v1/automations/${a.id}/toggle`, { method: "PATCH", body: "{}" }); load(); }}>{a.enabled ? "ON (disable)" : "OFF (enable)"}</button>
+                    <button className="text-sky-400 text-xs" onClick={() => runAction(async () => { await api(`/v1/automations/${a.id}/toggle`, { method: "PATCH", body: "{}" }); load(); })}>{a.enabled ? "ON (disable)" : "OFF (enable)"}</button>
                   </td>
                 </tr>
               ))}
@@ -1543,31 +1552,13 @@ export default function App() {
                   <input className={inputCls} placeholder="action" value={editAuto.action} onChange={(e) => setEditAuto({ ...editAuto, action: e.target.value })} />
                   <input className={inputCls} placeholder="condition" value={editAuto.condition || ""} onChange={(e) => setEditAuto({ ...editAuto, condition: e.target.value })} />
                 </div>
-                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/automations/${editAuto.id}`, { method: "PATCH", body: JSON.stringify(editAuto) }); setEditAuto(null); load(); }}>Save</button>
+                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/automations/${editAuto.id}`, { method: "PATCH", body: JSON.stringify(editAuto) }); setEditAuto(null); load(); }, "Automation rule updated.")}>Save</button>
               </Panel>
             )}
           </>
         )}
 
-        {view === "proof" && (
-          <>
-            <AnchorsPanel api={api} apiBase={API} canWrite={canWrite} authToken={authToken} />
-            {verifyResult && <p className="text-xs bg-slate-900 border border-slate-800 rounded p-3 break-all">{verifyResult}</p>}
-            <Table head={["ID", "What", "Digest", "Actions"]}>
-              {proofs.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-3 font-mono text-xs">{p.id.slice(0, 12)}…</td>
-                  <td className="px-4 py-3">{p.what}</td>
-                  <td className="px-4 py-3 font-mono text-xs">{p.payload_digest.slice(0, 16)}…</td>
-                  <td className="px-4 py-3 flex items-center gap-2">
-                    <ProofBadge verified={null} />
-                    <button onClick={() => verify(p.id)} className="text-violet-400 text-xs hover:underline">VERIFY</button>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          </>
-        )}
+        {view === "proof" && <ProofPage api={api} apiBase={API} authToken={authToken} canWrite={canWrite} proofs={proofs} />}
 
         {view === "ai" && (
           <><InvestigationPanel devices={devices} api={api} onApprovals={() => setView("admin")} /><div className="card p-4">
@@ -1592,13 +1583,10 @@ export default function App() {
               <p className="text-sm text-slate-400">AI remediation — proposes an action; a human approves it in <button className="text-sky-400 underline" onClick={() => setView("admin")}>Admin → Approvals</button>.</p>
               <div className="flex gap-2 mt-2">
                 <input className="flex-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm" value={proposeQuery} onChange={(e) => setProposeQuery(e.target.value)} placeholder="e.g. disk cleanup / offline devices / apply updates" />
-                <button className="bg-sky-600 px-4 py-2 rounded text-sm font-semibold" onClick={async () => {
-                  try {
-                    const j = await api(`/v1/ai/propose`, { method: "POST", body: JSON.stringify({ org_id: orgId, query: proposeQuery }) });
-                    if (j.requires_approval) setErr(`AI proposed: ${j.proposed?.reason} — approval #${j.approval_id} awaiting human approval.`);
-                    else setErr(j.reason || "No action proposed.");
-                  } catch (e) { setErr(e.message); }
-                }}>Propose</button>
+                <button className="bg-sky-600 px-4 py-2 rounded text-sm font-semibold" onClick={() => runAction(async () => {
+                  const j = await api(`/v1/ai/propose`, { method: "POST", body: JSON.stringify({ org_id: orgId, query: proposeQuery }) });
+                  return j;
+                }, (j) => j.requires_approval ? `AI proposed: ${j.proposed?.reason} — approval #${j.approval_id} awaiting human approval.` : (j.reason || "No action proposed."))}>Propose</button>
               </div>
             </div>
           </div></>
@@ -1618,14 +1606,12 @@ export default function App() {
                 <h2 className="font-semibold mb-2">Kill switch (global automation freeze)</h2>
                 <p className="text-xs text-slate-500 mb-3">When engaged, all script runs and automation remediations are blocked. Engagement is proof-logged.</p>
                 <button
-                  onClick={async () => {
-                    try {
-                      await api("/v1/ops/kill-switch", { method: "POST", body: "{}" });
-                      const ks = await api("/v1/ops/kill-switch");
-                      setKillSwitch(ks);
-                      setErr(ks.engaged ? "Kill switch ENGAGED — all automations frozen" : "Kill switch disengaged");
-                    } catch (e) { setErr(e.message); }
-                  }}
+                  onClick={() => runAction(async () => {
+                    await api("/v1/ops/kill-switch", { method: "POST", body: JSON.stringify({ engaged: !killSwitch?.engaged, reason: "operator console toggle" }) });
+                    const ks = await api("/v1/ops/kill-switch");
+                    setKillSwitch(ks);
+                    return ks;
+                  }, (ks) => (ks.engaged ? "Kill switch ENGAGED — all automations frozen." : "Kill switch disengaged."))}
                   className={`w-full px-4 py-2 rounded-lg text-sm font-semibold ${killSwitch?.engaged ? "btn-danger solid" : "btn-danger"}`}
                 >
                   {killSwitch?.engaged ? "Disengage kill switch" : "Engage kill switch"}
@@ -1644,8 +1630,8 @@ export default function App() {
                     <div className="flex items-center gap-2">
                       <span className={`text-xs ${a.status === "pending" ? "text-amber-400" : a.status === "approved" ? "text-violet-400" : "text-red-400"}`}>{a.status}</span>
                       {a.status === "pending" && (<>
-                        <button className="text-violet-400 hover:underline" onClick={async () => { await api(`/v1/approvals/${a.id}/approve`, { method: "POST", body: "{}" }); load(); }}>Approve</button>
-                        <button className="text-red-400 hover:underline" onClick={async () => { await api(`/v1/approvals/${a.id}/deny`, { method: "POST", body: "{}" }); load(); }}>Deny</button>
+                        <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/approvals/${a.id}/approve`, { method: "POST", body: "{}" }); load(); }, `Approval #${a.id} approved.`)}>Approve</button>
+                        <button className="text-red-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/approvals/${a.id}/deny`, { method: "POST", body: "{}" }); load(); }, `Approval #${a.id} denied.`)}>Deny</button>
                       </>)}
                     </div>
                   </div>
@@ -1655,11 +1641,11 @@ export default function App() {
                 <h2 className="font-semibold mb-2">Users</h2>
                 <div className="flex flex-wrap gap-2 mb-3">
                   <input className={inputCls} placeholder="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
-                  <input className={inputCls} placeholder="password (min 8)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+                  <input type="password" className={inputCls} placeholder="password (min 8)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
                   <select className={inputCls} value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
                     {["admin", "manager", "engineer", "auditor", "viewer"].map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
-                  <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/auth/users`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newUser }) }); setNewUser({ email: "", password: "", role: "engineer" }); load(); }}>Add user</button>
+                  <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/auth/users`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newUser }) }); setNewUser({ email: "", password: "", role: "engineer" }); load(); }, "User added.")}>Add user</button>
                 </div>
                 {users.map((u) => <div key={u.id} className="text-xs py-1 flex justify-between"><span>{u.email}</span><span className="text-slate-500">{u.role}</span></div>)}
                 {users.length === 0 && <p className="text-sm text-slate-500">No users.</p>}
@@ -1679,7 +1665,7 @@ export default function App() {
             <div className="card p-4">
               <h2 className="font-semibold mb-2">Inventory by device type</h2>
               <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-                {["workstation", "server", "access_point", "gateway", "switch", "node"].map((t) => (
+                {DEVICE_TYPES.map((t) => (
                   <div key={t} className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-center">
                     <div className="text-2xl font-bold">{devices.filter((d) => d.device_type === t).length}</div>
                     <div className="text-xs text-slate-500">{t.replace("_", " ")}</div>
@@ -1691,12 +1677,12 @@ export default function App() {
               <h2 className="font-semibold mb-2">Push notifications (Firebase FCM)</h2>
               <div className="flex flex-wrap gap-2 mb-3">
                 <input className={inputCls} placeholder="FCM device token" value={pushToken} onChange={(e) => setPushToken(e.target.value)} />
-                <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+                <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                   if (!pushToken.trim()) return;
-                  await api(`/v1/push/register`, { method: "POST", body: JSON.stringify({ org_id: orgId, user_id: users[0]?.id, fcm_token: pushToken.trim(), platform: "web" }) });
+                  await api(`/v1/push/register`, { method: "POST", body: JSON.stringify({ org_id: orgId, user_id: Number(claims.sub) || users[0]?.id, fcm_token: pushToken.trim(), platform: "web" }) });
                   setPushToken("");
                   loadPush();
-                }}>Register token</button>
+                }, "Push token registered.")}>Register token</button>
                 <button className="bg-slate-700 px-3 py-2 rounded text-sm" onClick={async () => { try { setPushResult(await api(`/v1/push/test?org_id=${orgId}`, { method: "POST", body: "{}" })); } catch (e) { setPushResult({ error: e.message }); } }}>Send test push</button>
               </div>
               {pushTokens.map((t) => <div key={t.id} className="text-xs py-1 flex justify-between"><span className="break-all">{t.fcm_token.slice(0, 60)}…</span><span className="text-slate-500">{t.platform}</span></div>)}
@@ -1755,12 +1741,12 @@ export default function App() {
           <>
             <div className="flex items-center gap-3">
               <h2 className="font-semibold">Client onboarding</h2>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/onboarding/init?org_id=${orgId}`, { method: "POST", body: "{}" }); loadOnboarding(); }}>Init checklist</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/onboarding/init?org_id=${orgId}`, { method: "POST", body: "{}" }); loadOnboarding(); }, "Onboarding checklist initialized.")}>Init checklist</button>
             </div>
             <div className="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
               {steps.map((s, i) => (
                 <div key={s.id} className="px-4 py-3 flex items-start gap-3">
-                  <button className={`mt-0.5 w-5 h-5 rounded border ${s.done ? "bg-violet-600 border-violet-500" : "border-slate-600"}`} onClick={async () => { await api(`/v1/onboarding/${s.id}/toggle`, { method: "POST", body: "{}" }); loadOnboarding(); }}>{s.done ? "✓" : ""}</button>
+                  <button className={`mt-0.5 w-5 h-5 rounded border ${s.done ? "bg-violet-600 border-violet-500" : "border-slate-600"}`} onClick={() => runAction(async () => { await api(`/v1/onboarding/${s.id}/toggle`, { method: "POST", body: "{}" }); loadOnboarding(); })}>{s.done ? "✓" : ""}</button>
                   <div className="flex-1">
                     <div className={`text-sm font-medium ${s.done ? "line-through text-slate-500" : ""}`}>{i + 1}. {s.title}</div>
                     <div className="text-xs text-slate-500">{s.detail}</div>
@@ -1789,7 +1775,7 @@ export default function App() {
                   </Field>
                   <Field label="Notes"><input className={inputCls} value={profileForm.notes} onChange={(e) => setProfileForm({ ...profileForm, notes: e.target.value })} /></Field>
                 </div>
-                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/consulting/profile?org_id=${orgId}`, { method: "POST", body: JSON.stringify(profileForm) }); setErr("Profile saved."); }}>Save profile</button>
+                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(() => api(`/v1/consulting/profile?org_id=${orgId}`, { method: "POST", body: JSON.stringify(profileForm) }), "Profile saved.")}>Save profile</button>
               </div>
               <div className="card p-4">
                 <h2 className="font-semibold mb-3">New project</h2>
@@ -1800,7 +1786,7 @@ export default function App() {
                     {["planning", "active", "on_hold", "done"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
                   </select>
                 </Field>
-                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/consulting/projects`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newProject }) }); setNewProject({ name: "", description: "", status: "planning" }); loadConsulting(); }}>Create project</button>
+                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/consulting/projects`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newProject }) }); setNewProject({ name: "", description: "", status: "planning" }); loadConsulting(); }, "Project created.")}>Create project</button>
               </div>
             </div>
             <Table head={["ID", "Project", "Status", "Description"]}>
@@ -1823,7 +1809,7 @@ export default function App() {
                 {["server", "switch", "application", "service", "database", "network", "other"].map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
               <input className={inputCls} placeholder='attributes JSON e.g. {"location":"DC1"}' value={newCi.attributes} onChange={(e) => setNewCi({ ...newCi, attributes: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/cmdb`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newCi }) }); setNewCi({ name: "", ci_type: "server", status: "operational", description: "", attributes: "{}" }); loadCmdb(); }}>Add CI</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/cmdb`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newCi }) }); setNewCi({ name: "", ci_type: "server", status: "operational", description: "", attributes: "{}" }); loadCmdb(); }, "Configuration item added.")}>Add CI</button>
             </div>
             <Table head={["ID", "Name", "Type", "Status", "Description"]}>
               {cis.map((c) => (
@@ -1845,7 +1831,7 @@ export default function App() {
               <input className={inputCls} placeholder="Search title/body/tags" value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && loadKb()} />
               <input className={inputCls} placeholder="title" value={newArticle.title} onChange={(e) => setNewArticle({ ...newArticle, title: e.target.value })} />
               <input className={inputCls} placeholder="category" value={newArticle.category} onChange={(e) => setNewArticle({ ...newArticle, category: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/knowledge`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newArticle }) }); setNewArticle({ title: "", body: "", category: "general", tags: "" }); loadKb(); }}>Add article</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/knowledge`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newArticle }) }); setNewArticle({ title: "", body: "", category: "general", tags: "" }); loadKb(); }, "Article published.")}>Add article</button>
             </div>
             {articles.map((a) => (
               <details key={a.id} className="card p-4">
@@ -1861,9 +1847,9 @@ export default function App() {
           <>
             <div className="grid md:grid-cols-4 gap-2">
               <input className={inputCls} placeholder="name" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} />
-              <input className={inputCls} placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} />
+              <input type="password" className={inputCls} placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} />
               <input className={inputCls} placeholder="category" value={newSecret.category} onChange={(e) => setNewSecret({ ...newSecret, category: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/secrets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newSecret }) }); setNewSecret({ name: "", value: "", category: "general", notes: "" }); loadVault(); }}>Store secret</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/secrets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newSecret }) }); setNewSecret({ name: "", value: "", category: "general", notes: "" }); loadVault(); }, "Secret stored in vault.")}>Store secret</button>
             </div>
             {revealed && (
               <Panel title={`Revealed · ${revealed.name}`} onClose={() => setRevealed(null)}>
@@ -1878,7 +1864,7 @@ export default function App() {
                   <td className="px-4 py-3">{s.name}</td>
                   <td className="px-4 py-3">{s.category}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">{s.notes}</td>
-                  <td className="px-4 py-3"><button className="text-sky-400 text-xs hover:underline" onClick={async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); }}>Reveal</button></td>
+                  <td className="px-4 py-3"><button className="text-sky-400 text-xs hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); })}>Reveal</button></td>
                 </tr>
               ))}
             </Table>
@@ -1892,7 +1878,7 @@ export default function App() {
               <select className={inputCls} value={newChange.risk} onChange={(e) => setNewChange({ ...newChange, risk: e.target.value })}>{["low", "medium", "high"].map((r) => <option key={r} value={r}>{r}</option>)}</select>
               <select className={inputCls} value={newChange.impact} onChange={(e) => setNewChange({ ...newChange, impact: e.target.value })}>{["low", "medium", "high"].map((r) => <option key={r} value={r}>{r}</option>)}</select>
               <input className={inputCls} placeholder="plan" value={newChange.plan} onChange={(e) => setNewChange({ ...newChange, plan: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => { await api(`/v1/changes`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newChange }) }); setNewChange({ title: "", description: "", risk: "medium", impact: "medium", plan: "" }); loadChanges(); }}>Create change</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/changes`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newChange }) }); setNewChange({ title: "", description: "", risk: "medium", impact: "medium", plan: "" }); loadChanges(); }, "Change request created.")}>Create change</button>
             </div>
             <Table head={["ID", "Title", "Risk", "Impact", "Status", "Actions"]}>
               {changes.map((c) => (
@@ -1903,9 +1889,9 @@ export default function App() {
                   <td className="px-4 py-3">{c.impact}</td>
                   <td className="px-4 py-3"><HealthPill status={c.status} /></td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
-                    {c.status === "draft" && <button className="text-sky-400 hover:underline" onClick={async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "submitted" }) }); loadChanges(); }}>Submit</button>}
-                    {c.status === "submitted" && <button className="text-violet-400 hover:underline" onClick={async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }); loadChanges(); }}>Approve</button>}
-                    {c.status === "approved" && <button className="text-violet-400 hover:underline" onClick={async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "implemented" }) }); loadChanges(); }}>Mark implemented</button>}
+                    {c.status === "draft" && <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "submitted" }) }); loadChanges(); })}>Submit</button>}
+                    {c.status === "submitted" && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }); loadChanges(); })}>Approve</button>}
+                    {c.status === "approved" && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "implemented" }) }); loadChanges(); })}>Mark implemented</button>}
                   </td>
                 </tr>
               ))}
@@ -1919,7 +1905,7 @@ export default function App() {
               <Field label="Minutes"><input className={inputCls} value={newEntry.minutes} onChange={(e) => setNewEntry({ ...newEntry, minutes: e.target.value })} /></Field>
               <Field label="Notes"><input className={inputCls} value={newEntry.notes} onChange={(e) => setNewEntry({ ...newEntry, notes: e.target.value })} /></Field>
               <label className="text-xs text-slate-400 mb-2"><input type="checkbox" checked={newEntry.billable} onChange={(e) => setNewEntry({ ...newEntry, billable: e.target.checked })} /> Billable</label>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm mb-2" onClick={async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable }) }); setNewEntry({ minutes: "", notes: "", billable: true }); loadTime(); }}>Log time</button>
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm mb-2" onClick={() => runAction(async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable }) }); setNewEntry({ minutes: "", notes: "", billable: true }); loadTime(); }, "Time entry logged.")}>Log time</button>
             </div>
             {timeSummary && <p className="text-sm text-slate-400">Total {timeSummary.total_hours}h · Billable {timeSummary.billable_hours}h · {timeSummary.entries} entries</p>}
             <Table head={["ID", "Minutes", "Notes", "Billable", "Date"]}>
@@ -1968,10 +1954,9 @@ export default function App() {
             <div className="card p-4">
               <h2 className="font-semibold mb-2">Seal a ProofOS receipt on ProofLink Plus</h2>
               <p className="text-xs text-slate-500 mb-2">Bridges ProofOS → iTechSmart ProofLink Plus (write requires ITECHSMART_API_KEY).</p>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => {
                 if (!proofs[0]) { setErr("No ProofOS receipts yet."); return; }
-                const j = await api(`/v1/itechsmart/seal`, { method: "POST", body: JSON.stringify({ proof_id: proofs[0].id }) });
-                setErr("Seal result: " + JSON.stringify(j.result || j));
+                runAction(() => api(`/v1/itechsmart/seal`, { method: "POST", body: JSON.stringify({ proof_id: proofs[0].id }) }), (j) => "Seal result: " + JSON.stringify(j.result || j));
               }}>Seal latest proof</button>
             </div>
           </>
@@ -1989,11 +1974,11 @@ export default function App() {
               </select>
               <input className={inputCls} placeholder="vCPU" value={newVm.vcpu} onChange={(e) => setNewVm({ ...newVm, vcpu: e.target.value })} />
               <input className={inputCls} placeholder="memory MB" value={newVm.memory_mb} onChange={(e) => setNewVm({ ...newVm, memory_mb: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                 await api(`/v1/vms`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newVm, host_id: Number(newVm.host_id), vcpu: Number(newVm.vcpu || 0), memory_mb: Number(newVm.memory_mb || 0) }) });
                 setNewVm({ name: "", host_id: "", hypervisor: "hyper-v", vcpu: "", memory_mb: "" });
                 loadVms();
-              }}>Register VM</button>
+              }, "VM registered.")}>Register VM</button>
             </div>
             <Table head={["ID", "Name", "Hypervisor", "State", "vCPU", "Mem", "Actions"]}>
               {vms.map((v) => (
@@ -2005,9 +1990,9 @@ export default function App() {
                   <td className="px-4 py-3">{v.vcpu}</td>
                   <td className="px-4 py-3">{v.memory_mb}</td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
-                    <button className="text-violet-400 hover:underline" onClick={async () => { await api(`/v1/vms/${v.id}/start`, { method: "POST", body: "{}" }); loadVms(); }}>Start</button>
-                    <button className="text-amber-400 hover:underline" onClick={async () => { await api(`/v1/vms/${v.id}/stop`, { method: "POST", body: "{}" }); loadVms(); }}>Stop</button>
-                    <button className="text-sky-400 hover:underline" onClick={async () => { await api(`/v1/vms/${v.id}/restart`, { method: "POST", body: "{}" }); loadVms(); }}>Restart</button>
+                    <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/start`, { method: "POST", body: "{}" }); loadVms(); }, `Started ${v.name}.`)}>Start</button>
+                    <button className="text-amber-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/stop`, { method: "POST", body: "{}" }); loadVms(); }, `Stopped ${v.name}.`)}>Stop</button>
+                    <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/restart`, { method: "POST", body: "{}" }); loadVms(); }, `Restarted ${v.name}.`)}>Restart</button>
                   </td>
                 </tr>
               ))}
@@ -2030,11 +2015,11 @@ export default function App() {
               <select className={inputCls} value={newPatch.severity} onChange={(e) => setNewPatch({ ...newPatch, severity: e.target.value })}>
                 {["critical", "important", "moderate", "low"].map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={async () => {
+              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                 await api(`/v1/patches`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newPatch, device_id: Number(newPatch.device_id) }) });
                 setNewPatch({ name: "", device_id: "", category: "security", severity: "moderate", available_version: "" });
                 loadPatches();
-              }}>Register patch</button>
+              }, "Patch registered.")}>Register patch</button>
             </div>
           </>
         )}
@@ -2054,11 +2039,11 @@ export default function App() {
                     <option value="">— policy (optional) —</option>
                     {enclavePolicies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
-                  <button className="btn-primary px-3 py-2 rounded text-sm font-semibold" onClick={async () => {
+                  <button className="btn-primary px-3 py-2 rounded text-sm font-semibold" onClick={() => runAction(async () => {
                     const j = await api(`/v1/enclaves`, { method: "POST", body: JSON.stringify({ org_id: orgId, name: newEnclave.name, device_id: Number(newEnclave.device_id), policy_id: Number(newEnclave.policy_id) || null }) });
                     setEnclaveKey(j.enclave_key);
                     loadEnclaves();
-                  }}>Provision workspace</button>
+                  }, "Secure workspace provisioned.")}>Provision workspace</button>
                   {enclaveKey && <div className="text-xs bg-slate-950 border border-slate-800 rounded p-2 break-all">Enclave key (shown once — store it with the agent): <code>{enclaveKey}</code></div>}
                 </div>
               </div>
@@ -2066,7 +2051,7 @@ export default function App() {
                 <h2 className="font-semibold mb-3">DLP scan</h2>
                 <p className="text-xs text-slate-500 mb-3">Paste content to detect sensitive data (SSN, cards, API keys) before it leaves the enclave.</p>
                 <input className={inputCls} placeholder="Paste content to scan…" value={dlpScan.text} onChange={(e) => setDlpScan({ ...dlpScan, text: e.target.value })} />
-                <button className="btn-ghost px-3 py-2 rounded text-sm mt-2" onClick={async () => { setDlpScan({ ...dlpScan, result: await api(`/v1/enclaves/scan`, { method: "POST", body: JSON.stringify({ text: dlpScan.text }) }) }); }}>Scan</button>
+                <button className="btn-ghost px-3 py-2 rounded text-sm mt-2" onClick={() => runAction(async () => { setDlpScan({ ...dlpScan, result: await api(`/v1/enclaves/scan`, { method: "POST", body: JSON.stringify({ text: dlpScan.text }) }) }); })}>Scan</button>
                 {dlpScan.result && <pre className="text-xs text-slate-400 mt-2 bg-slate-950 rounded p-2 break-all">{JSON.stringify(dlpScan.result, null, 2)}</pre>}
               </div>
             </div>
@@ -2076,14 +2061,14 @@ export default function App() {
                 <input className={inputCls} placeholder="Policy name" value={newPolicy.name} onChange={(e) => setNewPolicy({ ...newPolicy, name: e.target.value })} />
                 <input className={inputCls} placeholder='blocked apps JSON ["dropbox"]' value={newPolicy.blocked_apps} onChange={(e) => setNewPolicy({ ...newPolicy, blocked_apps: e.target.value })} />
                 <input className={inputCls} placeholder='network allowlist JSON ["acme.com"]' value={newPolicy.network_allowlist} onChange={(e) => setNewPolicy({ ...newPolicy, network_allowlist: e.target.value })} />
-                <button className="btn-primary px-3 py-2 rounded text-sm" onClick={async () => {
+                <button className="btn-primary px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
                   await api(`/v1/enclaves/policies`, { method: "POST", body: JSON.stringify({ ...newPolicy, allowed_apps: "[]", blocked_apps: newPolicy.blocked_apps || "[]", network_allowlist: newPolicy.network_allowlist || "[]", dlp_rules: "{}", clipboard_enabled: false, watermark_enabled: true, ai_governed: true }) });
                   setNewPolicy({ name: "", blocked_apps: "", network_allowlist: "" });
                   loadEnclaves();
-                }}>Create policy</button>
+                }, "IT policy created.")}>Create policy</button>
               </div>
               <div className="mt-3 text-xs text-slate-400">
-                {enclavePolicies.map((p) => <div key={p.id} className="py-1 flex justify-between"><span>{p.name}</span><span className="text-slate-500">apps {JSON.parse(p.blocked_apps || "[]").length} blocked · network {JSON.parse(p.network_allowlist || "[]").length} allow · AI {p.ai_governed ? "governed" : "open"}</span></div>)}
+                {enclavePolicies.map((p) => <div key={p.id} className="py-1 flex justify-between"><span>{p.name}</span><span className="text-slate-500">apps {safeJsonParse(p.blocked_apps, []).length} blocked · network {safeJsonParse(p.network_allowlist, []).length} allow · AI {p.ai_governed ? "governed" : "open"}</span></div>)}
                 {enclavePolicies.length === 0 && <p className="text-slate-500">No policies yet.</p>}
               </div>
             </div>
@@ -2096,8 +2081,8 @@ export default function App() {
                   <td className="px-4 py-3">{e.policy_id || "—"}</td>
                   <td className="px-4 py-3"><HealthPill status={e.status} /></td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
-                    {e.status !== "suspended" && <button className="text-amber-400 hover:underline" onClick={async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "suspended" }) }); loadEnclaves(); }}>Suspend</button>}
-                    {e.status === "suspended" && <button className="text-emerald-400 hover:underline" onClick={async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) }); loadEnclaves(); }}>Resume</button>}
+                    {e.status !== "suspended" && <button className="text-amber-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "suspended" }) }); loadEnclaves(); })}>Suspend</button>}
+                    {e.status === "suspended" && <button className="text-emerald-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) }); loadEnclaves(); })}>Resume</button>}
                   </td>
                 </tr>
               ))}
