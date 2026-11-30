@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.proof import canonical, get_signing_key, public_key_hex
 from app.models.models import Script, ScriptRun
+from app.services import push_bridge
 
 log = logging.getLogger("proofos.agent")
 
@@ -126,19 +127,32 @@ class AgentHub:
         with self._lock:
             self._sockets[device_id] = ws
             self._loop = loop
+        push_bridge.mark_present(device_id)
 
     def detach(self, device_id: int, ws) -> None:
         with self._lock:
             if self._sockets.get(device_id) is ws:
                 del self._sockets[device_id]
+            else:
+                return
+        push_bridge.mark_absent(device_id)
+
+    def notify_many(self, device_ids, message: dict) -> int:
+        """One call for a bulk action; returns how many agents were reached."""
+        return sum(1 for device_id in set(device_ids) if self.notify(device_id, message))
 
     def connected(self, device_id: int) -> bool:
+        return device_id in self._sockets or push_bridge.present_elsewhere(device_id)
+
+    def local(self, device_id: int) -> bool:
         return device_id in self._sockets
 
     def notify(self, device_id: int, message: dict) -> bool:
         """Thread-safe: callable from sync request handlers."""
         ws, loop = self._sockets.get(device_id), self._loop
         if ws is None or loop is None or loop.is_closed():
+            if push_bridge.present_elsewhere(device_id):
+                return push_bridge.publish("agent", {"device_id": device_id, "message": message})
             return False
         try:
             running = asyncio.get_running_loop()
@@ -155,6 +169,15 @@ class AgentHub:
 hub = AgentHub()
 
 
+def _deliver_from_bridge(payload: dict) -> None:
+    device_id = payload.get("device_id")
+    if isinstance(device_id, int) and hub.local(device_id) and isinstance(payload.get("message"), dict):
+        hub.notify(device_id, payload["message"])
+
+
+push_bridge.on("agent", _deliver_from_bridge)
+
+
 @event.listens_for(Session, "after_flush")
 def _collect_new_runs(session, flush_context) -> None:
     for obj in session.new:
@@ -164,9 +187,10 @@ def _collect_new_runs(session, flush_context) -> None:
 
 @event.listens_for(Session, "after_commit")
 def _wake_agents(session) -> None:
-    for device_id in session.info.pop("agent_wake", set()):
-        if hub.notify(device_id, {"type": "jobs"}):
-            log.info("pushed job notice to device %s", device_id)
+    woken = session.info.pop("agent_wake", set())
+    if woken:
+        reached = hub.notify_many(woken, {"type": "jobs"})
+        log.info("pushed job notices to %s of %s devices", reached, len(woken))
 
 
 @event.listens_for(Session, "after_rollback")

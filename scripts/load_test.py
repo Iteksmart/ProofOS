@@ -127,9 +127,9 @@ async def main() -> int:
         waiters = [asyncio.create_task(wait_notice(i, ws)) for i, ws in sockets.items()]
         ids = list(sockets)
         t = time.perf_counter()
-        for start in range(0, len(ids), 200):  # the bulk endpoint takes up to 200 devices per call
-            r = await http.post("/v1/agent/fleet/exec", headers=user, json={"device_ids": ids[start:start + 200], "body": "uptime"})
-            r.raise_for_status()
+        async def bulk(chunk):  # the bulk endpoint takes up to 200 devices per call; an operator console sends them together
+            (await http.post("/v1/agent/fleet/exec", headers=user, json={"device_ids": chunk, "body": "uptime"})).raise_for_status()
+        await asyncio.gather(*(bulk(ids[s:s + 200]) for s in range(0, len(ids), 200)))
         await asyncio.gather(*waiters)
         fan = [received[i] - t for i in ids if i in received]
         report["phases"].append(summarize("fan-out", fan, len(ids) - len(fan), time.perf_counter() - t))

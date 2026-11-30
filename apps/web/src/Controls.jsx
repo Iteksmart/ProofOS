@@ -372,3 +372,113 @@ export function Diagnostics({ api, device, canWrite }) {
     </section>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Embedded remote desktop (MeshCentral)                               */
+/* ------------------------------------------------------------------ */
+
+export function RemoteDesktop({ api, device, canWrite, isAdmin }) {
+  const [session, setSession] = useState(null);
+  const [node, setNode] = useState(device.remote_node_id || "");
+  const [note, setNote] = useState("");
+  const [big, setBig] = useState(false);
+  useEffect(() => { setSession(null); setNode(device.remote_node_id || ""); }, [device.id]);
+  async function open() {
+    setNote("");
+    try { setSession(await api(`/v1/remote/devices/${device.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "meshcentral" }) })); }
+    catch (e) { setNote(e.message); }
+  }
+  async function end() {
+    try { if (session) await api(`/v1/remote/${session.session_id}/end`, { method: "POST" }); } catch { /* already ended */ }
+    setSession(null);
+  }
+  return (
+    <section className="card ops-section" aria-label="Remote desktop">
+      <div className="ops-toolbar"><div><h3 className="ops-section-title">Remote desktop</h3>
+        <p className="ops-muted">The endpoint's screen inside ProofOS through MeshCentral. Needs the same approval as the terminal; MeshCentral records the session.</p></div>
+        {canWrite && (session ? <span className="ops-head-actions"><button className="ops-button" onClick={() => setBig(!big)}>{big ? "Smaller" : "Larger"}</button><button className="ops-button" onClick={end}>End session</button></span>
+          : <button className="ops-button primary" onClick={open}>Open desktop</button>)}
+      </div>
+      {note && <p className="ops-muted" role="status">{note}</p>}
+      {session?.note && <p className="ops-muted">{session.note}</p>}
+      {session?.connect_url && <iframe title={`Remote desktop of ${device.hostname}`} src={session.connect_url} className={`remote-desktop ${big ? "large" : ""}`} allow="clipboard-read; clipboard-write; fullscreen" referrerPolicy="no-referrer" />}
+      {isAdmin && <form className="inline-fields" onSubmit={async (e) => { e.preventDefault(); try { await api(`/v1/remote/devices/${device.id}/node`, { method: "PUT", body: JSON.stringify({ remote_node_id: node.trim() }) }); setNote("MeshCentral node linked."); } catch (err) { setNote(err.message); } }}>
+        <label>MeshCentral node id<input value={node} onChange={(e) => setNode(e.target.value)} placeholder="node//…" /></label>
+        <button className="ops-button" type="submit">Link node</button></form>}
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom dashboards                                                   */
+/* ------------------------------------------------------------------ */
+
+const PANEL_TYPES = [["fleet", "Fleet count"], ["query_count", "Log/trace search count"], ["metric", "Metric chart"], ["monitors", "Monitor status"]];
+const FLEET_STATS = [["online", "Endpoints online"], ["offline", "Endpoints offline"], ["open_alerts", "Open alerts"], ["critical_alerts", "Critical alerts"], ["non_compliant", "Non-compliant endpoints"], ["reboot_required", "Reboot required"]];
+const BLANK_PANEL = { type: "fleet", title: "", stat: "online", query: "severity:error", name: "", service: "", minutes: 60 };
+
+function PanelView({ panel }) {
+  const d = panel.data || {};
+  if (d.error) return <p role="alert">{d.error}</p>;
+  if (panel.type === "fleet" || panel.type === "query_count") return <p className="dash-number">{d.count}</p>;
+  if (panel.type === "monitors") {
+    const s = d.by_status || {};
+    return <p className="dash-split">{["ok", "warning", "critical", "unknown"].map((k) => <span key={k}><Status tone={toneOf(k)}>{k}</Status> {s[k] || 0}</span>)}</p>;
+  }
+  const pts = d.points || [];
+  if (!pts.length) return <p className="ops-muted">No samples yet.</p>;
+  const max = Math.max(1, ...pts.map((p) => p.max));
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${(i / Math.max(1, pts.length - 1)) * 300},${90 - (p.avg / max) * 80}`).join(" ");
+  return <><svg viewBox="0 0 300 95" className="metric-chart" role="img" aria-label={`${panel.title} over time`}><path d={path} fill="none" stroke="currentColor" strokeWidth="2" /></svg><small>latest {pts[pts.length - 1].avg}</small></>;
+}
+
+export function DashboardsPage({ api, canWrite }) {
+  const [boards, setBoards] = useState([]);
+  const [current, setCurrent] = useState(null);
+  const [view, setView] = useState(null);
+  const [draft, setDraft] = useState(BLANK_PANEL);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  async function loadBoards(select) {
+    try { const rows = await api("/v1/dashboards"); setBoards(rows); const pick = rows.find((b) => b.id === select) || rows[0] || null; setCurrent(pick); } catch (e) { setError(e.message); }
+  }
+  async function loadData() { if (!current) { setView(null); return; } try { setView(await api(`/v1/dashboards/${current.id}/data`)); } catch (e) { setError(e.message); } }
+  useEffect(() => { loadBoards(); }, []);
+  useEffect(() => { loadData(); const t = setInterval(loadData, 30000); return () => clearInterval(t); }, [current?.id, current?.panels?.length]);
+  async function save(panels, label = current.name) {
+    setError("");
+    try { const b = await api(`/v1/dashboards/${current.id}`, { method: "PUT", body: JSON.stringify({ name: label, panels }) }); await loadBoards(b.id); } catch (e) { setError(e.message); }
+  }
+  function panelFrom(d) {
+    const base = { type: d.type, title: d.title || PANEL_TYPES.find(([k]) => k === d.type)[1] };
+    if (d.type === "fleet") return { ...base, stat: d.stat };
+    if (d.type === "query_count") return { ...base, query: d.query, minutes: Number(d.minutes) };
+    if (d.type === "metric") return { ...base, name: d.name, service: d.service, minutes: Number(d.minutes) };
+    return base;
+  }
+  return (
+    <div className="ops-page">
+      <PageHead eyebrow="Dashboards" title="Build the view your team watches." description="Combine fleet counts, log and trace searches, metric charts and monitor status. Panels refresh every 30 seconds." />
+      {error && <p role="alert">{error}</p>}
+      <div className="ops-toolbar">
+        <div className="segmented" role="group" aria-label="Dashboards">{boards.map((b) => <button key={b.id} aria-pressed={current?.id === b.id} onClick={() => setCurrent(b)}>{b.name}</button>)}</div>
+        {canWrite && <form className="ops-head-actions" onSubmit={async (e) => { e.preventDefault(); try { const b = await api("/v1/dashboards", { method: "POST", body: JSON.stringify({ name, panels: [] }) }); setName(""); await loadBoards(b.id); } catch (err) { setError(err.message); } }}>
+          <input aria-label="New dashboard name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="New dashboard name" /><button className="ops-button" type="submit">Create dashboard</button></form>}
+      </div>
+      {!boards.length && <Empty title="No dashboards yet">Create one, then add panels.</Empty>}
+      {view && <div className="dash-grid">{view.panels.map((p, i) => <div key={i} className="card dash-panel" aria-label={p.title}>
+        <div className="ops-toolbar"><strong>{p.title}</strong>{canWrite && <button className="ops-link" onClick={() => save(current.panels.filter((_, j) => j !== i))}>Remove</button>}</div>
+        <PanelView panel={p} /></div>)}</div>}
+      {current && canWrite && <form className="card inline-fields" aria-label="Add panel" onSubmit={(e) => { e.preventDefault(); save([...current.panels, panelFrom(draft)]); setDraft(BLANK_PANEL); }}>
+        <label>Panel<select value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value })}>{PANEL_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label>Title<input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="optional" /></label>
+        {draft.type === "fleet" && <label>Count<select value={draft.stat} onChange={(e) => setDraft({ ...draft, stat: e.target.value })}>{FLEET_STATS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
+        {draft.type === "query_count" && <label>Search<input value={draft.query} onChange={(e) => setDraft({ ...draft, query: e.target.value })} /></label>}
+        {draft.type === "metric" && <><label>Metric name<input required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="http.server.duration" /></label>
+          <label>Service<input value={draft.service} onChange={(e) => setDraft({ ...draft, service: e.target.value })} placeholder="optional" /></label></>}
+        {(draft.type === "metric" || draft.type === "query_count") && <label>Minutes<input type="number" min="5" value={draft.minutes} onChange={(e) => setDraft({ ...draft, minutes: e.target.value })} /></label>}
+        <button className="ops-button primary" type="submit">Add panel</button>
+      </form>}
+    </div>
+  );
+}

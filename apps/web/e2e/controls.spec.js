@@ -48,5 +48,15 @@ test("monitors, maintenance windows, posture and the change workflow work in the
   await expect(change).toContainText("submitted");
   await expect(change).toContainText("Waiting for another approver");
   await expect(change.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+  // Dashboards: create one and add a fleet panel.
+  await nav("Dashboards");
+  await page.getByLabel("New dashboard name").fill("NOC wall");
+  await page.getByRole("button", { name: "Create dashboard" }).click();
+  await expect(page.getByRole("button", { name: "NOC wall" })).toBeVisible();
+  const add = page.getByRole("form", { name: "Add panel" });
+  await add.getByLabel("Title").fill("Endpoints online");
+  await add.getByRole("button", { name: "Add panel" }).click();
+  await expect(page.locator(".dash-panel", { hasText: "Endpoints online" }).locator(".dash-number")).toHaveText(/\d+/);
   expect(errors).toEqual([]);
 });

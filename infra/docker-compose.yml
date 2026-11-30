@@ -18,6 +18,8 @@ services:
       - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f
       - -c
       - archive_timeout=${PROOFOS_ARCHIVE_TIMEOUT:-1800}
+      - -c
+      - max_connections=${PROOFOS_PG_MAX_CONNECTIONS:-200}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -79,6 +81,13 @@ services:
       AI_BRIDGE_URL: http://host.docker.internal:8089
       AI_BRIDGE_MODEL: nvidia/nemotron-3.5-super-vl-120b-a12b
       TRUSTED_PROXY_IPS: ${PROOFOS_WEB_PROXY_IP:-172.31.240.2}
+      # Several API processes share agent connections, live events and one scheduler leader through Redis.
+      REDIS_URL: redis://redis:6379/0
+      PROOFOS_PUSH_BACKEND: ${PROOFOS_PUSH_BACKEND:-redis}
+      PROOFOS_API_WORKERS: ${PROOFOS_API_WORKERS:-4}
+      # Per process. Keep workers x (pool + overflow) well under PostgreSQL max_connections (4 x 30 = 120 of 200).
+      PROOFOS_DB_POOL_SIZE: ${PROOFOS_DB_POOL_SIZE:-20}
+      PROOFOS_DB_MAX_OVERFLOW: ${PROOFOS_DB_MAX_OVERFLOW:-10}
 
   omniroute:
     image: diegosouzapw/omniroute:latest
@@ -132,6 +141,7 @@ services:
       - "${MESHCENTRAL_AGENT_BIND_IP:-127.0.0.1}:44330:44330"
     volumes:
       - meshcentral-data:/opt/meshcentral/meshcentral-data
+      - meshcentral-recordings:/opt/meshcentral/meshcentral-recordings
       - ./meshcentral/config.json:/opt/meshcentral/meshcentral-data/config.json:ro
     environment:
       - NODE_ENV=production
@@ -154,3 +164,4 @@ volumes:
   pgdata:
   omniroute-data:
   meshcentral-data:
+  meshcentral-recordings:

@@ -21,7 +21,7 @@ from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import decode_token, get_current_user
 from app.models.models import Device, RemoteSession, User
-from app.services import agent_jobs
+from app.services import agent_jobs, push_bridge
 from app.services.privileged import grant_is_live, terminal_approval
 
 router = APIRouter()
@@ -53,12 +53,26 @@ class _Live:
 
 
 LIVE: dict[int, _Live] = {}
+_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+def _from_bridge(payload: dict) -> None:
+    msg, device_id = payload.get("msg") or {}, payload.get("device_id")
+    if isinstance(device_id, int) and msg.get("session") in LIVE and _LOOP and not _LOOP.is_closed():
+        asyncio.run_coroutine_threadsafe(from_agent(device_id, msg), _LOOP)
+
+
+push_bridge.on("term", _from_bridge)
 
 
 async def from_agent(device_id: int, msg: dict) -> None:
     """Called by the agent push-channel handler for term.* messages."""
     live = LIVE.get(msg.get("session")) if isinstance(msg.get("session"), int) else None
-    if live is None or live.device_id != device_id:
+    if live is None:
+        # The browser may be attached to another API process.
+        push_bridge.publish("term", {"device_id": device_id, "msg": msg})
+        return
+    if live.device_id != device_id:
         return
     if msg.get("type") == "term.output" and isinstance(msg.get("data"), str):
         data = msg["data"][:65536]
@@ -124,6 +138,8 @@ async def terminal_socket(ws: WebSocket, device_id: int):
         await ws.send_text(json.dumps({"type": "exit", "reason": "the agent on this device is not connected (push channel offline)"}))
         await ws.close()
         return
+    global _LOOP
+    _LOOP = asyncio.get_running_loop()
     live = _Live(ws, info["session_id"], device_id)
     LIVE[info["session_id"]] = live
     started = dt.datetime.now(dt.timezone.utc)

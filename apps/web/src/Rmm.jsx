@@ -235,6 +235,7 @@ export function CommandConsole({ api, device, canWrite }) {
 export function NetworkDiscovery({ api, devices, canWrite, onRegister }) {
   const [data, setData] = useState(null);
   const [scanner, setScanner] = useState("");
+  const [cidr, setCidr] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   async function load() { try { setData(await api("/v1/fleet/discovered")); } catch (e) { setError(e.message); } }
@@ -242,14 +243,15 @@ export function NetworkDiscovery({ api, devices, canWrite, onRegister }) {
   const agents = devices.filter((d) => d.agent_version);
   return (
     <section className="card ops-report-card" aria-label="Network discovery">
-      <div className="ops-toolbar"><div><h2>Network discovery</h2><p>An agent reports the devices it can see on its local network. Anything without a matching managed endpoint is listed as unmanaged.</p></div>
+      <div className="ops-toolbar"><div><h2>Network discovery</h2><p>An agent reports the devices it can see on its local network, or actively sweeps a subnet for common ports. Anything without a matching managed endpoint is listed as unmanaged.</p></div>
         <span className="ops-head-actions">{canWrite && <><select aria-label="Agent to scan from" value={scanner} onChange={(e) => setScanner(e.target.value)}><option value="">Scan from…</option>{(agents.length ? agents : devices).map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select>
-          <button className="ops-button primary" disabled={!scanner} onClick={async () => { setError(""); try { const r = await api("/v1/fleet/discover", { method: "POST", body: JSON.stringify({ device_id: Number(scanner) }) }); setNotice(`Discovery queued as run #${r.run_id}. Results appear when the agent reports back.`); } catch (e) { setError(e.message); } }}>Scan network</button></>}
+          <input aria-label="Subnet to sweep" placeholder="Subnet, e.g. 192.168.1.0/24 (optional)" value={cidr} onChange={(e) => setCidr(e.target.value)} title="Leave blank to read the agent's neighbour table. A private subnet of up to 1,024 addresses is actively swept for common ports." />
+          <button className="ops-button primary" disabled={!scanner} onClick={async () => { setError(""); try { const r = await api("/v1/fleet/discover", { method: "POST", body: JSON.stringify({ device_id: Number(scanner), ...(cidr.trim() ? { cidr: cidr.trim() } : {}) }) }); setNotice(`${cidr.trim() ? `Sweep of ${cidr.trim()}` : "Discovery"} queued as run #${r.run_id}. Results appear when the agent reports back.`); } catch (e) { setError(e.message); } }}>Scan network</button></>}
           <button className="ops-button" onClick={load}>Refresh</button></span></div>
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
       {data && data.devices.length ? <>
         <p className="ops-muted">{data.unmanaged} unmanaged of {data.devices.length} devices seen by {data.scans} agent{data.scans === 1 ? "" : "s"}.</p>
-        <DataTable columns={["Address", "MAC", "Seen by", "Status", ""]}>{data.devices.map((r) => <tr key={r.ip}><td><strong>{r.ip}</strong></td><td><code>{r.mac}</code></td><td>{r.seen_by.join(", ")}</td><td>{r.managed_device_id ? <Status tone="good">Managed · {r.managed_hostname}</Status> : <Status tone="warn">Unmanaged</Status>}</td><td>{!r.managed_device_id && canWrite && <button className="ops-link" onClick={() => onRegister(r)}>Register →</button>}</td></tr>)}</DataTable>
+        <DataTable columns={["Address", "MAC", "Type and services", "Seen by", "Status", ""]}>{data.devices.map((r) => <tr key={r.ip}><td><strong>{r.ip}</strong>{r.hostname && <small>{r.hostname}</small>}</td><td><code>{r.mac || "—"}</code></td><td>{r.kind && r.kind !== "unknown" ? r.kind : "—"}{r.services?.length > 0 && <small>{r.services.join(", ")}</small>}</td><td>{r.seen_by.join(", ")}</td><td>{r.managed_device_id ? <Status tone="good">Managed · {r.managed_hostname}</Status> : <Status tone="warn">Unmanaged</Status>}</td><td>{!r.managed_device_id && canWrite && <button className="ops-link" onClick={() => onRegister(r)}>Register →</button>}</td></tr>)}</DataTable>
       </> : <p className="ops-muted">No discovery results yet. Choose an endpoint with an agent and scan its network.</p>}
     </section>
   );

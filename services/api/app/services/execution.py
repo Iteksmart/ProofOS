@@ -13,7 +13,8 @@ from app.models.models import Approval, Device, Script, ScriptRun
 from app.services import kill_switch
 
 
-def queue_command(db: Session, org_id: int, device_id: int, body: str, who: dict, approval_id: int | None = None) -> ScriptRun:
+def queue_command(db: Session, org_id: int, device_id: int, body: str, who: dict, approval_id: int | None = None,
+                  record: bool = True, script: Script | None = None) -> ScriptRun:
     """Queue an ad-hoc shell command for a device's agent (via the script queue)."""
     kill_switch.require_disengaged(db)
     dev = db.query(Device).filter(Device.id == device_id, Device.org_id == org_id).first()
@@ -21,12 +22,16 @@ def queue_command(db: Session, org_id: int, device_id: int, body: str, who: dict
         raise HTTPException(status_code=404, detail="device not found in organization")
     if not dev.agent_exec_enabled:
         raise HTTPException(status_code=409, detail="remote execution is disabled for this endpoint")
-    s = Script(org_id=org_id, name=f"adhoc-{int(time.time())}", body=body, version="1.0.0")
-    db.add(s)
-    db.flush()
+    s = script
+    if s is None:
+        s = Script(org_id=org_id, name=f"adhoc-{int(time.time())}", body=body, version="1.0.0")
+        db.add(s)
+        db.flush()
     run = ScriptRun(org_id=org_id, device_id=device_id, script_id=s.id, status="pending")
     db.add(run)
     db.flush()
+    if not record:  # the caller writes one proof record for the whole bulk action
+        return run
     emit(
         db,
         "command.queued",

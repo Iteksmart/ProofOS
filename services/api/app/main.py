@@ -17,7 +17,7 @@ from app.core.db import check_db, init_db
 from app.core.security import decode_token
 from app.api import reports, search
 from app.api import investigations
-from app.api import access, fleet, recovery, telemetry, topology
+from app.api import access, dashboards, fleet, recovery, telemetry, topology
 from app.api import billing, customers, patching, thresholds
 from app.api import agent, agent_fleet, anchors, terminal, posture, portal, slos, vulnerabilities
 
@@ -184,26 +184,42 @@ async def _monitor_loop() -> None:
             log.warning("monitor scheduler error: %s", e)
 
 
+async def _scheduler_leader() -> None:
+    """Run the background schedulers in exactly one API process (Redis lock); take over if the leader dies."""
+    from app.services import push_bridge
+
+    loops = (_status_sync_loop, _patch_policy_loop, _anchor_loop, _vulnerability_loop, _slo_loop, _monitor_loop)
+    tasks: list[asyncio.Task] = []
+    try:
+        while True:
+            leading = await asyncio.to_thread(push_bridge.try_lead)
+            if leading and not tasks:
+                log.info("this process runs the schedulers (%s)", push_bridge.PROCESS_ID)
+                tasks = [asyncio.create_task(loop()) for loop in loops]
+            elif not leading and tasks:
+                log.warning("scheduler leadership lost; stopping schedulers here")
+                for task in tasks:
+                    task.cancel()
+                tasks = []
+            await asyncio.sleep(20)
+    finally:
+        for task in tasks:
+            task.cancel()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.validate_production()
     init_db()
+    from app.services import push_bridge
+
+    push_bridge.start()
     broadcast = asyncio.create_task(_broadcast_loop())
-    status_sync = asyncio.create_task(_status_sync_loop())
-    patch_scheduler = asyncio.create_task(_patch_policy_loop())
-    anchor_scheduler = asyncio.create_task(_anchor_loop())
-    vuln_scheduler = asyncio.create_task(_vulnerability_loop())
-    slo_scheduler = asyncio.create_task(_slo_loop())
-    monitor_scheduler = asyncio.create_task(_monitor_loop())
+    leader = asyncio.create_task(_scheduler_leader())
     log.info("ProofOS API ready env=%s db_ok=%s", settings.api_env, check_db())
     yield
     broadcast.cancel()
-    status_sync.cancel()
-    patch_scheduler.cancel()
-    anchor_scheduler.cancel()
-    vuln_scheduler.cancel()
-    slo_scheduler.cancel()
-    monitor_scheduler.cancel()
+    leader.cancel()
 
 
 from app.services.kill_switch import KillSwitchEngaged
@@ -390,5 +406,6 @@ app.include_router(agent.router, prefix="/v1/agent", tags=["agent"])
 app.include_router(terminal.router, tags=["remote"])
 app.include_router(posture.router, prefix="/v1/posture", tags=["posture"])
 app.include_router(telemetry.router, prefix="/v1/telemetry", tags=["telemetry"])
+app.include_router(dashboards.router, prefix="/v1/dashboards", tags=["dashboards"])
 app.include_router(itechsmart.router, prefix="/v1/itechsmart", tags=["itechsmart"])
 app.include_router(mcp_registry.router, prefix="/v1/mcp", tags=["mcp"])

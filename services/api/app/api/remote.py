@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import secrets as _secrets
+from urllib.parse import quote
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -39,12 +41,10 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
     _scope(user, dev.org_id)
-    if payload.kind == "console":
-        if user.role not in {"admin", "manager", "engineer"}:
-            raise HTTPException(status_code=403, detail="staff only for remote sessions")
-        terminal_approval(db, dev.org_id, user.id, device_id)
-    elif user.role not in {"admin", "manager"}:
-        raise HTTPException(status_code=403, detail="admin/manager only for remote sessions")
+    if user.role not in {"admin", "manager", "engineer"}:
+        raise HTTPException(status_code=403, detail="staff only for remote sessions")
+    # Terminal and desktop need the same time-limited grant from a second admin or manager.
+    approval, grant = terminal_approval(db, dev.org_id, user.id, device_id)
     token = _secrets.token_urlsafe(24)
     s = RemoteSession(org_id=dev.org_id, device_id=device_id, kind=payload.kind, provider=payload.provider, token=token)
     db.add(s)
@@ -58,8 +58,14 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
     if s.kind == "kvm":
         if s.provider == "meshcentral":
             if settings.meshcentral_url:
-                connect_url = f"{settings.meshcentral_url.rstrip('/')}/?viewmode=10&gotonode={device_id}"
-                note = "MeshCentral node id is the ProofOS device id (map via MESHCENTRAL_URL)."
+                base = settings.meshcentral_url.rstrip("/")
+                if dev.remote_node_id:
+                    # viewmode=11 is MeshCentral's remote desktop; hide=31 removes its own chrome inside the frame.
+                    connect_url = f"{base}/?viewmode=11&hide=31&gotonode={quote(dev.remote_node_id, safe='')}"
+                    note = "Desktop sessions are recorded by MeshCentral (meshcentral-recordings volume)."
+                else:
+                    connect_url = f"{base}/"
+                    note = "Link this device to its MeshCentral node (device page → Remote desktop) to open its desktop directly."
             else:
                 note = "MeshCentral not configured — set MESHCENTRAL_URL."
         elif s.provider == "vnc":
@@ -74,7 +80,8 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
         else:
             note = "Provider unsupported for kvm; use meshcentral or vnc."
 
-    emit(db, "remote.session.opened", {"session_id": s.id, "device_id": device_id, "kind": s.kind, "provider": s.provider}, actor_of(user), {"org_id": dev.org_id, "device_id": device_id}, {"reason": "remote control"})
+    emit(db, "remote.session.opened", {"session_id": s.id, "device_id": device_id, "kind": s.kind, "provider": s.provider,
+        "approval": approval, "grant_id": grant.id if grant else None}, actor_of(user), {"org_id": dev.org_id, "device_id": device_id}, {"reason": "remote control"})
     return {
         "session_id": s.id,
         "device_id": device_id,
@@ -85,6 +92,25 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
         "connect_url": connect_url,
         "note": note,
     }
+
+
+class NodeIn(BaseModel):
+    remote_node_id: str = Field(default="", max_length=200, pattern=r"^$|^node/[A-Za-z0-9@$._/-]+$")
+
+
+@router.put("/devices/{device_id}/node")
+def link_node(device_id: int, payload: NodeIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Link a ProofOS device to its MeshCentral node id (shown in MeshCentral as node//...)."""
+    dev = db.query(Device).filter(Device.id == device_id, Device.org_id == user.org_id).first()
+    if not dev:
+        raise HTTPException(status_code=404, detail="device not found")
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    dev.remote_node_id = payload.remote_node_id
+    db.commit()
+    emit(db, "remote.node.linked", {"device_id": dev.id, "remote_node_id": dev.remote_node_id}, actor_of(user),
+         {"org_id": dev.org_id, "device_id": dev.id}, {"reason": "link device to remote desktop node"})
+    return {"device_id": dev.id, "remote_node_id": dev.remote_node_id}
 
 
 @router.post("/{sid}/end")

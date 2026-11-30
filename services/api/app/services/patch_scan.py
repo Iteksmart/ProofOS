@@ -80,9 +80,33 @@ def parse_windows_update(text: str) -> list[dict]:
     return out
 
 
+_MAC_LABEL = re.compile(r"^\*\s*Label:\s*(?P<label>.+?)\s*$")
+_MAC_TITLE = re.compile(r"Title:\s*(?P<title>[^,]+),\s*Version:\s*(?P<version>[^,]+)")
+
+
+def parse_softwareupdate(text: str) -> list[dict]:
+    """macOS `softwareupdate --list`: a "* Label:" line followed by "Title: ..., Version: ..., Action: restart"."""
+    out, label = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        m = _MAC_LABEL.match(line)
+        if m:
+            label = m.group("label")
+            continue
+        t = _MAC_TITLE.search(line)
+        if label and t:
+            title = t.group("title").strip()
+            security = any(word in title.lower() for word in ("security", "macos", "xprotect", "rapid"))
+            out.append({"name": f"{title} [mac:{label}]", "current_version": "", "available_version": t.group("version").strip(),
+                "category": "security" if security else "os",
+                "severity": "important" if security or "recommended: yes" in line.lower() else "moderate"})
+            label = None
+    return out
+
+
 def parse(output: str) -> list[dict]:
     rows = parse_windows_update(output)
-    for parser in (parse_apt, parse_winget, parse_yum):
+    for parser in (parse_apt, parse_winget, parse_yum, parse_softwareupdate):
         found = parser(output)
         if found:
             return rows + found

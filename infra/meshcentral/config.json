@@ -14,7 +14,17 @@
     "": {
       "title": "ProofOS Remote",
       "title2": "Open-source remote control",
-      "newAccounts": true
+      "newAccounts": true,
+      "allowFraming": true,
+      "sessionRecording": {
+        "filepath": "/opt/meshcentral/meshcentral-recordings",
+        "index": true,
+        "protocols": [
+          1,
+          2,
+          101
+        ]
+      }
     }
   }
 }

@@ -192,15 +192,25 @@ def require_agent(request: Request, db: Session = Depends(get_db)) -> None:
 
 
 class SlidingWindowLimiter:
-    """In-process sliding-window rate limiter (single-worker; scale via Redis)."""
+    """Sliding-window rate limiter: shared through Redis when the push backend is on, else in-process."""
 
     def __init__(self, max_calls: int, window_seconds: float) -> None:
+        import sys
+
+        caller = sys._getframe(1)  # stable across processes: the module and line that defined this limiter
+        self.name = f"{caller.f_globals.get('__name__', '?')}:{caller.f_lineno}"
         self.max_calls = max_calls
         self.window = window_seconds
         self._hits: dict[str, deque] = defaultdict(deque)
         self._lock = threading.Lock()
 
     def allow(self, key: str) -> bool:
+        from app.services import push_bridge
+
+        if push_bridge.enabled():
+            shared = self._allow_shared(push_bridge.client(), key)
+            if shared is not None:
+                return shared
         now = time.monotonic()
         with self._lock:
             q = self._hits[key]
@@ -210,6 +220,24 @@ class SlidingWindowLimiter:
                 return False
             q.append(now)
             return True
+
+
+    def _allow_shared(self, client, key: str) -> bool | None:
+        """Sliding window in a Redis sorted set, shared by every API process. None if Redis is unreachable."""
+        import uuid
+
+        name = f"proofos:rate:{self.name}:{key}"
+        now = time.time()
+        try:
+            pipe = client.pipeline()
+            pipe.zremrangebyscore(name, 0, now - self.window)
+            pipe.zadd(name, {uuid.uuid4().hex: now})
+            pipe.zcard(name)
+            pipe.expire(name, int(self.window) + 1)
+            count = pipe.execute()[2]
+            return count <= self.max_calls
+        except Exception:  # noqa: BLE001 - fall back to the in-process window
+            return None
 
 
 login_limiter = SlidingWindowLimiter(max_calls=10, window_seconds=60.0)

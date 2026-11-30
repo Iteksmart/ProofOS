@@ -103,6 +103,7 @@ def bulk_action(payload: BulkIn, db: Session = Depends(get_db), user=Depends(get
 
 class DiscoverIn(BaseModel):
     device_id: int = Field(gt=0)
+    cidr: str | None = Field(default=None, max_length=43)  # set for an active subnet sweep
 
 
 @router.post("/discover", status_code=201)
@@ -116,13 +117,23 @@ def discover(payload: DiscoverIn, db: Session = Depends(get_db), user=Depends(ge
     from app.models.models import ScriptRun
     from app.services import kill_switch
     kill_switch.require_disengaged(db)
-    script = Script(org_id=user.org_id, name=discovery.DISCOVERY_SCRIPT, body=discovery.DISCOVERY_CMD[discovery.os_key(device.os)], version="1.0.0")
+    if payload.cidr:
+        try:
+            name, body = discovery.SWEEP_SCRIPT, discovery.sweep_command(payload.cidr)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    else:
+        name, body = discovery.DISCOVERY_SCRIPT, discovery.DISCOVERY_CMD[discovery.os_key(device.os)]
+    if not device.agent_exec_enabled:
+        raise HTTPException(status_code=409, detail="remote execution is disabled for this endpoint")
+    script = Script(org_id=user.org_id, name=name, body=body, version="1.0.0")
     db.add(script)
     db.flush()
     run = ScriptRun(org_id=user.org_id, device_id=device.id, script_id=script.id, status="pending")
     db.add(run)
     db.commit()
-    emit(db, "fleet.discovery.queued", {"run_id": run.id, "device_id": device.id}, actor_of(user), {"org_id": user.org_id, "device_id": device.id}, {"reason": "network discovery"})
+    emit(db, "fleet.discovery.queued", {"run_id": run.id, "device_id": device.id, "cidr": payload.cidr, "mode": "sweep" if payload.cidr else "neighbours"},
+         actor_of(user), {"org_id": user.org_id, "device_id": device.id}, {"reason": "network discovery"})
     return {"run_id": run.id, "device_id": device.id, "command": script.body}
 
 
@@ -131,21 +142,28 @@ def discovered(db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Neighbours seen by each agent's most recent discovery, marked managed or unmanaged."""
     from app.models.models import ScriptRun
     runs = db.query(ScriptRun, Script).join(Script, ScriptRun.script_id == Script.id).filter(
-        ScriptRun.org_id == user.org_id, Script.name == discovery.DISCOVERY_SCRIPT, ScriptRun.status == "completed",
+        ScriptRun.org_id == user.org_id, Script.name.in_([discovery.DISCOVERY_SCRIPT, discovery.SWEEP_SCRIPT]), ScriptRun.status == "completed",
         ScriptRun.exit_code == 0).order_by(ScriptRun.id.desc()).limit(200).all()
     devices = db.query(Device).filter(Device.org_id == user.org_id).all()
     managed = {d.ip: d for d in devices if d.ip}
     hosts = {d.id: d.hostname for d in devices}
-    latest: dict[int, object] = {}
-    for run, _script in runs:
-        latest.setdefault(run.device_id, run)
+    latest: dict[tuple[int, str], object] = {}
+    for run, script in runs:
+        latest.setdefault((run.device_id, script.name), run)
     seen: dict[str, dict] = {}
-    for device_id, run in latest.items():
-        for row in discovery.parse_neighbours(run.output or ""):
-            entry = seen.setdefault(row["ip"], {**row, "seen_by": [], "last_seen": run.completed_at, "managed_device_id": None, "managed_hostname": None})
-            entry["seen_by"].append(hosts.get(device_id, f"#{device_id}"))
+    blank = {"hostname": "", "open_ports": [], "services": [], "kind": "unknown"}
+    for (device_id, name), run in latest.items():
+        parsed = discovery.parse_sweep(run.output or "") if name == discovery.SWEEP_SCRIPT else discovery.parse_neighbours(run.output or "")
+        for row in parsed:
+            entry = seen.setdefault(row["ip"], {**blank, **row, "seen_by": [], "last_seen": run.completed_at, "managed_device_id": None, "managed_hostname": None})
+            for key in ("hostname", "open_ports", "services", "kind", "mac"):
+                if row.get(key) and (not entry.get(key) or entry.get(key) == "unknown"):
+                    entry[key] = row[key]
+            who = hosts.get(device_id, f"#{device_id}")
+            if who not in entry["seen_by"]:
+                entry["seen_by"].append(who)
             match = managed.get(row["ip"])
             if match:
                 entry["managed_device_id"], entry["managed_hostname"] = match.id, match.hostname
     rows = sorted(seen.values(), key=lambda r: (r["managed_device_id"] is not None, tuple(int(x) for x in r["ip"].split("."))))
-    return {"scans": len(latest), "unmanaged": sum(r["managed_device_id"] is None for r in rows), "devices": rows}
+    return {"scans": len({d for d, _ in latest}), "unmanaged": sum(r["managed_device_id"] is None for r in rows), "devices": rows}

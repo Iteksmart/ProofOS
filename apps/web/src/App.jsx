@@ -8,7 +8,7 @@ import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, Thresholds
 import { BillingPage, CustomersPage, TicketAssist } from "./Psa";
 import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
-import { ChangesPage, Diagnostics, KnowledgeSuggestions, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
+import { ChangesPage, DashboardsPage, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -110,6 +110,7 @@ const ICONS = {
   reports: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3 M12 17v-6 M15 17v-4",
   monitor: "M3 12h4l3-8 4 16 3-8h4",
   topology: "M9 4h6v5H9z M3 15h6v5H3z M15 15h6v5h-6z M12 9v3 M6 15v-3h12v3",
+  dashboards: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z",
   telemetry: "M4 6h16 M4 12h11 M4 18h7 M17 15l4 3-4 3",
   access: "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 11h9 M17 11v3 M20 11v2",
   tickets: "M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z M14 7v10",
@@ -879,11 +880,11 @@ export default function App() {
     ["vms", "VMs"], ["patches", "Patches"], ["vulnerabilities", "Vulnerabilities"], ["posture", "Posture"], ["enclaves", "Workspaces"], ["itechsmart", "iTechSmart"],
     ["audit", "Audit"], ["onboarding", "Onboarding"], ["consulting", "Consulting"],
     ["inventory", "Inventory"], ["integrations", "Integrations"], ["reports", "Reports"],
-    ["topology", "Topology"], ["telemetry", "Telemetry"], ["access", "Access"],
+    ["topology", "Topology"], ["telemetry", "Telemetry"], ["dashboards", "Dashboards"], ["access", "Access"],
   ];
   const navGroups = [
     { label: "Workspace", ids: ["dash", "reports", "analytics"] },
-    { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "tickets", "scripts", "automations", "vms", "patches", "vulnerabilities"] },
+    { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "vms", "patches", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "audit", "access", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart"] },
@@ -959,11 +960,12 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "integrations" && <IntegrationsPage api={api} orgId={orgId} apiBase={API} />}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
+        {view === "dashboards" && <DashboardsPage api={api} canWrite={canWrite} />}
         {view === "telemetry" && <><TelemetryPage api={api} onNavigate={setView} /><SloPanel api={api} canWrite={canWrite} /></>}
         {view === "agents" && <AgentsPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id).then(() => setDevicePanelTab("operations")); }} onInstall={async (id) => { const d = devices.find((x) => x.id === id); if (!window.confirm(`Generate a new enrollment secret for ${d?.hostname}? Any agent using the old secret stops working.`)) return; const j = await api(`/v1/devices/${id}/rotate-secret`, { method: "POST", body: "{}" }); setView("devices"); setEnrolled({ id, hostname: d?.hostname, os: d?.os, device_secret: j.device_secret }); }} />}
         {view === "posture" && <PosturePage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
@@ -1233,6 +1235,7 @@ export default function App() {
                   <CommandConsole api={api} device={selDevice} canWrite={canWrite} />
                   <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />
                   <Diagnostics api={api} device={selDevice} canWrite={canWrite} />
+                  <RemoteDesktop api={api} device={selDevice} canWrite={canWrite} isAdmin={["admin", "manager"].includes(claims?.role)} />
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
                   <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>

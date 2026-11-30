@@ -1061,7 +1061,8 @@ def test_remote_meshcentral_session(auth_client):
     r = client.post(f"/v1/remote/devices/{dev_id}/remote-session", json={"kind": "kvm", "provider": "meshcentral"})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["connect_url"].startswith("https://localhost:8096/?viewmode=10&gotonode=")
+    # Unlinked devices open MeshCentral's device list; a linked node opens its desktop (see test_dashboards_kvm).
+    assert body["connect_url"] == "https://localhost:8096/" and "Link this device" in body["note"]
 
 
 def test_patch_register_and_deploy(auth_client):

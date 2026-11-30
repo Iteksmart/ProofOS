@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import time
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Device, ScriptRun
+from app.models.models import Device, Script, ScriptRun
 from app.services import agent_jobs, kill_switch
 from app.services.execution import queue_command
 
@@ -90,16 +92,22 @@ def exec_many(payload: ExecIn, db: Session = Depends(get_db), user=Depends(get_c
     owned = _owned(db, user, payload.device_ids)
     kill_switch.require_disengaged(db)
     results = []
-    for device_id in owned:
-        try:
-            run = queue_command(db, user.org_id, device_id, payload.body, actor_of(user))
-            db.commit()
-            results.append({"device_id": device_id, "hostname": owned[device_id].hostname, "ok": True, "run_id": run.id})
-        except HTTPException as exc:
-            db.rollback()
-            results.append({"device_id": device_id, "hostname": owned[device_id].hostname, "ok": False, "error": exc.detail})
-    emit(db, "agent.fleet.exec", {"device_ids": list(owned), "queued": sum(r["ok"] for r in results), "command_chars": len(payload.body)},
+    script = Script(org_id=user.org_id, name=f"bulk-{int(time.time())}", body=payload.body, version="1.0.0")
+    db.add(script)
+    db.flush()
+    for device_id, device in owned.items():
+        if not device.agent_exec_enabled:
+            results.append({"device_id": device_id, "hostname": device.hostname, "ok": False,
+                            "error": "remote execution is disabled for this endpoint"})
+            continue
+        run = queue_command(db, user.org_id, device_id, payload.body, actor_of(user), record=False, script=script)
+        results.append({"device_id": device_id, "hostname": device.hostname, "ok": True, "run_id": run.id})
+    # One proof record binds every run to the same command hash; one commit wakes every agent at once.
+    emit(db, "agent.fleet.exec", {"device_ids": list(owned), "queued": sum(r["ok"] for r in results),
+        "runs": {str(r["device_id"]): r["run_id"] for r in results if r["ok"]}, "script_id": script.id,
+        "command_sha256": hashlib.sha256(payload.body.encode()).hexdigest(), "command_chars": len(payload.body)},
         actor_of(user), {"org_id": user.org_id}, {"reason": "multi-node command"})
+    db.commit()
     return {"results": results}
 
 

@@ -48,6 +48,7 @@ class Device(Base):
     agent_spooled: Mapped[int] = mapped_column(Integer, default=0)  # results waiting on the endpoint
     agent_exec_enabled: Mapped[bool] = mapped_column(Boolean, default=True)  # server-side remote execution policy
     reboot_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    remote_node_id: Mapped[str] = mapped_column(String(200), default="", server_default="")  # MeshCentral node id
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -725,6 +726,18 @@ class TelemetryMetric(Base):
     attributes: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     observed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class Dashboard(Base):
+    """A user-built dashboard: an ordered list of panel definitions (JSON)."""
+
+    __tablename__ = "dashboards"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_dashboards_org"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    panels: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class AccessGrant(Base):

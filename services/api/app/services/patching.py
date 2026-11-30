@@ -5,6 +5,7 @@ import base64
 import datetime as dt
 import json
 import re
+import shlex
 
 from sqlalchemy.orm import Session
 
@@ -50,8 +51,20 @@ if ($selected.Count -gt 0) {
 """
 
 
+_MAC_LABEL = re.compile(r"\[mac:([A-Za-z0-9][A-Za-z0-9 ._()+,\-]{0,199})\]\s*$")
+MAC_SCAN = "softwareupdate --list --all 2>&1 || true"
+
+
+def is_mac(device: Device) -> bool:
+    os_name = (device.os or "").lower()
+    return "mac" in os_name or "darwin" in os_name
+
+
 def targets(device: Device, patch: Patch) -> tuple[str, str] | None:
     """The exact identifier to install for one patch, or None when it cannot be targeted safely."""
+    if is_mac(device):
+        label = _MAC_LABEL.search(patch.name or "")
+        return ("mac", label.group(1)) if label else None
     if (device.os or "").lower().startswith("windows"):
         kb = _KB.search(f"{patch.available_version} {patch.name}")
         if kb:
@@ -157,6 +170,15 @@ def deploy_command(device: Device, reboot: str, patches: list[Patch]) -> str:
         elif reboot == "if_required":
             lines.append(f"if (Test-Path '{_REBOOT_PENDING}') {{ shutdown /r /t 300 /c 'ProofOS patch policy reboot in 5 minutes' }}")
         return encoded_powershell("\n".join(lines) + "\n")
+    if is_mac(device):
+        # Each label is validated by _MAC_LABEL and single-quoted; softwareupdate installs only what is named.
+        labels = " ".join(shlex.quote(value) for _kind, value in picked)
+        command = f"softwareupdate --install {labels} --agree-to-license 2>&1"
+        if reboot == "always":
+            command += ' ; shutdown -r +5 "ProofOS patch policy reboot"'
+        elif reboot == "if_required":  # --restart reboots only when an installed update needs it
+            command = command.replace("--agree-to-license 2>&1", "--agree-to-license --restart 2>&1")
+        return command
     names = " ".join(value for _kind, value in picked)
     command = f"sudo apt-get update -y >/dev/null 2>&1; sudo apt-get install -y --only-upgrade {names} 2>/dev/null || sudo dnf upgrade -y {names}"
     if reboot == "always":

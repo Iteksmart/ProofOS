@@ -46,6 +46,91 @@ def parse_neighbours(text: str) -> list[dict]:
     return sorted(found.values(), key=lambda r: tuple(int(x) for x in r["ip"].split(".")))
 
 
+SWEEP_SCRIPT = "network-sweep"
+SWEEP_PORTS = (22, 80, 135, 443, 445, 3389, 5900, 8080, 9100)
+MAX_SWEEP_HOSTS = 1024
+_SWEEP_TEMPLATE = """#proofos:shell=python
+import concurrent.futures, ipaddress, platform, socket, subprocess
+NET = ipaddress.ip_network(__CIDR__)
+PORTS = __PORTS__
+
+def probe(ip):
+    ip = str(ip)
+    found = []
+    for port in PORTS:
+        try:
+            with socket.create_connection((ip, port), timeout=0.4):
+                found.append(port)
+        except OSError:
+            pass
+    if not found:
+        return None
+    try:
+        name = socket.gethostbyaddr(ip)[0]
+    except OSError:
+        name = ""
+    return ip, found, name
+
+with concurrent.futures.ThreadPoolExecutor(64) as pool:
+    for row in pool.map(probe, NET.hosts()):
+        if row:
+            print("HOST|%s|%s|%s" % (row[0], ",".join(map(str, row[1])), row[2]))
+arp = ["arp", "-a"] if platform.system() == "Windows" else ["arp", "-an"]
+try:
+    print(subprocess.run(arp, capture_output=True, text=True, timeout=20).stdout)
+except Exception:
+    pass
+"""
+
+
+def sweep_command(cidr: str) -> str:
+    """A fixed Python sweep; only a validated private network of at most 1,024 hosts is substituted."""
+    try:
+        net = ipaddress.ip_network(cidr, strict=False)
+    except ValueError as exc:
+        raise ValueError("enter a network such as 192.168.1.0/24") from exc
+    if net.version != 4 or not net.is_private or net.is_loopback or net.is_link_local:
+        raise ValueError("only private IPv4 networks (10.x, 172.16-31.x, 192.168.x) can be swept")
+    if net.num_addresses > MAX_SWEEP_HOSTS:
+        raise ValueError(f"at most {MAX_SWEEP_HOSTS} addresses (a /22) per sweep")
+    return _SWEEP_TEMPLATE.replace("__CIDR__", repr(str(net))).replace("__PORTS__", repr(SWEEP_PORTS))
+
+
+_SERVICES = {22: "ssh", 80: "http", 135: "windows-rpc", 443: "https", 445: "smb", 3389: "rdp", 5900: "vnc", 8080: "http-alt", 9100: "printer"}
+
+
+def guess_kind(ports: list[int]) -> str:
+    if 9100 in ports:
+        return "printer"
+    if 3389 in ports or 135 in ports or 445 in ports:
+        return "windows"
+    if 22 in ports and not (80 in ports or 443 in ports):
+        return "linux/unix"
+    if 80 in ports or 443 in ports or 8080 in ports:
+        return "web device"
+    return "unknown"
+
+
+def parse_sweep(text: str) -> list[dict]:
+    """HOST lines from the sweep, merged with MAC addresses from the ARP table printed after it."""
+    macs = {row["ip"]: row["mac"] for row in parse_neighbours(text)}
+    out: dict[str, dict] = {}
+    for line in text.splitlines():
+        parts = line.strip().split("|", 3)
+        if len(parts) != 4 or parts[0] != "HOST":
+            continue
+        try:
+            ip = str(ipaddress.ip_address(parts[1]))
+            ports = sorted({int(p) for p in parts[2].split(",") if p.isdigit()})
+        except ValueError:
+            continue
+        out[ip] = {"ip": ip, "mac": macs.get(ip, ""), "hostname": parts[3][:255], "open_ports": ports,
+                   "services": [_SERVICES.get(p, str(p)) for p in ports], "kind": guess_kind(ports)}
+    for ip, mac in macs.items():
+        out.setdefault(ip, {"ip": ip, "mac": mac, "hostname": "", "open_ports": [], "services": [], "kind": "unknown"})
+    return sorted(out.values(), key=lambda r: tuple(int(x) for x in r["ip"].split(".")))
+
+
 def valid_package(name: str) -> bool:
     return bool(_PACKAGE.match(name or ""))
 

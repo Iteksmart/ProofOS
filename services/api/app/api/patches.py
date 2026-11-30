@@ -16,6 +16,7 @@ router = APIRouter()
 SCAN_CMD = {
     "windows": patching.encoded_powershell(patching.WINDOWS_UPDATE_SCAN),
     "linux": "apt list --upgradable 2>/dev/null || yum check-update 2>/dev/null || true",
+    "macos": patching.MAC_SCAN,
 }
 
 def _scope(user, org_id: int) -> None:
@@ -96,7 +97,7 @@ def scan_device(device_id: int, org_id: int, db: Session = Depends(get_db), user
     dev = db.query(Device).filter(Device.id == device_id, Device.org_id == org_id).first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
-    os_key = "windows" if (dev.os or "").lower().startswith("windows") else "linux"
+    os_key = "windows" if (dev.os or "").lower().startswith("windows") else "macos" if patching.is_mac(dev) else "linux"
     kill_switch.require_disengaged(db)
     # The script name marks the run so the agent's result is parsed into patch records.
     script = Script(org_id=org_id, name="patch-scan", body=SCAN_CMD[os_key], version="1.0.0")

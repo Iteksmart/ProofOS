@@ -791,3 +791,10 @@ tr.row-selected td { background: var(--acc-soft); }
 
 .telemetry-query { min-width: 22rem; font-family: ui-monospace, monospace; }
 .metric-chart { width: 100%; height: 140px; color: var(--accent, #38bdf8); }
+
+.remote-desktop { width: 100%; height: 420px; border: 1px solid var(--line, #1e293b); border-radius: 8px; background: #000; }
+.remote-desktop.large { height: 78vh; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.dash-panel { padding: 12px; min-height: 140px; }
+.dash-number { font-size: 2.4rem; font-weight: 600; margin: 8px 0 0; }
+.dash-split { display: flex; flex-wrap: wrap; gap: 10px; }

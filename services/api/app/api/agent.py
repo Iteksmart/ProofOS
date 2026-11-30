@@ -182,6 +182,7 @@ async def agent_socket(ws: WebSocket):
 
                 await terminal.from_agent(device_id, msg)
             elif kind == "ping":
+                agent_jobs.push_bridge.mark_present(device_id)
                 await ws.send_text(json.dumps({"type": "pong"}))
     except WebSocketDisconnect:
         pass

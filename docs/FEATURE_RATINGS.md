@@ -15,17 +15,17 @@ the development host. They are not a benchmark or a customer survey.
 | --- | :-: | --- |
 | Verifiable evidence (proof ledger, anchoring, receipts) | **10** | — |
 | Active monitoring | **9** | — |
-| Endpoint management / RMM | **8.5** | — |
+| Endpoint management / RMM | **9** | 8.5 → 9 (active subnet sweep) |
 | PSA / ITSM | **8.5** | — |
-| Patch management | **8** | — |
+| Patch management | **8.5** | 8 → 8.5 (macOS) |
 | Privileged access | **8** | — |
-| Remote access | **7.5** | — |
-| Logs, metrics and traces | **7** | 6 → 7 |
+| Remote access | **8** | 7.5 → 8 (desktop in the console) |
+| Logs, metrics and traces | **7.5** | 7 → 7.5 (custom dashboards) |
 | Device posture / zero trust | **7** | — |
 | AI troubleshooting and remediation | **7** | — |
 | Ease of use | **7** | — |
-| Scale, maturity, certifications | **3** | 2 → 3 |
-| **Average** | **7.5** | 7.4 → 7.5 |
+| Scale, maturity, certifications | **4** | 3 → 4 (multi-process, 10,000-device test) |
+| **Average** | **7.9** | 7.5 → 7.9 |
 
 ## Endpoint management and RMM
 
@@ -37,7 +37,7 @@ the development host. They are not a benchmark or a customer survey.
 | Command console (live output, cancel) | 8 | Saved snippets per OS; run-as user selection. |
 | Scripts library and runs | 7 | Script versioning with diff, parameters with types, and a shared community library. |
 | Event-log and services viewer | 7 | Windows query run live; Linux path untested live. Add start/stop/restart service actions behind approval, and saved filters. |
-| Network discovery | 5 | Passive neighbour table only. Add an agent-side subnet sweep with SNMP sysDescr and link the results into Topology. |
+| Network discovery | 8 | Active sweep of a private subnet (up to /22) for common ports, with hostnames, MACs and a device-type guess, plus the neighbour table. Not yet run on a real LAN. Add SNMP sysDescr and link results into Topology. |
 | Thresholds (CPU, memory, disk) | 7 | Per-device overrides and time-of-day profiles. |
 | Device list and detail | 8 | Bulk tag editing; custom fields. |
 
@@ -46,7 +46,7 @@ the development host. They are not a benchmark or a customer survey.
 | Feature | Score | Notes for improvement |
 | --- | :-: | --- |
 | Browser terminal (signed, recorded, dual control) | 8 | Unit- and API-tested; not yet run end to end with a live agent through Docker. Add file upload/download and a typed-command search over recordings. |
-| Graphical desktop (KVM) | 5 | Opens MeshCentral or VNC in a separate window. Embed MeshCentral's desktop in the console, record it, and require the same terminal grant. Needs a running MeshCentral with an admin account. |
+| Graphical desktop (KVM) | 7 | Embedded in the device page, behind the same second-person grant as the terminal; devices link to their MeshCentral node; MeshCentral framing and session recording turned on. Not verified with a live desktop: needs a MeshCentral admin account and an enrolled endpoint. Add file transfer. |
 | Session recordings and replay | 8 | Add playback speed control and redaction of typed passwords. |
 
 ## Monitoring and alerting
@@ -69,7 +69,7 @@ the development host. They are not a benchmark or a customer survey.
 | Search query language (new today) | 7 | `service:` `severity:` `kind:` `trace:` `name:` `attr.<key>:` `duration>` with negation and phrases. Add OR, saved searches and alert-on-query. |
 | Retention (new today) | 6 | Now 30 days, configurable up to 400 with `PROOFOS_TELEMETRY_RETENTION_DAYS`. Still PostgreSQL: move high-volume data to ClickHouse or partitioned tables before large customers. |
 | Trace waterfall and service table | 7 | Add a service map coloured by error rate and a span-attribute side panel. |
-| Dashboards | 4 | Only the fixed metrics chart. Add user-built dashboards with saved panels. |
+| Dashboards | 7 | User-built dashboards with fleet counts, search counts, metric charts and monitor status, refreshing every 30 s. Add drag-to-arrange, sharing to a TV link, and alert thresholds per panel. |
 
 ## Patch management
 
@@ -77,7 +77,7 @@ the development host. They are not a benchmark or a customer survey.
 | --- | :-: | --- |
 | Windows and Linux patch scan, approve, deploy | 8 | Validate on real endpoints; add deployment rings (pilot → broad). |
 | Policies, auto-approval, maintenance windows, reboots | 8 | Add user deferral prompts for workstations. |
-| macOS patching | 2 | Not supported. Add `softwareupdate -l` scanning and install. |
+| macOS patching | 7 | `softwareupdate` scan, install of exact approved labels only, reboot policy. Tested with sample output, not on a real Mac. Add Homebrew and App Store apps. |
 | Third-party application catalogue | 4 | Add winget/Chocolatey catalogue with version tracking. |
 
 ## PSA and ITSM
@@ -130,12 +130,12 @@ the development host. They are not a benchmark or a customer survey.
 | Feature | Score | Notes for improvement |
 | --- | :-: | --- |
 | Backups, PITR, offsite B2 with retention lock | 8 | Automate a monthly restore drill with a published result. |
-| Load and scale (new today) | 3 | See the load test below. Next: two API replicas behind Redis for the push hub and rate limits, then 10,000 agents. |
+| Load and scale | 6 | Four API processes share agent connections, live events, rate limits and one scheduler leader through Redis. 10,000-device test passed with zero errors on this PC. Next: a server-class run, PostgreSQL replica and failover, ClickHouse for telemetry. |
 | CI gates (12 local gates) | 7 | GitHub Actions still blocked by billing; run the same gates in CI once unblocked. |
 | Integrations and MCP registry | 7 | Slack/Teams apps, Jira and PagerDuty two-way sync. |
 | Search and command menu | 7 | Search across telemetry and proof records too. |
 | Ease of use | 7 | Move older views (Tickets, Monitor) onto the shared layout; add a first-run wizard; run five user tests. |
-| Certifications and customers | 1 | No SOC 2 report, no paying customers yet. Not solvable in code. |
+| Certifications and customers | 1 | No SOC 2 report, no paying customers yet. Not solvable in code: needs an auditor, a security programme with owners, and design partners. |
 
 ## Load test — 30 November 2026
 
@@ -170,3 +170,35 @@ endpoint's job is signed and written to the proof ledger one at a time, so
 - Move the push hub and rate limits to Redis so several API processes can run.
 - Repeat at 10,000 agents on server hardware, not a desktop.
 - Partition `device_metrics` and `telemetry_events` by month.
+
+## Load test — 30 November 2026, multi-process
+
+Four API processes in one container (`PROOFOS_API_WORKERS=4`), sharing agent
+connections, live events, rate limits and a single scheduler leader through
+Redis. Same development PC; load generator on the same machine.
+
+| Phase | Volume | Errors | Throughput | p50 | p95 | p99 |
+| --- | --- | :-: | --- | --- | --- | --- |
+| Enroll | 10,000 devices | 0 | 182/s | 516 ms | 764 ms | 891 ms |
+| Heartbeat | 20,000 | 0 | 136/s | 453 ms | 2.3 s | 3.9 s |
+| Push connect storm | 5,000 sockets at once | 0 | 218/s | 13.8 s | 16.9 s | 17.3 s |
+| Command fan-out | 5,000 agents | 0 | 529/s | 8.3 s | 9.3 s | 9.4 s |
+| Cleanup | 10,000 devices deleted | 0 | | | | |
+
+At 2,000 devices / 1,000 sockets, command fan-out went from p95 8.3 s to
+1.8 s after batching (one transaction and one proof record per bulk action
+instead of one per device) and running four processes.
+
+**Bugs found and fixed in this round:**
+1. 4 processes x 50 pooled connections exceeded PostgreSQL's 100-connection
+   limit at 10,000 devices (3,889 failed enrolments). Pools are now sized per
+   process (20 + 10) and PostgreSQL allows 200.
+2. The Redis subscriber reconnected every few seconds because an idle
+   subscription hit the socket timeout; it now has its own connection.
+3. Keep-alive race between client and server (3 heartbeats); keep-alive is now
+   30 seconds.
+
+**Limits stated plainly:** every component ran on one Windows desktop. The
+5,000-socket connect storm is limited mostly by the single test client. A
+server-class run, PostgreSQL failover and a separate telemetry store
+(ClickHouse) are still to do.

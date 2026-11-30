@@ -109,6 +109,7 @@ class DeviceOut(BaseModel):
     last_seen: datetime | None = None
     reboot_required: bool = False
     customer_id: int | None = None
+    remote_node_id: str = ""
 
     model_config = ConfigDict(from_attributes=True)
 
