@@ -8,6 +8,7 @@ import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, Thresholds
 import { BillingPage, CustomersPage, TicketAssist } from "./Psa";
 import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
+import { ChangesPage, KnowledgeSuggestions, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -116,6 +117,7 @@ const ICONS = {
   automations: "M13 3 5 14h6l-1 7 8-11h-6z",
   vms: "M12 3 3 8l9 5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5",
   patches: "M12 3v12 M7 10l5 5 5-5 M4 20h16",
+  posture: "M12 3 4 6v6c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V6z M9 12l2 2 4-4",
   agents: "M7 7h10v10H7z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4",
   vulnerabilities: "M12 3 4 6v6c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V6z M12 8v5 M12 16h.01",
   proof: "M12 3 5 6v6c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9V6z M9 12l2 2 4-4",
@@ -267,8 +269,6 @@ export default function App() {
   const [entries, setEntries] = useState([]);
   const [timeSummary, setTimeSummary] = useState(null);
   const [newEntry, setNewEntry] = useState({ minutes: "", notes: "", billable: true });
-  const [changes, setChanges] = useState([]);
-  const [newChange, setNewChange] = useState({ title: "", description: "", risk: "medium", impact: "medium", plan: "" });
   const [anomalies, setAnomalies] = useState([]);
   const [dashMode, setDashMode] = useState("operations");
   const [itsStatus, setItsStatus] = useState(null);
@@ -715,7 +715,6 @@ export default function App() {
       setTimeSummary(s);
     } catch { setEntries([]); setTimeSummary(null); }
   }
-  async function loadChanges() { try { setChanges(await api(`/v1/changes?org_id=${orgId}`)); } catch { setChanges([]); } }
   async function loadAnomalies() {
     try {
       const [a, apm] = await Promise.all([
@@ -757,7 +756,6 @@ export default function App() {
     if (view === "knowledge") loadKb();
     if (view === "vault") loadVault();
     if (view === "time") loadTime();
-    if (view === "changes") loadChanges();
     if (view === "analytics") loadAnomalies();
     if (view === "itechsmart") loadIts();
     if (view === "vms") loadVms();
@@ -878,7 +876,7 @@ export default function App() {
     ["monitor", "Monitor"], ["scripts", "Scripts"], ["automations", "Automations"],
     ["proof", "Proof"], ["ai", "AI Copilot"], ["admin", "Admin"],
     ["cmdb", "CMDB"], ["customers", "Customers"], ["billing", "Billing"], ["knowledge", "Knowledge"], ["vault", "Vault"], ["changes", "Changes"], ["time", "Time"],
-    ["vms", "VMs"], ["patches", "Patches"], ["vulnerabilities", "Vulnerabilities"], ["enclaves", "Workspaces"], ["itechsmart", "iTechSmart"],
+    ["vms", "VMs"], ["patches", "Patches"], ["vulnerabilities", "Vulnerabilities"], ["posture", "Posture"], ["enclaves", "Workspaces"], ["itechsmart", "iTechSmart"],
     ["audit", "Audit"], ["onboarding", "Onboarding"], ["consulting", "Consulting"],
     ["inventory", "Inventory"], ["integrations", "Integrations"], ["reports", "Reports"],
     ["topology", "Topology"], ["telemetry", "Telemetry"], ["access", "Access"],
@@ -886,7 +884,7 @@ export default function App() {
   const navGroups = [
     { label: "Workspace", ids: ["dash", "reports", "analytics"] },
     { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "tickets", "scripts", "automations", "vms", "patches", "vulnerabilities"] },
-    { label: "Governance", ids: ["proof", "audit", "access", "changes", "vault", "enclaves"] },
+    { label: "Governance", ids: ["proof", "posture", "audit", "access", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
@@ -961,13 +959,14 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "integrations" && <IntegrationsPage api={api} orgId={orgId} apiBase={API} />}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "telemetry" && <><TelemetryPage api={api} onNavigate={setView} /><SloPanel api={api} canWrite={canWrite} /></>}
         {view === "agents" && <AgentsPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id).then(() => setDevicePanelTab("operations")); }} onInstall={async (id) => { const d = devices.find((x) => x.id === id); if (!window.confirm(`Generate a new enrollment secret for ${d?.hostname}? Any agent using the old secret stops working.`)) return; const j = await api(`/v1/devices/${id}/rotate-secret`, { method: "POST", body: "{}" }); setView("devices"); setEnrolled({ id, hostname: d?.hostname, os: d?.os, device_secret: j.device_secret }); }} />}
+        {view === "posture" && <PosturePage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "vulnerabilities" && <VulnerabilitiesPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "customers" && <CustomersPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} onChanged={() => { load(); loadCustomers(); }} />}
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
@@ -1232,6 +1231,7 @@ export default function App() {
                 {devicePanelTab === "operations" && <><div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
                   <CommandConsole api={api} device={selDevice} canWrite={canWrite} />
+                  <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
                   <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
@@ -1350,6 +1350,7 @@ export default function App() {
                   <div><span className="text-slate-500">SLA due</span><div className="text-sm">{isBreached(selTicket) ? <span className="text-red-400">breached · {selTicket.due_at}</span> : (selTicket.due_at || "—")}</div></div>
                 </div>
                 <TicketAssist api={api} ticketId={selTicket.id} onUseReply={(text) => setCommentText(text)} />
+                <KnowledgeSuggestions api={api} ticketId={selTicket.id} canEdit={!["viewer", "auditor"].includes(claims.role)} />
                 <div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Comments</h3>
                   <div className="space-y-2 max-h-48 overflow-auto">
@@ -1394,6 +1395,7 @@ export default function App() {
           </>
         )}
 
+        {view === "monitor" && <MonitorsPanel api={api} devices={devices} canWrite={canWrite} />}
         {view === "monitor" && (
           <>
             <ThresholdsPanel api={api} canWrite={canWrite} />
@@ -1871,33 +1873,7 @@ export default function App() {
           </>
         )}
 
-        {view === "changes" && (
-          <>
-            <div className="grid md:grid-cols-5 gap-2">
-              <input className={inputCls} placeholder="title" value={newChange.title} onChange={(e) => setNewChange({ ...newChange, title: e.target.value })} />
-              <select className={inputCls} value={newChange.risk} onChange={(e) => setNewChange({ ...newChange, risk: e.target.value })}>{["low", "medium", "high"].map((r) => <option key={r} value={r}>{r}</option>)}</select>
-              <select className={inputCls} value={newChange.impact} onChange={(e) => setNewChange({ ...newChange, impact: e.target.value })}>{["low", "medium", "high"].map((r) => <option key={r} value={r}>{r}</option>)}</select>
-              <input className={inputCls} placeholder="plan" value={newChange.plan} onChange={(e) => setNewChange({ ...newChange, plan: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/changes`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newChange }) }); setNewChange({ title: "", description: "", risk: "medium", impact: "medium", plan: "" }); loadChanges(); }, "Change request created.")}>Create change</button>
-            </div>
-            <Table head={["ID", "Title", "Risk", "Impact", "Status", "Actions"]}>
-              {changes.map((c) => (
-                <tr key={c.id}>
-                  <td className="px-4 py-3 text-slate-500">#{c.id}</td>
-                  <td className="px-4 py-3">{c.title}</td>
-                  <td className="px-4 py-3">{c.risk}</td>
-                  <td className="px-4 py-3">{c.impact}</td>
-                  <td className="px-4 py-3"><HealthPill status={c.status} /></td>
-                  <td className="px-4 py-3 flex gap-2 text-xs">
-                    {c.status === "draft" && <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "submitted" }) }); loadChanges(); })}>Submit</button>}
-                    {c.status === "submitted" && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "approved" }) }); loadChanges(); })}>Approve</button>}
-                    {c.status === "approved" && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status: "implemented" }) }); loadChanges(); })}>Mark implemented</button>}
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          </>
-        )}
+        {view === "changes" && <ChangesPage api={api} orgId={orgId} devices={devices} tickets={tickets} claims={claims} />}
 
         {view === "time" && (
           <>

@@ -844,8 +844,12 @@ def test_change_management(auth_client):
     r = client.post("/v1/changes", json={"org_id": org_id, "title": "Upgrade core switch firmware", "risk": "high", "impact": "medium", "plan": "Friday window"})
     assert r.status_code == 201, r.text
     cid = r.json()["id"]
-    r = client.patch(f"/v1/changes/{cid}", json={"status": "approved"})
-    assert r.json()["status"] == "approved"
+    # Workflow is enforced: no jumping from draft to approved, and no approving your own change.
+    assert client.patch(f"/v1/changes/{cid}", json={"status": "approved"}).status_code == 409
+    assert client.patch(f"/v1/changes/{cid}", json={"status": "submitted"}).status_code == 422  # high risk needs a rollback plan
+    client.patch(f"/v1/changes/{cid}", json={"rollback_plan": "Reflash previous firmware image"})
+    assert client.patch(f"/v1/changes/{cid}", json={"status": "submitted"}).json()["status"] == "submitted"
+    assert client.patch(f"/v1/changes/{cid}", json={"status": "approved"}).status_code == 403
 
 
 def test_anomalies(auth_client):

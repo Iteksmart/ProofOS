@@ -48,7 +48,7 @@ cp .env.example .env
 docker compose -f infra/docker-compose.yml up --build
 # API:       http://localhost:8000/docs
 # Proof:     http://localhost:8113/docs
-# Web:       http://localhost:5173
+# Web:       http://localhost:5280  (Docker; set PROOFOS_WEB_PORT to change)
 # OmniRoute: http://localhost:20128  (AI gateway — see docs/AI-BACKENDS.md)
 # Agents:    see apps/agent/README.md
 ```

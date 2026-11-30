@@ -777,3 +777,14 @@ tr.row-selected td { background: var(--acc-soft); }
 .agent-bulk { display: grid; gap: 10px; }
 .node-runs { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); margin-top: 10px; }
 .node-runs .command-run pre { max-height: 220px; }
+
+/* Terminal, monitors, posture, changes */
+.remote-terminal { margin-top: 14px; display: grid; gap: 8px; }
+.terminal-host { height: 340px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-strong); background: #0b0d12; padding: 6px; }
+.terminal-host.hidden { display: none; }
+.terminal-replay pre { max-height: 280px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; background: #0b0d12; color: #d6dae4; padding: 10px; border-radius: 8px; }
+.monitor-form { flex-wrap: wrap; }
+.change-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.change-actions input { max-width: 160px; font-size: 12px; }
+.change-form select[multiple] { min-height: 84px; }
+.kb-suggestions { margin: 10px 0; }

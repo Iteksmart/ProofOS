@@ -118,6 +118,15 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
         "software_status": payload.software_status, "software_changes": drift}, agent_actor(device_id),
         {"org_id": dev.org_id, "device_id": device_id}, {"reason": "agent inventory collection"})
     publish({"type": "inventory", "device_id": dev.id, "org_id": dev.org_id})
+    try:
+        from app.services import posture
+
+        posture.evaluate(db, dev)
+    except Exception as exc:  # noqa: BLE001 - posture must never block inventory ingestion
+        db.rollback()
+        import logging
+
+        logging.getLogger("proofos").warning("posture evaluation failed for device %s: %s", device_id, exc)
     return {"ok": True, "collected_at": snap.collected_at}
 
 

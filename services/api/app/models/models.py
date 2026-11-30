@@ -209,6 +209,11 @@ class RemoteSession(Base):
     status: Mapped[str] = mapped_column(String(20), default="active", index=True)  # active | ended
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     ended_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Interactive terminal recording: JSON lines of {t, d: in|out, data}; hash covers the full stream.
+    transcript: Mapped[str] = mapped_column(Text, default="")
+    transcript_sha256: Mapped[str] = mapped_column(String(64), default="")
+    bytes_in: Mapped[int] = mapped_column(Integer, default=0)
+    bytes_out: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Patch(Base):
@@ -395,10 +400,82 @@ class MonitorCheck(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
+class MonitorDefinition(Base):
+    """A saved, scheduled probe: ICMP ping, TCP port, HTTP or SNMP GET."""
+
+    __tablename__ = "monitor_definitions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(10))  # ping | tcp | http | snmp
+    host: Mapped[str] = mapped_column(String(255), default="")
+    port: Mapped[int] = mapped_column(Integer, default=0)
+    url: Mapped[str] = mapped_column(String(500), default="")
+    expect_status: Mapped[int] = mapped_column(Integer, default=0)
+    snmp_oid: Mapped[str] = mapped_column(String(200), default="")
+    snmp_community: Mapped[str] = mapped_column(String(100), default="public")
+    interval_s: Mapped[int] = mapped_column(Integer, default=60)
+    threshold_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    failures_to_alert: Mapped[int] = mapped_column(Integer, default=2)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_status: Mapped[str] = mapped_column(String(20), default="unknown")
+    last_detail: Mapped[str] = mapped_column(String(300), default="")
+    last_value: Mapped[str] = mapped_column(String(300), default="")
+    last_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    last_run_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AlertMute(Base):
+    """A maintenance window: alerts matching it are counted but not raised or notified."""
+
+    __tablename__ = "alert_mutes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(50), default="")  # empty = any alert kind
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    suppressed: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class DevicePosture(Base):
+    """Latest security-posture evaluation of an endpoint (disk encryption, firewall, AV, reboot, agent)."""
+
+    __tablename__ = "device_posture"
+    __table_args__ = (UniqueConstraint("device_id", name="uq_device_posture_device"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), index=True)
+    facts: Mapped[str] = mapped_column(Text, default="{}")
+    results: Mapped[str] = mapped_column(Text, default="[]")
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    compliant: Mapped[bool] = mapped_column(Boolean, default=False)
+    evaluated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TicketArticleLink(Base):
+    __tablename__ = "ticket_article_links"
+    __table_args__ = (UniqueConstraint("ticket_id", "article_id", name="uq_ticket_article"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"), index=True)
+    article_id: Mapped[int] = mapped_column(ForeignKey("articles.id"), index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Alert(Base):
     __tablename__ = "alerts"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), default="", index=True)  # dedup key; same open fingerprint = one alert
+    occurrences: Mapped[int] = mapped_column(Integer, default=1)
+    last_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), nullable=True, index=True)
     kind: Mapped[str] = mapped_column(String(50), default="device_offline")
     severity: Mapped[str] = mapped_column(String(20), default="warning", index=True)
@@ -562,8 +639,17 @@ class ChangeRequest(Base):
     risk: Mapped[str] = mapped_column(String(20), default="medium")  # low | medium | high
     impact: Mapped[str] = mapped_column(String(20), default="medium")  # low | medium | high
     plan: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(30), default="draft", index=True)  # draft|submitted|approved|rejected|implemented
+    status: Mapped[str] = mapped_column(String(30), default="draft", index=True)  # draft|submitted|approved|rejected|implemented|failed|rolled_back
     requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    rollback_plan: Mapped[str] = mapped_column(Text, default="")
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id"), nullable=True, index=True)
+    device_ids: Mapped[str] = mapped_column(Text, default="[]")
+    window_start: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    window_end: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    implemented_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    outcome_notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

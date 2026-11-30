@@ -287,6 +287,9 @@ class AlertOut(BaseModel):
     severity: str
     message: str
     acked: bool
+    occurrences: int = 1
+    last_seen_at: datetime | None = None
+    created_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -531,19 +534,30 @@ class TimeEntryOut(BaseModel):
 class ChangeCreate(BaseModel):
     org_id: int
     title: str = Field(min_length=2, max_length=255)
-    description: str = ""
-    risk: str = "medium"
-    impact: str = "medium"
-    plan: str = ""
+    description: str = Field(default="", max_length=20000)
+    risk: str = Field(default="medium", pattern="^(low|medium|high)$")
+    impact: str = Field(default="medium", pattern="^(low|medium|high)$")
+    plan: str = Field(default="", max_length=20000)
+    rollback_plan: str = Field(default="", max_length=20000)
+    ticket_id: int | None = None
+    device_ids: list[int] = Field(default_factory=list, max_length=500)
+    window_start: datetime | None = None
+    window_end: datetime | None = None
 
 
 class ChangeUpdate(BaseModel):
-    title: str | None = None
-    description: str | None = None
-    risk: str | None = None
-    impact: str | None = None
-    plan: str | None = None
+    title: str | None = Field(default=None, max_length=255)
+    description: str | None = Field(default=None, max_length=20000)
+    risk: str | None = Field(default=None, pattern="^(low|medium|high)$")
+    impact: str | None = Field(default=None, pattern="^(low|medium|high)$")
+    plan: str | None = Field(default=None, max_length=20000)
+    rollback_plan: str | None = Field(default=None, max_length=20000)
+    ticket_id: int | None = None
+    device_ids: list[int] | None = Field(default=None, max_length=500)
+    window_start: datetime | None = None
+    window_end: datetime | None = None
     status: str | None = None
+    outcome_notes: str | None = Field(default=None, max_length=20000)
 
 
 class ChangeOut(BaseModel):
@@ -556,6 +570,16 @@ class ChangeOut(BaseModel):
     plan: str
     status: str
     requester_id: int
+    rollback_plan: str = ""
+    ticket_id: int | None = None
+    device_ids: str = "[]"
+    window_start: datetime | None = None
+    window_end: datetime | None = None
+    approver_id: int | None = None
+    approved_at: datetime | None = None
+    implemented_at: datetime | None = None
+    outcome_notes: str = ""
+    created_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

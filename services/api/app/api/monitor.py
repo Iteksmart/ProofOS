@@ -109,28 +109,35 @@ def record_check(payload: CheckCreate, db: Session = Depends(get_db), user=Depen
 
 
 @router.post("/run")
-def run_checks(org_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """Run a reachability check for every device in the org (real TCP connect)."""
+def run_checks(org_id: int, kind: str = Query("ping", pattern="^(ping|tcp)$"), port: int = Query(0, ge=0, le=65535),
+               db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Reachability sweep of every endpoint with an IP: ICMP ping by default, or TCP to a chosen port."""
+    from app.services import monitoring, probes
+
     _scope(user, org_id)
+    if kind == "tcp" and not port:
+        raise HTTPException(status_code=422, detail="choose a port for a TCP sweep")
     devices = db.query(Device).filter(Device.org_id == org_id).all()
     results: list[dict] = []
     alerts: list[Alert] = []
     for dev in devices:
-        target = f"{dev.ip}:80" if dev.ip else ""
-        status, latency = _run_check("port", target)
-        c = MonitorCheck(org_id=org_id, device_id=dev.id, kind="port", target=target, status=status, latency_ms=latency)
-        db.add(c)
-        results.append({"device_id": dev.id, "hostname": dev.hostname, "status": status, "latency_ms": latency})
-        if status not in {"ok", "warning"}:
-            a = Alert(
-                org_id=org_id,
-                device_id=dev.id,
-                kind="port",
-                severity="critical",
-                message=f"{dev.hostname} unreachable at {target or '(no ip)'}",
-            )
-            db.add(a)
-            alerts.append(a)
+        if not dev.ip:
+            results.append({"device_id": dev.id, "hostname": dev.hostname, "status": "unknown", "latency_ms": 0.0, "detail": "no IP address"})
+            continue
+        try:
+            r = probes.ping(dev.ip) if kind == "ping" else probes.tcp(dev.ip, port)
+        except probes.ProbeBlocked as exc:
+            r = probes.ProbeResult("unknown", detail=str(exc))
+        target = dev.ip if kind == "ping" else f"{dev.ip}:{port}"
+        db.add(MonitorCheck(org_id=org_id, device_id=dev.id, kind=kind, target=target, status=r.status, latency_ms=r.latency_ms))
+        results.append({"device_id": dev.id, "hostname": dev.hostname, "status": r.status, "latency_ms": r.latency_ms, "detail": r.detail})
+        key = f"sweep:{kind}:{port}"
+        if r.status == "critical":
+            a, outcome = monitoring.raise_alert(db, org_id, dev.id, kind, "critical", f"{dev.hostname} unreachable at {target}: {r.detail}", key)
+            if outcome == "new" and a is not None:
+                alerts.append(a)
+        elif r.status == "ok":
+            monitoring.resolve_alert(db, org_id, dev.id, kind, key)
     db.commit()
     for a in alerts:
         db.refresh(a)
@@ -189,3 +196,147 @@ def ack_alert(alert_id: int, db: Session = Depends(get_db), user=Depends(get_cur
         {"reason": "ack"},
     )
     return a
+
+
+# ---------------------------------------------------------------------------
+# Saved monitors (ping / tcp / http / snmp) and maintenance-window mutes
+# ---------------------------------------------------------------------------
+import datetime as _dt
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.models.models import AlertMute, MonitorDefinition
+
+
+class MonitorIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    kind: Literal["ping", "tcp", "http", "snmp"]
+    device_id: int | None = None
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=0, ge=0, le=65535)
+    url: str = Field(default="", max_length=500)
+    expect_status: int = Field(default=0, ge=0, le=599)
+    snmp_oid: str = Field(default="", max_length=200, pattern=r"^$|^\.?\d+(\.\d+)+$")
+    snmp_community: str = Field(default="public", max_length=100)
+    interval_s: int = Field(default=60, ge=30, le=86400)
+    threshold_ms: float = Field(default=0, ge=0, le=600000)
+    failures_to_alert: int = Field(default=2, ge=1, le=20)
+    enabled: bool = True
+
+    @model_validator(mode="after")
+    def _shape(self):
+        if self.kind in ("ping", "tcp", "snmp") and not self.host:
+            raise ValueError("host is required")
+        if self.kind == "tcp" and not self.port:
+            raise ValueError("port is required for TCP monitors")
+        if self.kind == "http" and not self.url.startswith(("http://", "https://")):
+            raise ValueError("url must start with http:// or https://")
+        if self.kind == "snmp" and not self.snmp_oid:
+            raise ValueError("snmp_oid is required for SNMP monitors")
+        return self
+
+
+class MuteIn(BaseModel):
+    device_id: int | None = None
+    kind: str = Field(default="", max_length=50)
+    reason: str = Field(min_length=3, max_length=300)
+    minutes: int = Field(default=60, ge=5, le=60 * 24 * 14)
+
+
+def _writer(user) -> None:
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+
+
+def _monitor_out(m: MonitorDefinition) -> dict:
+    return {k: getattr(m, k) for k in ("id", "name", "kind", "device_id", "host", "port", "url", "expect_status", "snmp_oid",
+            "interval_s", "threshold_ms", "failures_to_alert", "enabled", "last_status", "last_detail", "last_value",
+            "last_latency_ms", "last_run_at", "consecutive_failures")}
+
+
+@router.get("/definitions")
+def list_definitions(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    rows = db.query(MonitorDefinition).filter(MonitorDefinition.org_id == user.org_id).order_by(MonitorDefinition.name).all()
+    return [_monitor_out(m) for m in rows]
+
+
+@router.post("/definitions", status_code=201)
+def create_definition(payload: MonitorIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    if payload.device_id and not db.query(Device).filter(Device.id == payload.device_id, Device.org_id == user.org_id).first():
+        raise HTTPException(status_code=404, detail="device not found")
+    m = MonitorDefinition(org_id=user.org_id, **payload.model_dump())
+    db.add(m)
+    db.commit()
+    emit(db, "monitor.defined", {"id": m.id, "kind": m.kind, "name": m.name}, actor_of(user), {"org_id": user.org_id}, {"reason": "create monitor"})
+    return _monitor_out(m)
+
+
+@router.put("/definitions/{mid}")
+def update_definition(mid: int, payload: MonitorIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    m = db.query(MonitorDefinition).filter(MonitorDefinition.id == mid, MonitorDefinition.org_id == user.org_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="monitor not found")
+    for k, v in payload.model_dump().items():
+        setattr(m, k, v)
+    db.commit()
+    return _monitor_out(m)
+
+
+@router.delete("/definitions/{mid}", status_code=204)
+def delete_definition(mid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    m = db.query(MonitorDefinition).filter(MonitorDefinition.id == mid, MonitorDefinition.org_id == user.org_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="monitor not found")
+    db.delete(m)
+    db.commit()
+    emit(db, "monitor.deleted", {"id": mid}, actor_of(user), {"org_id": user.org_id}, {"reason": "delete monitor"})
+
+
+@router.post("/definitions/{mid}/run")
+def run_definition_now(mid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.services import monitoring
+
+    m = db.query(MonitorDefinition).filter(MonitorDefinition.id == mid, MonitorDefinition.org_id == user.org_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="monitor not found")
+    return monitoring.run_definition(db, m)
+
+
+@router.get("/mutes")
+def list_mutes(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    rows = db.query(AlertMute).filter(AlertMute.org_id == user.org_id).order_by(AlertMute.ends_at.desc()).limit(100).all()
+    now = _dt.datetime.now(_dt.timezone.utc)
+    aware = lambda t: t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)  # noqa: E731
+    return [{"id": r.id, "device_id": r.device_id, "kind": r.kind, "reason": r.reason, "starts_at": r.starts_at, "ends_at": r.ends_at,
+             "suppressed": r.suppressed, "created_by": r.created_by, "active": aware(r.starts_at) <= now <= aware(r.ends_at)} for r in rows]
+
+
+@router.post("/mutes", status_code=201)
+def create_mute(payload: MuteIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    if payload.device_id and not db.query(Device).filter(Device.id == payload.device_id, Device.org_id == user.org_id).first():
+        raise HTTPException(status_code=404, detail="device not found")
+    now = _dt.datetime.now(_dt.timezone.utc)
+    m = AlertMute(org_id=user.org_id, device_id=payload.device_id, kind=payload.kind, reason=payload.reason, starts_at=now,
+                  ends_at=now + _dt.timedelta(minutes=payload.minutes), created_by=user.email)
+    db.add(m)
+    db.commit()
+    emit(db, "alert.mute.created", {"id": m.id, "device_id": m.device_id, "kind": m.kind, "minutes": payload.minutes, "reason": m.reason},
+         actor_of(user), {"org_id": user.org_id}, {"reason": "maintenance window"})
+    return {"id": m.id, "ends_at": m.ends_at}
+
+
+@router.post("/mutes/{mute_id}/end")
+def end_mute(mute_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    m = db.query(AlertMute).filter(AlertMute.id == mute_id, AlertMute.org_id == user.org_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="mute not found")
+    m.ends_at = _dt.datetime.now(_dt.timezone.utc)
+    db.commit()
+    emit(db, "alert.mute.ended", {"id": m.id, "suppressed": m.suppressed}, actor_of(user), {"org_id": user.org_id}, {"reason": "end maintenance window"})
+    return {"id": m.id, "suppressed": m.suppressed}

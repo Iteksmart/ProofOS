@@ -74,7 +74,8 @@ test("devices: register, search, open, run command", async ({ page }) => {
   await expect(page.getByText("ui-ws-01").first()).toBeVisible();
   await page.getByPlaceholder("Search hostname…").fill("");
   // open detail + run command
-  await page.getByText("ui-ws-01").first().click();
+  // Scope to the table: a "Registered ui-ws-01." notice banner also contains the hostname.
+  await page.getByRole("button", { name: /^ui-ws-01 Endpoint/ }).click();
   await expect(page.getByText("Device · ui-ws-01")).toBeVisible({ timeout: 10000 });
   await page.getByRole("tab", { name: "Operations", exact: true }).click();
   const consoleBox = page.getByRole("region", { name: "Command console" });
@@ -94,7 +95,7 @@ test("tickets: create, comment, start", async ({ page }) => {
   await expect(page.getByText("UI: printer down")).toBeVisible({ timeout: 15000 });
   await page.getByText("UI: printer down").first().click();
   await page.getByPlaceholder("Add a comment…").fill("looking into it");
-  await page.getByRole("button", { name: "Post" }).click();
+  await page.getByRole("button", { name: "Post", exact: true }).click();
   await expect(page.getByText("looking into it")).toBeVisible({ timeout: 10000 });
   expect(errors).toEqual([]);
 });
@@ -161,7 +162,7 @@ test("CMDB + knowledge + vault + changes + time", async ({ page }) => {
   await expect(page.getByText("db-pass")).toBeVisible({ timeout: 10000 });
 
   await nav("Changes")(page);
-  await page.getByPlaceholder("title").fill("upgrade db");
+  await page.getByLabel("Title", { exact: true }).fill("upgrade db");
   await page.getByRole("button", { name: "Create change" }).click();
   await expect(page.getByText("upgrade db")).toBeVisible({ timeout: 10000 });
 

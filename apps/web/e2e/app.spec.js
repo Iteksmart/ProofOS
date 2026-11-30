@@ -31,7 +31,7 @@ test("create a device and a ticket", async ({ page }) => {
   await page.getByPlaceholder("os", { exact: true }).fill("Linux");
   await page.getByPlaceholder("ip", { exact: true }).fill("10.0.0.11");
   await page.getByRole("button", { name: "Register" }).click();
-  await expect(page.getByText("e2e-ws-01")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText("e2e-ws-01").first()).toBeVisible({ timeout: 15000 });
 
   await page.getByRole("button", { name: "Tickets", exact: true }).click();
   await page.getByPlaceholder("Title e.g. printer offline").fill("E2E: server down");

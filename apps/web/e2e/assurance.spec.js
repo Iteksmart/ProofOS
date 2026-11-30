@@ -32,7 +32,7 @@ test("customer portal, customer-visible replies, SLOs, vulnerabilities and ancho
   // The customer sees their ticket without the internal note, replies and opens a new ticket.
   const customerPage = await browser.newPage();
   customerPage.on("pageerror", (error) => errors.push(`portal: ${error.message}`));
-  await customerPage.goto(link.replace(/^https?:\/\/[^/]+/, "http://127.0.0.1:5184"));
+  await customerPage.goto(link.replace(/^https?:\/\/[^/]+/, process.env.PROOFOS_E2E_WEB_URL));
   await expect(customerPage.getByRole("heading", { name: "Portal Holdings" })).toBeVisible();
   expect(customerPage.url()).not.toContain("#");
   await customerPage.getByRole("button", { name: /Email not syncing/ }).click();
@@ -52,7 +52,7 @@ test("customer portal, customer-visible replies, SLOs, vulnerabilities and ancho
   await expect(page.getByText("It started after the password change.")).toBeVisible();
   await page.getByPlaceholder("Add a comment…").fill("Resetting your mail profile now.");
   await page.getByLabel(/Reply to customer/).check();
-  await page.getByRole("button", { name: "Post" }).click();
+  await page.getByRole("button", { name: "Post", exact: true }).click();
   await expect(page.getByText("visible to customer").last()).toBeVisible();
 
   // SLOs and the other new surfaces render.

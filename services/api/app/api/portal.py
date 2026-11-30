@@ -18,7 +18,7 @@ from app.models.models import Customer, Invoice, PortalLink, Ticket, TicketComme
 
 router = APIRouter()
 public_limiter = SlidingWindowLimiter(60, 60)
-STAFF = {"admin", "manager", "technician"}
+STAFF = {"admin", "manager", "engineer"}
 
 
 class LinkIn(BaseModel):

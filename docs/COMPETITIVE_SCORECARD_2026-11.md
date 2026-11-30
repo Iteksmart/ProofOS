@@ -154,3 +154,26 @@ the rows that match the job you need done.
   and the whole action is recorded as one signed proof record.
 - Device list and detail show open alerts and pending patches, with status and
   patch filters (parity with Atera's device list).
+
+## 30 November round: lifting the lowest-rated areas
+
+The previous review rated four areas below 7. This round targets each of them.
+Evidence: `scripts/ci_local.py --e2e` passes all 12 gates (152 API tests, 16
+agent tests, full Playwright suite), report `scripts/ci-reports/20261130-165907-69953a2.json`.
+
+| Area | Before | Now | What changed | Still missing for 9–10 |
+| --- | :-: | :-: | --- | --- |
+| Remote terminal / KVM / VM | 4.8 | **7** | Interactive terminal in the browser (xterm.js) over a signed, 60-second, device-bound `term.open` envelope; agent 2.2.0 runs a PTY (POSIX) or PowerShell (Windows) with idle (15 min) and hard (2 h) limits; honours the agent lockdown and allow-list; admin/manager only; every session recorded with byte counts and a SHA-256 transcript hash, closed with a signed proof record; auditors can replay the recording | Graphical desktop (KVM) still goes through MeshCentral; no file transfer in the terminal; not yet exercised against a live endpoint through the Docker stack |
+| Active monitoring | 6.6 | **8** | Saved monitor definitions (ICMP ping, TCP port, HTTP status/latency, SNMP v2c GET) run every 15 s by the API; alerts deduplicated by fingerprint with an occurrence count, auto-resolved on recovery; maintenance windows mute and count suppressed alerts; SSRF guard blocks link-local and cloud metadata targets | Agent-side probes for networks the API cannot reach; Windows service and event-log checks; SNMP traps and v3 |
+| PSA (change and knowledge) | 6.2 | **7.5** | ITIL change workflow: draft → submitted → approved/rejected → implemented/failed → rolled back; high-risk changes need a rollback plan; the requester cannot approve their own change; implementation only inside the change window; overlapping windows reported as conflicts; notes posted to the linked ticket. Knowledge base suggests articles for a ticket and links them | Accounting export (QuickBooks/Xero); CAB calendar view; magic-link sign-in for portal contacts |
+| BYOD enclaves / device trust | 5.5 | **7** | Agent reports disk encryption, firewall and antivirus (Security Center aware, so third-party AV such as AVG counts); posture page shows compliant/non-compliant per endpoint with the failing checks; a non-compliant device has its active enclaves suspended automatically and resumed when it becomes compliant again; enclave access endpoint for conditional access | OS update status on Linux/macOS; MDM-style remediation; identity-provider conditional-access hand-off (Entra ID, Okta) |
+
+### Open-source projects checked for missing features (GitHub, November 2026)
+
+- **Fleet (osquery)** — posture policies and conditional access: adopted the
+  pass/fail policy model and enclave enforcement.
+- **Keep (AIOps alert manager)** — alert deduplication, fingerprints and
+  maintenance windows: adopted.
+- **MeshCentral / Tactical RMM** — browser terminal with session recording:
+  adopted, with signed envelopes and a proof record as the difference.
+- **NetLock RMM** — remote event-log viewer: not built yet; next candidate.

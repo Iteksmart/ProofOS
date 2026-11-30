@@ -145,6 +145,10 @@ async def agent_socket(ws: WebSocket):
                 await asyncio.to_thread(_ws_hello, device_id, msg)
             elif kind == "output" and isinstance(msg.get("run_id"), int) and isinstance(msg.get("chunk"), str):
                 await asyncio.to_thread(_ws_output, device_id, msg["run_id"], msg["chunk"][:65536])
+            elif kind in ("term.output", "term.exit"):
+                from app.api import terminal
+
+                await terminal.from_agent(device_id, msg)
             elif kind == "ping":
                 await ws.send_text(json.dumps({"type": "pong"}))
     except WebSocketDisconnect:

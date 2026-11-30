@@ -118,7 +118,7 @@ services:
       args:
         VITE_API_URL: ${VITE_API_URL:-}
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:${PROOFOS_WEB_PORT:-5280}:80"  # 5173 falls in a Windows-reserved range (5142-5241); override with PROOFOS_WEB_PORT
     depends_on:
       api:
         condition: service_healthy

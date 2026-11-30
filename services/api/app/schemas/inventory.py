@@ -44,4 +44,5 @@ class InventoryIn(BaseModel):
     software: list[Software] = Field(default_factory=list, max_length=5000)
     software_status: Literal["complete", "partial", "unavailable"] = "unavailable"
     os_release: dict[str, str] = Field(default_factory=dict, max_length=10)
+    posture: dict[str, str | int | bool | None] = Field(default_factory=dict, max_length=20)
     errors: list[Annotated[str, Field(max_length=500)]] = Field(default_factory=list, max_length=30)

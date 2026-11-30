@@ -8,7 +8,7 @@ written.
 **Status key:** ✅ Done · 🟡 In progress · ⬜ Not started · ⛔ Blocked (needs owner decision or access)
 **Scope key:** **PO** = this repository (ProofOS) · **ITS** = iTechSmart suite / host (outside this repo) · **ORG** = company/business
 
-Last updated: 2026-11-17
+Last updated: 2026-11-30
 
 ## Scoreboard
 
@@ -46,7 +46,9 @@ The roadmap made several assumptions. Here is what the code shows.
 | ID | Task | Scope | Status | Evidence / notes |
 |---|---|:-:|:-:|---|
 | P1-01 | Inventory ProofOS services, ports and secrets | PO | ✅ | Gap assessment above |
-| P1-02 | Inventory iTechSmart suite exposure (90 × 0.0.0.0) and move to loopback behind nginx/cloudflared | ITS | 🟡 | 2026-11-18: host firewall lockdown applied by the owner (`C:ebuild\host-servicesirewall-lockdown.ps1`): all inbound allow-any rules for Python, Node, Docker Desktop and cloudflared plus Remote Desktop/WinRM disabled; services and public verify still answer; backup `C:ebuildirewall-backup-20261117-234715.wfw`. Still open: bind suite containers to 127.0.0.1 in their compose files (defence in depth) |
+| P1-02 | Inventory iTechSmart suite exposure (90 × 0.0.0.0) and move to loopback behind nginx/cloudflared | ITS | 🟡 | 2026-11-18: host firewall lockdown applied by the owner (`C:
+ebuild\host-servicesirewall-lockdown.ps1`): all inbound allow-any rules for Python, Node, Docker Desktop and cloudflared plus Remote Desktop/WinRM disabled; services and public verify still answer; backup `C:
+ebuildirewall-backup-20261117-234715.wfw`. Still open: bind suite containers to 127.0.0.1 in their compose files (defence in depth) |
 | P1-03 | Rotate SEAL_TOKEN and remove default secrets in suite files | ITS | ⛔ | Owner action |
 | P1-04 | Secret, container and config scanning plus SBOM in CI | PO | 🟡 | `security-scan` job added to `.github/workflows/ci.yml` (gitleaks full history, Trivy vuln/misconfig/secret, CycloneDX SBOM) and `.gitleaks.toml`. Cannot run until P1-10; the local secret scan passes |
 | P1-05 | Backup tool: Postgres dump, ledger export, signing public key, SHA-256 manifest | PO | ✅ | `scripts/backup.py`; optional Fernet-encrypted archive, refuses an unencrypted offsite copy. First real backup 2026-11-18: 178 receipts, schema b4d6f8a1c3e5 |
@@ -152,3 +154,4 @@ A bad deployment breaks checkout. OTel detects it, the incident correlates the d
 - 2026-11-18: Docker Desktop restarted: published ports work again (5433, 8113, 8004, 18610); verify.itechsmart.dev answers publicly. MeshCentral reports no users yet, so the first account created becomes site administrator: create it now (it is loopback-only).
 - 2026-11-18: Restarted the three host services. ops-api needs SEAL_TOKEN from the Windows user environment; a session started before that variable existed will not pass it, so start the supervisor with the user environment loaded (or via the scheduled task).
 - 2026-11-18: P1-05, P1-06, P1-08 and P1-09 done; P1-04 added to CI (waiting on P1-10). Reliability stays 3: offsite storage, PITR and HA are still open.
+- 2026-11-30: Lowest-rated areas lifted (see COMPETITIVE_SCORECARD_2026-11.md, 30 November round): recorded browser terminal over signed envelopes (agent 2.2.0), saved ping/TCP/HTTP/SNMP monitors with dedup, auto-resolve and maintenance windows, device posture with automatic enclave suspend/resume, ITIL change workflow with separation of duties, knowledge-base suggestions on tickets. Migration c6e8a0b2d4f6. All 12 local gates pass (152 API tests, e2e). Docker UI moved to port 5280 because Windows reserves 5142-5241.

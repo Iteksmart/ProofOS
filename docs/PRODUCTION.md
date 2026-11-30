@@ -78,7 +78,7 @@ orgs/users are created through the authenticated `POST /v1/auth/orgs` and
 ```powershell
 docker compose -f infra/docker-compose.yml -f infra/docker-compose.production.yml config --quiet
 docker compose -f infra/docker-compose.yml -f infra/docker-compose.production.yml up -d --build
-# api :8000 · proof :8113 (internal only) · web :5173 (nginx) · postgres :5432 · redis :6379
+# api :8000 · proof :8113 (internal only) · web :5280 (nginx, PROOFOS_WEB_PORT) · postgres :5432 · redis :6379
 ```
 
 - The production overlay fails at configuration time if required secrets or the
@@ -95,7 +95,7 @@ docker compose -f infra/docker-compose.yml -f infra/docker-compose.production.ym
   `/v1/*`, `/v1/ws/*`, and `/health` to the API. Keep `VITE_API_URL` empty so
   browser requests and WebSockets stay same-origin; this avoids baking a
   developer's `localhost` address into a public build.
-- Configure the outer TLS proxy to route the full host to web port 5173, permit
+- Configure the outer TLS proxy to route the full host to web port 5280 (PROOFOS_WEB_PORT), permit
   WebSocket upgrades, replace any client-supplied `X-Forwarded-For`, and set
   `X-Forwarded-For` / `X-Forwarded-Proto` itself. The API trusts only the web
   proxy's configured private IP (`PROOFOS_WEB_PROXY_IP`). Change the default

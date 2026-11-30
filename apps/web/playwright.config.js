@@ -1,4 +1,8 @@
 import { defineConfig } from "@playwright/test";
+
+// 5184 fell inside a Windows Hyper-V reserved port range; override with PROOFOS_E2E_WEB_PORT if 5390 is taken.
+const WEB_PORT = process.env.PROOFOS_E2E_WEB_PORT || "5390";
+process.env.PROOFOS_E2E_WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({
@@ -9,7 +13,7 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:5184",
+    baseURL: process.env.PROOFOS_E2E_WEB_URL,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     reducedMotion: "reduce",
@@ -34,8 +38,8 @@ export default defineConfig({
       timeout: 90000,
     },
     {
-      command: "npm run dev -- --host 127.0.0.1 --port 5184 --strictPort",
-      url: "http://127.0.0.1:5184",
+      command: `npm run dev -- --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
+      url: process.env.PROOFOS_E2E_WEB_URL,
       env: {
         ...process.env,
         VITE_API_URL: "",

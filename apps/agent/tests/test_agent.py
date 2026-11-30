@@ -124,3 +124,38 @@ def test_service_definitions_render():
     assert "<key>KeepAlive</key><true/>" in service.launchd_plist("/usr/bin/python3", pyz, cfg)
     xml = service.windows_task_xml(r"C:\Python\pythonw.exe", pyz, cfg)
     assert "S-1-5-18" in xml and "<RestartOnFailure>" in xml and "&quot;" not in xml.split("<Arguments>")[0]
+
+
+def terminal_request(device_id=7, session_id=3, expires=NOW + dt.timedelta(seconds=60), key=KEY, **override):
+    env = {"purpose": jobs.TERMINAL_PURPOSE, "device_id": device_id, "session_id": session_id, "requested_by": "ops@example.com",
+           "cols": 120, "rows": 32, "issued_at": NOW.isoformat(), "expires_at": expires.isoformat(), "nonce": "cd", **override}
+    return {"envelope": env, "signature": base64.b64encode(key.sign(jobs.canonical(env))).decode()}
+
+
+def test_terminal_request_verification():
+    ok = jobs.check_terminal(terminal_request(), public_key_hex=PUB, device_id=7, now=NOW)
+    assert ok["session_id"] == 3
+    for bad, reason in [
+        (terminal_request(key=Ed25519PrivateKey.generate()), "signature"),
+        (terminal_request(device_id=9), "another device"),
+        (terminal_request(expires=NOW - dt.timedelta(seconds=1)), "expired"),
+        (terminal_request(purpose=jobs.JOB_PURPOSE), "not a terminal request"),
+    ]:
+        with pytest.raises(jobs.Rejected, match=reason):
+            jobs.check_terminal(bad, public_key_hex=PUB, device_id=7, now=NOW)
+
+
+def test_terminal_session_runs_commands_and_reports_exit():
+    from proofos_agent.terminal import TerminalSession
+
+    sent = []
+    session = TerminalSession(11, sent.append)
+    time.sleep(1.5)
+    session.write("echo proofos-term-ok\r")
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and "proofos-term-ok" not in "".join(m.get("data", "") for m in sent if m["type"] == "term.output").replace("echo proofos-term-ok", ""):
+        time.sleep(0.2)
+    output = "".join(m.get("data", "") for m in sent if m["type"] == "term.output")
+    assert output.count("proofos-term-ok") >= 2  # echoed command plus its output
+    session.close("test done")
+    assert sent[-1]["type"] == "term.exit" and sent[-1]["session"] == 11 and session.closed.is_set()

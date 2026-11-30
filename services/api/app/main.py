@@ -19,7 +19,7 @@ from app.api import reports, search
 from app.api import investigations
 from app.api import access, fleet, recovery, telemetry, topology
 from app.api import billing, customers, patching, thresholds
-from app.api import agent, agent_fleet, anchors, portal, slos, vulnerabilities
+from app.api import agent, agent_fleet, anchors, terminal, posture, portal, slos, vulnerabilities
 
 settings = get_settings()
 logging.basicConfig(
@@ -153,6 +153,31 @@ async def _slo_loop() -> None:
             db.close()
 
 
+async def _monitor_loop() -> None:
+    """Run saved monitors (ping / tcp / http / snmp) when they are due."""
+    from app.core.db import SessionLocal
+    from app.services import monitoring
+
+    def sweep() -> None:
+        db = SessionLocal()
+        try:
+            for m in monitoring.due(db):
+                try:
+                    monitoring.run_definition(db, m)
+                except Exception as exc:  # noqa: BLE001 - one bad monitor must not stop the rest
+                    db.rollback()
+                    log.warning("monitor %s failed: %s", m.id, exc)
+        finally:
+            db.close()
+
+    while True:
+        await asyncio.sleep(15)
+        try:
+            await asyncio.to_thread(sweep)
+        except Exception as e:  # noqa: BLE001
+            log.warning("monitor scheduler error: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.validate_production()
@@ -163,6 +188,7 @@ async def lifespan(app: FastAPI):
     anchor_scheduler = asyncio.create_task(_anchor_loop())
     vuln_scheduler = asyncio.create_task(_vulnerability_loop())
     slo_scheduler = asyncio.create_task(_slo_loop())
+    monitor_scheduler = asyncio.create_task(_monitor_loop())
     log.info("ProofOS API ready env=%s db_ok=%s", settings.api_env, check_db())
     yield
     broadcast.cancel()
@@ -171,6 +197,7 @@ async def lifespan(app: FastAPI):
     anchor_scheduler.cancel()
     vuln_scheduler.cancel()
     slo_scheduler.cancel()
+    monitor_scheduler.cancel()
 
 
 from app.services.kill_switch import KillSwitchEngaged
@@ -354,6 +381,8 @@ app.include_router(portal.router, prefix="/v1/portal", tags=["portal"])
 app.include_router(slos.router, prefix="/v1/slos", tags=["slos"])
 app.include_router(agent_fleet.router, prefix="/v1/agent/fleet", tags=["agent"])
 app.include_router(agent.router, prefix="/v1/agent", tags=["agent"])
+app.include_router(terminal.router, tags=["remote"])
+app.include_router(posture.router, prefix="/v1/posture", tags=["posture"])
 app.include_router(telemetry.router, prefix="/v1/telemetry", tags=["telemetry"])
 app.include_router(itechsmart.router, prefix="/v1/itechsmart", tags=["itechsmart"])
 app.include_router(mcp_registry.router, prefix="/v1/mcp", tags=["mcp"])

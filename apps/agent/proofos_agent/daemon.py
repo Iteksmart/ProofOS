@@ -14,7 +14,7 @@ from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -29,6 +29,7 @@ class Agent:
         self.stop = threading.Event()
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, cfg.max_concurrency), thread_name_prefix="job")
         self.running: dict[int, executor.Running] = {}
+        self.terminals: dict = {}
         self._ws = None
         self._ws_lock = threading.Lock()
         self.exit_code = 0
@@ -88,6 +89,45 @@ class Agent:
             if handle:
                 log.info("cancel requested run=%s", msg["run_id"])
                 handle.cancelled.set()
+        elif str(msg.get("type", "")).startswith("term."):
+            self._on_terminal(msg)
+
+    # ---------------------------------------------------------------- terminal
+    def _push(self, payload: dict) -> None:
+        with self._ws_lock:
+            ws = self._ws
+        if ws is not None:
+            ws.send(json.dumps(payload))
+
+    def _on_terminal(self, msg: dict) -> None:
+        from proofos_agent.terminal import TerminalSession
+
+        kind, sid = msg.get("type"), msg.get("session")
+        if kind == "term.open":
+            env_sid = (msg.get("envelope") or {}).get("session_id")
+            try:
+                env = jobs.check_terminal(msg, public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+                blocked = jobs.policy_block("", allow_commands=self.cfg.allow_commands, deny_patterns=[], locked=self.state.locked)
+                if blocked:
+                    raise jobs.Rejected(blocked)
+            except jobs.Rejected as exc:
+                log.warning("terminal refused session=%s: %s", env_sid, exc)
+                self._push({"type": "term.exit", "session": env_sid, "code": None, "reason": f"refused by agent: {exc}"})
+                return
+            log.info("terminal opened session=%s for %s", env["session_id"], env.get("requested_by"))
+            self.terminals[env["session_id"]] = TerminalSession(env["session_id"], self._push,
+                                                                 int(env.get("cols") or 120), int(env.get("rows") or 32))
+            return
+        session = self.terminals.get(sid) if isinstance(sid, int) else None
+        if session is None:
+            return
+        if kind == "term.input" and isinstance(msg.get("data"), str):
+            session.write(msg["data"][:8192])
+        elif kind == "term.resize":
+            session.resize(int(msg.get("cols") or 120), int(msg.get("rows") or 32))
+        elif kind == "term.close":
+            session.close("closed by operator")
+            self.terminals.pop(sid, None)
 
     def _send_output(self, run_id: int, chunk: str) -> None:
         with self._ws_lock:

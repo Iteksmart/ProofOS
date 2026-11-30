@@ -70,6 +70,53 @@ def os_release() -> dict:
     return {key.lower(): pairs[key].strip('"')[:100] for key in ("ID", "VERSION_ID") if key in pairs}
 
 
+_WIN_POSTURE = r"""
+$o = [ordered]@{}
+try { $v = (New-Object -ComObject Shell.Application).NameSpace($env:SystemDrive).Self.ExtendedProperty('System.Volume.BitLockerProtection')
+      $o.disk_encryption = if ($v -in 1,3,5) { 'on' } elseif ($v -eq 2) { 'off' } else { 'unknown' } } catch { $o.disk_encryption = 'unknown' }
+try { $p = Get-NetFirewallProfile -ErrorAction Stop; $o.firewall = if (@($p | Where-Object { -not $_.Enabled }).Count -eq 0) { 'on' } else { 'off' } } catch { $o.firewall = 'unknown' }
+try { $m = Get-MpComputerStatus -ErrorAction Stop; $o.antivirus = if ($m.RealTimeProtectionEnabled) { 'on' } else { 'off' }; $o.antivirus_signature_age_days = [int]$m.AntivirusSignatureAge } catch { $o.antivirus = 'unknown' }
+# Third-party antivirus registered with Windows Security Center (Defender is passive when one is active).
+try { $av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop
+      # productState middle byte: 0x10/0x20 = real-time scanning on, 0x00/0x01 = off or snoozed.
+      $active = @($av | Where-Object { $_.displayName -ne 'Windows Defender' -and ((([int]$_.productState -shr 8) -band 0xF0) -ne 0) })
+      if ($active.Count -eq 0 -and $m -and "$($m.AMRunningMode)" -match 'Passive') { $active = @($av | Where-Object { $_.displayName -ne 'Windows Defender' }) }
+      if ($active.Count -gt 0) { $o.antivirus = 'on'; $o.antivirus_products = ($active.displayName -join ', ') } } catch { }
+$o | ConvertTo-Json -Compress
+"""
+
+
+def _run(cmd: list[str], timeout: int = 20) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def posture() -> dict:
+    """Security posture facts: disk encryption, firewall, antivirus / platform protection. 'unknown' when not determinable."""
+    system = platform.system()
+    if system == "Windows":
+        try:
+            return json.loads(_run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_POSTURE], 60) or "{}")
+        except ValueError:
+            return {"disk_encryption": "unknown", "firewall": "unknown", "antivirus": "unknown"}
+    if system == "Darwin":
+        fv = _run(["fdesetup", "status"])
+        fw = _run(["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"])
+        gk = _run(["spctl", "--status"])
+        return {"disk_encryption": "on" if "FileVault is On" in fv else "off" if "FileVault is Off" in fv else "unknown",
+                "firewall": "on" if "enabled" in fw.lower() else "off" if "disabled" in fw.lower() else "unknown",
+                "antivirus": "on" if "assessments enabled" in gk else "off" if "disabled" in gk else "unknown"}
+    types = _run(["lsblk", "-rno", "TYPE"])
+    ufw = _run(["ufw", "status"])
+    firewalld = _run(["firewall-cmd", "--state"])
+    nft = _run(["nft", "list", "ruleset"])
+    firewall = "on" if ("Status: active" in ufw or firewalld.strip() == "running" or "chain" in nft) else         "off" if (ufw or firewalld or nft) else "unknown"
+    return {"disk_encryption": "on" if "crypt" in types.split() else "off" if types else "unknown",
+            "firewall": firewall, "antivirus": "not_applicable"}
+
+
 def detailed_inventory() -> dict:
     import psutil
     data = {"hostname": socket.gethostname(), "os": platform.platform(), "hardware": {
@@ -77,7 +124,8 @@ def detailed_inventory() -> dict:
         "physical_cores": psutil.cpu_count(logical=False), "logical_cores": psutil.cpu_count(),
         "memory_bytes": psutil.virtual_memory().total,
         "boot_time": dt.datetime.fromtimestamp(psutil.boot_time(), dt.timezone.utc).isoformat()},
-        "disks": [], "networks": [], "software": [], "errors": [], "software_status": "unavailable", "os_release": os_release()}
+        "disks": [], "networks": [], "software": [], "errors": [], "software_status": "unavailable", "os_release": os_release(),
+        "posture": posture()}
     if platform.system() == "Linux":
         from pathlib import Path
         for field, filename in (("manufacturer", "sys_vendor"), ("model", "product_name")):
