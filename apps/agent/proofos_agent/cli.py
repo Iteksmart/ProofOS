@@ -82,6 +82,13 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--config", default=str(default_config_path()))
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="command", required=True)
+    # Also accept --config and -v after the command ("run --config X"): services installed by agents up to
+    # 2.4.2 started the agent that way, which argparse rejected (exit 2), so the background service never ran.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--config", default=argparse.SUPPRESS)
+    common.add_argument("-v", "--verbose", action="store_true", default=argparse.SUPPRESS)
+    _add = sub.add_parser
+    sub.add_parser = lambda *a, **k: _add(*a, parents=[common, *k.pop("parents", [])], **k)
     e = sub.add_parser("enroll", help="register this endpoint with a ProofOS server")
     e.add_argument("--api", required=True)
     e.add_argument("--device-id", type=int, default=0)

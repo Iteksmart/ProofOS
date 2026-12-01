@@ -47,7 +47,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart={python} {pyz} run --config {config}
+ExecStart={python} {pyz} --config {config} run
 Restart=always
 RestartSec=5
 SuccessExitStatus={RESTART_EXIT}
@@ -59,7 +59,7 @@ WantedBy=multi-user.target
 
 
 def launchd_plist(python: str, pyz: pathlib.Path, config: pathlib.Path) -> str:
-    args = "".join(f"<string>{escape(str(a))}</string>" for a in (python, pyz, "run", "--config", config))
+    args = "".join(f"<string>{escape(str(a))}</string>" for a in (python, pyz, "--config", config, "run"))
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -73,7 +73,7 @@ def launchd_plist(python: str, pyz: pathlib.Path, config: pathlib.Path) -> str:
 
 
 def windows_task_xml(python: str, pyz: pathlib.Path, config: pathlib.Path) -> str:
-    arguments = escape(f'"{pyz}" run --config "{config}"')
+    arguments = escape(f'"{pyz}" --config "{config}" run')
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>ProofOS endpoint agent</Description></RegistrationInfo>
