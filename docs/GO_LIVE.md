@@ -33,7 +33,7 @@ Last checked: 1 December 2026.
 2. ~~Stripe API key~~ Done (restricted key "ProofOS checkout").
 3. ~~Publish the ProofOS app~~ Done (`https://proofos.itechsmart.dev`, `WEB_URL` set).
 4. ~~Hosted defaults~~ Done (`PROOFOS_DEFAULT_PLAN=community`, platform admin set).
-5. **Email.** Gmail is configured in `proofos.env` (`smtp.gmail.com`, port 587, `iteksmart@gmail.com`). Still to do: create a Google app password (Google Account → Security → 2-Step Verification → App passwords) and paste it after `SMTP_PASSWORD=`, then restart the API. Gmail allows about 500 emails a day; move to a domain address and a sending service as volume grows.
+5. ~~**Email.**~~ Done: Gmail (`smtp.gmail.com`, port 587, iteksmart@gmail.com, app password in `proofos.env`). Test email and a real password-reset email sent on 1 December 2026. Gmail allows about 500 emails a day; move to a domain address and a sending service as volume grows.
 6. **Stripe account details.** The legal entity reads as a sole proprietorship, "Insight Warehouse". Make sure it matches the company selling ProofOS. Consider turning on Stripe Tax (prices are set tax-exclusive) and the Customer Portal so customers can change cards and cancel themselves.
 7. **Passwords.** ProofOS done (PostgreSQL, ClickHouse, JWT). Still to do: the suite's `LICENSE_SERVER_SECRET_KEY` and Postgres fallback password. If Google sign-in is used, add `https://proofos.itechsmart.dev/v1/sso/google/callback` as a redirect URI in Google Cloud.
 8. **Back up the license signing key** `D:/itechsmart-rebuild/license-server/license-signing.key` to offline storage.

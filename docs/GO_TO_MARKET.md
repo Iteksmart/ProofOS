@@ -115,8 +115,8 @@ endpoints at an average of $4.
 
 ## Part 3. Today's owner checklist
 
-- [ ] Google app password into `proofos.env` (`SMTP_PASSWORD=`), then tell Claude to send a test email
-- [ ] Sign in to Backblaze in the open Chrome tab so the 30-day deletion rule can be added
+- [x] Google app password added; test email sent
+- [x] Backblaze rule: backups hidden after 30 days, deleted a day later
 - [ ] Lawyer review of the four legal pages
 - [ ] Practice sale with a real card, then refund it
 - [ ] Stripe business name (later)
