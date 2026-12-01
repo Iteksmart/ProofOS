@@ -17,7 +17,7 @@ from app.core.db import check_db, init_db
 from app.core.security import decode_token
 from app.api import reports, search
 from app.api import investigations
-from app.api import access, dashboards, fleet, recovery, telemetry, topology
+from app.api import access, dashboards, software, fleet, recovery, telemetry, topology
 from app.api import billing, customers, patching, thresholds
 from app.api import agent, agent_fleet, anchors, terminal, posture, portal, slos, vulnerabilities
 
@@ -167,6 +167,13 @@ async def _monitor_loop() -> None:
     def sweep() -> None:
         db = SessionLocal()
         try:
+            try:
+                from app.services import rollouts
+
+                rollouts.sweep(db)  # promote healthy, soaked rings; pause failing ones
+            except Exception as exc:  # noqa: BLE001
+                db.rollback()
+                log.warning("rollout sweep failed: %s", exc)
             for m in monitoring.due(db):
                 try:
                     monitoring.run_definition(db, m)
@@ -407,5 +414,6 @@ app.include_router(terminal.router, tags=["remote"])
 app.include_router(posture.router, prefix="/v1/posture", tags=["posture"])
 app.include_router(telemetry.router, prefix="/v1/telemetry", tags=["telemetry"])
 app.include_router(dashboards.router, prefix="/v1/dashboards", tags=["dashboards"])
+app.include_router(software.router, prefix="/v1/software", tags=["software"])
 app.include_router(itechsmart.router, prefix="/v1/itechsmart", tags=["itechsmart"])
 app.include_router(mcp_registry.router, prefix="/v1/mcp", tags=["mcp"])

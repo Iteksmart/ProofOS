@@ -740,6 +740,32 @@ class Dashboard(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class Rollout(Base):
+    """A staged rollout of an app change or a patch across rings of endpoints."""
+
+    __tablename__ = "rollouts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_rollouts_org"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(10))  # app | patch
+    app_key: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    action: Mapped[str] = mapped_column(String(12), default="update", server_default="update")
+    patch_name: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    reboot: Mapped[str] = mapped_column(String(20), default="if_required", server_default="if_required")
+    rings: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # JSON list of device-id lists
+    ring_percents: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    runs: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")  # JSON {device_id: run_id|null}
+    current_ring: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    failure_threshold: Mapped[float] = mapped_column(Float, default=5.0, server_default="5")
+    soak_minutes: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
+    status: Mapped[str] = mapped_column(String(12), default="draft", server_default="draft", index=True)
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ring_started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class AccessGrant(Base):
     __tablename__ = "access_grants"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

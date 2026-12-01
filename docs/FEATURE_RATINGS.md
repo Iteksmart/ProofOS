@@ -75,10 +75,10 @@ the development host. They are not a benchmark or a customer survey.
 
 | Feature | Score | Notes for improvement |
 | --- | :-: | --- |
-| Windows and Linux patch scan, approve, deploy | 8 | Validate on real endpoints; add deployment rings (pilot → broad). |
+| Windows and Linux patch scan, approve, deploy | 8.5 | Staged rollouts: rings (e.g. 10% → 50% → all), failure threshold that auto-pauses, soak time, promote/pause/resume/cancel, every step signed. Validate on real endpoints. |
 | Policies, auto-approval, maintenance windows, reboots | 8 | Add user deferral prompts for workstations. |
 | macOS patching | 7 | `softwareupdate` scan, install of exact approved labels only, reboot policy. Tested with sample output, not on a real Mac. Add Homebrew and App Store apps. |
-| Third-party application catalogue | 4 | Add winget/Chocolatey catalogue with version tracking. |
+| Third-party application catalogue | 7.5 | 38 common business apps mapped to winget, Homebrew and apt; fleet coverage and out-of-date installs from inventory; install, update and remove. For 9: a larger catalogue with vendor latest-version feeds, and self-service installs for end users. |
 
 ## PSA and ITSM
 

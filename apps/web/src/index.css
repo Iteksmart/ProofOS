@@ -898,3 +898,20 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .table-empty { text-align: center; color: var(--tx-dim); padding: 22px 12px !important; font-size: 12.5px; }
 .check-inline { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--tx); padding-bottom: 8px; }
 .ai-answer { font-family: inherit; font-size: 13px; }
+
+/* Apps and staged rollouts */
+.rollout-form { padding: 18px 20px; display: grid; gap: 12px; }
+.rollout-devices { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; }
+.rollout-devices legend { font-size: 11.5px; color: var(--tx-dim); padding: 0 4px; }
+.rollout-list { display: grid; gap: 10px; }
+.rollout-card { padding: 14px 16px; display: grid; gap: 10px; }
+.ring-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ring-list li { display: grid; grid-template-columns: 110px 1fr 220px; gap: 12px; align-items: center; font-size: 12.5px; }
+.ring-list li.waiting { opacity: 0.55; }
+.ring-name small { display: block; color: var(--tx-dim); }
+.ring-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--surface-2); }
+.ring-bar i { display: block; height: 100%; }
+.ring-bar i.ok { background: var(--ok); }
+.ring-bar i.bad { background: var(--bad); }
+.ring-list li.active .ring-bar { box-shadow: 0 0 0 1px var(--acc); }
+@media (max-width: 720px) { .ring-list li { grid-template-columns: 1fr; } }

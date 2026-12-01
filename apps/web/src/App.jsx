@@ -12,6 +12,7 @@ import { AgentsPage } from "./Agents";
 import { ChangesPage, DashboardsPage, SetupGuide, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
 import { AdminPage, TicketsPage } from "./Service";
+import { SoftwarePage } from "./Software";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -113,6 +114,7 @@ const ICONS = {
   reports: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3 M12 17v-6 M15 17v-4",
   monitor: "M3 12h4l3-8 4 16 3-8h4",
   topology: "M9 4h6v5H9z M3 15h6v5H3z M15 15h6v5h-6z M12 9v3 M6 15v-3h12v3",
+  software: "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
   dashboards: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z",
   telemetry: "M4 6h16 M4 12h11 M4 18h7 M17 15l4 3-4 3",
   access: "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 11h9 M17 11v3 M20 11v2",
@@ -884,17 +886,17 @@ export default function App() {
     ["vms", "VMs"], ["patches", "Patches"], ["vulnerabilities", "Vulnerabilities"], ["posture", "Posture"], ["enclaves", "Workspaces"], ["itechsmart", "iTechSmart"],
     ["audit", "Audit"], ["onboarding", "Onboarding"], ["consulting", "Consulting"],
     ["inventory", "Inventory"], ["integrations", "Integrations"], ["reports", "Reports"],
-    ["topology", "Topology"], ["telemetry", "Telemetry"], ["dashboards", "Dashboards"], ["access", "Access"],
+    ["topology", "Topology"], ["telemetry", "Telemetry"], ["dashboards", "Dashboards"], ["software", "Apps"], ["access", "Access"],
   ];
   const navGroups = [
     { label: "Workspace", ids: ["dash", "reports", "analytics"] },
-    { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "vms", "patches", "vulnerabilities"] },
+    { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "vms", "patches", "software", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "audit", "access", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
   // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
-  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "scripts", "dashboards", "telemetry",
+  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
     "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin"]);
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
@@ -981,12 +983,13 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "integrations" && <IntegrationsPage api={api} orgId={orgId} apiBase={API} />}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "dashboards" && <DashboardsPage api={api} canWrite={canWrite} />}
+        {view === "software" && <SoftwarePage api={api} devices={devices} canWrite={canWrite} />}
         {view === "telemetry" && <><TelemetryPage api={api} onNavigate={setView} /><SloPanel api={api} canWrite={canWrite} /></>}
         {view === "agents" && <AgentsPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id).then(() => setDevicePanelTab("operations")); }} onInstall={async (id) => { const d = devices.find((x) => x.id === id); if (!window.confirm(`Generate a new enrollment secret for ${d?.hostname}? Any agent using the old secret stops working.`)) return; const j = await api(`/v1/devices/${id}/rotate-secret`, { method: "POST", body: "{}" }); setView("devices"); setEnrolled({ id, hostname: d?.hostname, os: d?.os, device_secret: j.device_secret }); }} />}
         {view === "posture" && <PosturePage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
