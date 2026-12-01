@@ -4,48 +4,57 @@ What is in place, what only the business owner can do, and the exact settings fo
 Tick items as they are done. Nothing here should be pasted into chat: secrets go into
 `D:/itechsmart-rebuild/secrets/env/proofos.env` (or your production secret store).
 
-## Done in the product
+Last checked: 30 November 2026.
+
+## Done
 
 - [x] Plans and prices: Community (free, 25 endpoints), Essentials $3, Professional $5, Assured $7.50 per endpoint per month; $99 minimum; volume discounts; annual = 10 months; 5% renewal cap.
 - [x] Endpoint counting: usage banner near the limit; registering past the limit opens the upgrade window.
-- [x] Upgrade window: shows the price for the customer's endpoint count, monthly or yearly, and sends them to Stripe's hosted checkout (or files an upgrade request when payment is off).
-- [x] Stripe: checkout sessions, signed webhooks (5-minute replay window), plan change on payment, past-due flag on a failed card, back to Community on cancellation. Every step is a signed proof record.
-- [x] Licenses: after payment ProofOS asks the iTechSmart license server for a signed license; self-hosted customers paste a license under Admin → Plan and it is verified offline. Expired licenses drop to Community; revoked ones are refused when the server is reachable.
-- [x] License server secured: admin token for issuing and revoking, Ed25519-signed licenses, loopback-only port, licenses and signing key on a persistent folder (`D:/itechsmart-rebuild/license-server`).
+- [x] Upgrade window: price for the customer's endpoint count, monthly or yearly; Stripe hosted checkout (or an upgrade request when payment is off).
+- [x] Stripe handling in ProofOS: checkout sessions, signed webhooks (5-minute replay window), plan change on payment, past-due flag on a failed card, back to Community on cancellation. Every step is a signed proof record.
+- [x] Stripe products in the live itechsmart.dev account: Essentials `prod_Vj9VLcld6oRdvk`, Professional `prod_Vj9VodPJ1K3W5X`, Assured `prod_Vj9VT36wlhDtGx`, each with monthly and yearly per-endpoint prices.
+- [x] **Stripe webhook created in the live account** (`we_1UhicWGLNGlMTrpjqd1YiEcJ`) for `https://proofos.itechsmart.dev/v1/plans/stripe/webhook`, events `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`. Its signing secret is in `proofos.env` as `STRIPE_WEBHOOK_SECRET` and loaded by the API.
+- [x] **Public webhook route**: `C:\rebuild\iTechSmart-Suite\nginx\conf.d\proofos.conf` serves `proofos.itechsmart.dev` and passes only `POST /v1/plans/stripe/webhook` to ProofOS; every other path returns 404. Verified on this PC: an event signed with the real secret is accepted, a forged one is refused.
+- [x] Licenses: signed by the iTechSmart license server after payment; self-hosted customers paste one under Admin → Plan (verified offline; revocation checked online). Expired licenses drop to Community.
+- [x] License server secured: admin token, Ed25519-signed licenses, loopback-only port, persistent store.
+- [x] Connectors: ServiceNow, Jira, Slack, Teams, PagerDuty (both ways), Terraform, Ansible (proven with a real playbook), AWS, Azure, Google Cloud.
 - [x] 14 release gates (tests, migrations, audits, SBOM, end-to-end).
-
-- [x] Stripe products in the live itechsmart.dev account (30 Nov 2026): ProofOS Essentials `prod_Vj9VLcld6oRdvk`, Professional `prod_Vj9VodPJ1K3W5X`, Assured `prod_Vj9VT36wlhDtGx`, each with per-endpoint monthly and yearly prices (lookup keys `proofos_<plan>_monthly` / `_yearly`). Checkout charges the ProofOS quote against these products.
 
 ## Only you can do (in this order)
 
-1. **Stripe account.** Done: itechsmart.dev is verified with charges and payouts on. Check the legal entity under Settings → Business (it currently reads as a sole proprietorship, "Insight Warehouse") matches the company that sells ProofOS.
-2. **Stripe key.** In Stripe → Developers → API keys, create a *restricted* key (write: Checkout Sessions; read: Customers, Subscriptions, Products, Prices) and put it in `proofos.env` yourself:
-   `STRIPE_SECRET_KEY=rk_live_...`. Rehearse first in a Stripe sandbox if you can.
-3. **Stripe webhook.** Stripe → Developers → Webhooks → Add endpoint:
-   `https://<your ProofOS domain>/v1/plans/stripe/webhook`, events `checkout.session.completed`,
-   `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`. Copy its signing secret into
-   `STRIPE_WEBHOOK_SECRET=whsec_...`.
-4. **Domain and TLS.** Point a domain (for example `app.itechsmart.dev`) at the server through your TLS proxy, and set `WEB_URL=https://app.itechsmart.dev` so Stripe sends customers back to the right place.
-5. **Hosted defaults.** For the hosted service set `PROOFOS_DEFAULT_PLAN=community` (new sign-ups start free) and `PROOFOS_PLATFORM_ADMINS=<your operator email>`.
-6. **Passwords.** Replace the development defaults: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `JWT_SECRET`, and the suite's `LICENSE_SERVER_SECRET_KEY` and Postgres fallback password in `C:\rebuild\iTechSmart-Suite\docker-compose.yml`.
-7. **Back up the license signing key.** `D:/itechsmart-rebuild/license-server/license-signing.key` signs every license. Copy it to your password manager or offline storage. Losing it means every customer needs a new license; leaking it means anyone can make licenses.
-8. **Legal pages.** Terms of service, privacy policy and a data processing agreement, linked from sign-up and checkout. Stripe requires a refund policy on file.
-9. **Rehearse a sale** with Stripe test mode: sign up a new workspace, add 26 endpoints, pay with card `4242 4242 4242 4242`, confirm the plan changes and a license appears under Admin → Plan, then cancel the subscription in Stripe and confirm the workspace returns to Community.
-10. **Switch to live keys** and repeat step 9 with a real card for one endpoint, then refund it.
+1. **Point `proofos.itechsmart.dev` at the tunnel** (the session's safety settings stopped me from changing DNS). In PowerShell on this PC:
+
+   ```
+   cloudflared tunnel route dns 3525b90f-9ea9-47c4-8405-152a565e6dc2 proofos.itechsmart.dev
+   ```
+
+   Then check: `curl -X POST https://proofos.itechsmart.dev/v1/plans/stripe/webhook` should answer `400 missing or malformed Stripe signature`. Until then Stripe retries deliveries for up to three days.
+2. **Stripe API key.** Stripe → Developers → API keys → *Create restricted key*: write on Checkout Sessions; read on Customers, Subscriptions, Products, Prices. Add it to `proofos.env` yourself as `STRIPE_SECRET_KEY=rk_live_...`, then `docker compose up -d api` in `D:\proofos\infra`. Without it the upgrade window falls back to "Request upgrade".
+3. **Publish the ProofOS app** so customers can sign up, pay and come back. Add a second public site (for example `app.proofos.itechsmart.dev` or reuse `proofos.itechsmart.dev`) that serves the whole web app on port 5280, then set `WEB_URL=https://<that address>` in `proofos.env`. Until this is done, do not take live payments: Stripe would return customers to a page that does not exist.
+4. **Hosted defaults.** Set `PROOFOS_DEFAULT_PLAN=community` and `PROOFOS_PLATFORM_ADMINS=<your operator email>` in `proofos.env`.
+5. **Email.** Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` so password resets and customer portal sign-in links can be sent.
+6. **Stripe account details.** The legal entity reads as a sole proprietorship, "Insight Warehouse". Make sure it matches the company selling ProofOS. Consider turning on Stripe Tax (prices are set tax-exclusive) and the Customer Portal so customers can change cards and cancel themselves.
+7. **Passwords.** Replace development defaults: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `JWT_SECRET`, and the suite's `LICENSE_SERVER_SECRET_KEY` and Postgres fallback password.
+8. **Back up the license signing key** `D:/itechsmart-rebuild/license-server/license-signing.key` to offline storage.
+9. **Legal pages.** Terms of service, privacy policy, data processing agreement and a refund policy, linked from sign-up and checkout.
+10. **Rehearse a sale.** With a real card for one endpoint: sign up, add 26 endpoints, pay, confirm the plan changes and a license appears under Admin → Plan, then cancel in Stripe and confirm the workspace returns to Community. Refund the charge.
+
+## Connector secrets you add when you connect each service
+
+| Connector | What you paste into ProofOS (Integrations → Connectors) |
+| --- | --- |
+| ServiceNow | Instance address, integration user and password (or OAuth token); store the ProofOS inbound token in a ServiceNow system property |
+| Jira | Site, project key, account email and API token; the inbound token goes in the Jira webhook URL |
+| Slack / Teams | The incoming or Workflows webhook URL |
+| PagerDuty | Events API v2 integration key; after creating the v3 webhook, **Add signing secret** with the secret PagerDuty shows |
+| Terraform | Use the connector's inbound token as the run task's HMAC key |
+| Ansible | Set `PROOFOS_URL`, `PROOFOS_CONNECTOR_ID`, `PROOFOS_CONNECTOR_TOKEN` where Ansible runs |
+| AWS / Azure / GCP | A read-only key (see `integrations/README.md` for least privilege) |
+
+Connectors that call ProofOS (ServiceNow, Jira, PagerDuty, Terraform) need the same public address as step 3.
 
 ## Before the first enterprise deal
 
 - SOC 2 readiness steps in `docs/SOC2_READINESS.md` (security owner, policies, auditor).
 - Load test on server hardware (`scripts/load_test.py`).
-- Run the iTechSmart suite with its ports on loopback only (the firewall lockdown script) — many suite services still listen on all interfaces.
-
-## Settings reference
-
-| Setting | Where | Purpose |
-| --- | --- | --- |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | proofos.env | Turns on "Pay and upgrade" |
-| `PROOFOS_DEFAULT_PLAN` | proofos.env | Plan for new workspaces (`community` for hosted) |
-| `PROOFOS_PLATFORM_ADMINS` | proofos.env | Who may change any workspace's plan by hand |
-| `PROOFOS_LICENSE_SERVER_URL`, `PROOFOS_LICENSE_ADMIN_TOKEN` | proofos.env (already set) | Issue licenses after payment |
-| `PROOFOS_LICENSE_PUBLIC_KEY` | optional | Pin a different license-server key |
-| `LICENSE_ADMIN_TOKEN` | license-server.env (already set) | Protects issuing and revoking |
+- Run the iTechSmart suite with its ports on loopback only (the firewall lockdown script); many suite services still listen on all interfaces.

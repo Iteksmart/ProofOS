@@ -16,8 +16,8 @@ the development host. They are not a benchmark or a customer survey.
 | Verifiable evidence (proof ledger, anchoring, receipts) | **10** | — |
 | Active monitoring | **9** | — |
 | Endpoint management / RMM | **9** | 8.5 → 9 (active subnet sweep) |
-| PSA / ITSM | **8.5** | — |
-| Patch management | **8.5** | 8 → 8.5 (macOS) |
+| PSA / ITSM | **9** | 8.5 → 9 (ServiceNow and Jira two-way, plans, payments and licenses) |
+| Patch management | **9** | 8 → 9 (macOS, app catalogue, staged rollouts) |
 | Privileged access | **8** | — |
 | Remote access | **8** | 7.5 → 8 (desktop in the console) |
 | Logs, metrics and traces | **8** | 7 → 8 (dashboards, ClickHouse, real collector) |
@@ -25,7 +25,7 @@ the development host. They are not a benchmark or a customer survey.
 | AI troubleshooting and remediation | **7** | — |
 | Ease of use | **8.5** | 7 → 8.5 (setup guide, shorter sidebar, honest device states, Tickets and Admin redesigned, user guide) |
 | Scale, maturity, certifications | **5** | 3 → 5 (multi-process, 10,000-device test, SBOM, locked builds, SOC 2 map) |
-| **Average** | **8.0** | 7.5 → 8.0 (recalculated across all 12 areas) |
+| **Average** | **8.1** | 7.5 → 8.1 (twelve areas) |
 
 ## Endpoint management and RMM
 
@@ -219,3 +219,42 @@ telemetrygen v0.110.0 → OpenTelemetry Collector Contrib 0.110.0 (OTLP gRPC in,
 **Found:** Docker does not publish ports for containers that are only on an internal
 network. ClickHouse now has its own private network for its loopback port. PostgreSQL and
 Redis have the same issue: their `127.0.0.1` port lines have no effect today.
+
+## Re-rating and gap audit — 30 November 2026 (late)
+
+**Average 8.1** across the twelve areas (evidence 10; monitoring, RMM, PSA, patching 9; ease of use 8.5;
+privileged access, remote access, telemetry 8; posture, AI 7; scale and maturity 5).
+Verification: all 14 gates pass (188 API tests, 23 browser tests). One intermittent browser test
+(two status messages on the Access page at once) was found by running the suite repeatedly and fixed.
+
+### Proven against real systems
+- Ansible 2.17: dynamic inventory, a real playbook, the callback plugin, the failed-host alert.
+- iTechSmart license server: issue, offline verify, revoke, refused after revoke.
+- Stripe (live account): ProofOS products, prices and the webhook endpoint exist; a Stripe-format
+  event signed with the real webhook secret passes through the public route on this PC, a forged one is refused.
+- OpenTelemetry Collector and ClickHouse with real telemetry; 10,000-device load test.
+
+### Built but not yet run against the real service
+ServiceNow, Jira, Slack, Teams, PagerDuty, HCP Terraform, AWS, Azure, Google Cloud, Stripe Checkout
+(needs the API key), MeshCentral desktop, macOS patching on a real Mac.
+
+### Gaps and easily forgotten items
+| Item | Owner | Why it matters |
+| --- | --- | --- |
+| DNS record for `proofos.itechsmart.dev` (one `cloudflared tunnel route dns` command) | You | Until it exists Stripe cannot deliver payment events |
+| Stripe restricted API key in `proofos.env` | You | Without it there is no "Pay and upgrade" |
+| Publish the ProofOS app on a public address and set `WEB_URL` | You, then me | Customers need somewhere to sign up and to return to after paying; the inbound connectors need it too |
+| SMTP settings | You | Password resets and portal sign-in links cannot be emailed |
+| PagerDuty v3 webhook signing secret (per subscription) | You | Acknowledgements are refused until it is added |
+| ServiceNow inbound token as a system property; Jira webhook URL with token | You | Needed for updates to flow back |
+| Stripe Customer Portal and Stripe Tax | You (Stripe settings), me (portal link in ProofOS) | Customers change cards and cancel without emailing you; sales tax |
+| Subscription quantity does not follow endpoint growth | Me | A customer who adds endpoints after paying hits their licensed limit; they must buy again. Next: update the Stripe quantity on upgrade |
+| Two older disabled Stripe webhooks and the "quoti.live" endpoint | You | Unrelated to ProofOS; tidy if no longer used |
+| Stripe legal entity reads "Insight Warehouse" (sole proprietorship) | You | Invoices and tax follow the legal entity |
+| Development passwords (Postgres, ClickHouse, JWT, suite fallbacks) | You | Must change before real customer data |
+| License signing key backup | You | Losing it means reissuing every license |
+| MeshCentral `newAccounts: true` | You | Anyone who can reach it can register |
+| Many iTechSmart suite services listen on all interfaces | You | Run the firewall lockdown script |
+| Terms, privacy policy, DPA, refund policy | You | Stripe and customers require them |
+| GitHub Actions blocked by billing | You | CI only runs locally |
+| SOC 2, design partners | You | The biggest remaining rating gap (maturity 5) |

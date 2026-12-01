@@ -76,7 +76,7 @@ test("topology, telemetry and privileged access work end to end", async ({ page,
   await page.getByLabel("Exact command").fill("systemctl status postgresql");
   await page.getByLabel("Reason").fill("Investigating failed orders INC-2231");
   await page.getByRole("button", { name: "Submit request" }).click();
-  await expect(page.getByRole("status")).toContainText("grants nothing until");
+  await expect(page.getByRole("status").filter({ hasText: "grants nothing until" })).toBeVisible();  // a second, short-lived status toast can also be present
   await expect(page.getByText("systemctl status postgresql")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toBeDisabled();
   await page.getByRole("button", { name: "Deny" }).click();
