@@ -38,7 +38,7 @@ def _reset_rate_limiters():
     """The limiters are process-wide; each test starts with a clean window."""
     from app.core import security
 
-    for limiter in (security.login_limiter, security.password_reset_limiter):
+    for limiter in (security.login_limiter, security.password_reset_limiter, security.enroll_limiter, security.enroll_failure_limiter):
         limiter._hits.clear()
     yield
 

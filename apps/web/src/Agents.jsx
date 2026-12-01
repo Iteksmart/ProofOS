@@ -87,6 +87,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
         <button className="ops-button" onClick={load}>Refresh</button>
       </PageHead>
       {error && <p role="alert">{error}</p>}
+      <BulkDeploy api={api} canWrite={canWrite} />
       {notice && <p role="status" className="ops-muted">{notice}</p>}
       <Metrics items={[
         ["Agents installed", s.installed ?? 0, `${s.not_installed ?? 0} endpoints without an agent`],
@@ -140,5 +141,51 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
         </DataTable>
       ) : <Empty title={data.agents.length ? "No agents match" : "No endpoints yet"}>{data.agents.length ? "Try another filter or search." : "Register an endpoint under Devices, then install the agent with the command shown there."}</Empty>}
     </div>
+  );
+}
+
+
+/* Bulk deployment: one workspace enrollment key for Group Policy, Intune, MDM or any script. */
+function BulkDeploy({ api, canWrite }) {
+  const [status, setStatus] = useState(null);
+  const [key, setKey] = useState("");
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const load = () => api("/v1/agent/enrollment-key").then(setStatus).catch(() => setStatus(null));
+  useEffect(() => { load(); }, []);
+  async function create() {
+    if (status?.active && !window.confirm("Replace the enrollment key? Machines that have not enrolled yet with the old key will be refused. Endpoints already enrolled keep working.")) return;
+    try { setKey((await api("/v1/agent/enrollment-key", { method: "POST", body: "{}" })).enroll_key); setOpen(true); load(); } catch (e) { setError(e.message); }
+  }
+  async function revoke() {
+    if (!window.confirm("Turn off bulk enrollment? Enrolled endpoints keep working; new machines cannot enroll with the key.")) return;
+    try { await api("/v1/agent/enrollment-key", { method: "DELETE" }); setKey(""); load(); } catch (e) { setError(e.message); }
+  }
+  const server = status?.agent_url || window.location.origin;
+  const k = key || "<enrollment key>";
+  const win = `Invoke-WebRequest ${server}/v1/agent/download -OutFile $env:ProgramData\proofos-agent.pyz
+py -m pip install httpx psutil websockets cryptography
+py $env:ProgramData\proofos-agent.pyz enroll --api ${server} --enroll-key ${k}
+py $env:ProgramData\proofos-agent.pyz install-service`;
+  const nix = `curl -fsSL ${server}/v1/agent/download -o /opt/proofos-agent.pyz
+sudo python3 -m pip install httpx psutil websockets cryptography
+sudo python3 /opt/proofos-agent.pyz enroll --api ${server} --enroll-key ${k}
+sudo python3 /opt/proofos-agent.pyz install-service`;
+  return (
+    <section className="card ops-section" aria-label="Deploy to many endpoints">
+      <div className="ops-toolbar"><div><h2 className="ops-section-title">Deploy to many endpoints</h2>
+        <p className="ops-muted">One workspace key lets the agent register itself, so you can push it with Group Policy, Intune, Jamf, an RMM or any script. Each endpoint still gets its own secret; the key can only add endpoints, never read data or run anything, and cannot take over an endpoint that already has an agent. Plan limits apply.</p></div>
+        <span className="ops-head-actions">{status && <Status tone={status.active ? "good" : "neutral"}>{status.active ? "Bulk enrollment on" : "Bulk enrollment off"}</Status>}
+          {canWrite && <button className="ops-button primary" onClick={create}>{status?.active ? "Replace key" : "Create enrollment key"}</button>}
+          {canWrite && status?.active && <button className="ops-link danger" onClick={revoke}>Turn off</button>}
+          <button className="ops-link" onClick={() => setOpen(!open)}>{open ? "Hide commands" : "Show commands"}</button></span></div>
+      {error && <p role="alert">{error}</p>}
+      {key && <p className="ops-note"><strong>Copy this key now; it is not shown again.</strong> <code className="font-mono">{key}</code></p>}
+      {open && <>
+        <p className="ops-muted">Run as administrator (Windows) or root (macOS and Linux). Python 3.10 or later is required. Add <code>--device-type server</code> on servers.</p>
+        <h3 className="text-sm">Windows (PowerShell; Group Policy startup script or Intune platform script)</h3><pre className="ops-code">{win}</pre>
+        <h3 className="text-sm">macOS and Linux (Jamf, Ansible, cloud-init or shell)</h3><pre className="ops-code">{nix}</pre>
+      </>}
+    </section>
   );
 }

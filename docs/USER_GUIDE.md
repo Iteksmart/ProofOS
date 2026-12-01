@@ -38,7 +38,7 @@ The everyday loop is: **Detect → Decide → Do → Prove.**
 
 ### 2.1 Sign in
 
-1. Open your ProofOS address (for a local install, `http://127.0.0.1:5280`).
+1. Open the console. On the hosted service it is `https://proofos.itechsmart.dev/app` (the address without `/app` is the public homepage with pricing and the value calculator). On your own server it is `https://<your address>/app`, or `http://127.0.0.1:5280/app` on the server itself.
 2. Sign in with your email and password, or with Google or your company's single sign-on if your admin set it up.
 3. Forgot your password? Choose **Forgot password** on the sign-in page; the link in the email works for 20 minutes.
 
@@ -218,6 +218,28 @@ minutes, then **Start maintenance window**. Alerts in that window are counted bu
 
 Only the exact approved updates are installed; ProofOS never runs a blanket "upgrade everything".
 
+### 6.1 Staged rollouts and rollback
+
+On **Apps**, the staged rollout form (**Start rollout**) sends an app install, update or removal, or one patch, to endpoints in rings,
+for example 10% (pilot) → 50% → 100%. Each ring must finish under the failure limit you set, and wait out the soak
+time, before the next starts. Too many failures pause the rollout on their own. You can **Pause**, **Resume**,
+**Promote now** or **Cancel** at any time.
+
+**Roll back** undoes a rollout. It stops further rings and runs the reverse change, as its own rollout, on every
+endpoint where the change succeeded:
+
+| What was rolled out | What roll back does |
+| --- | --- |
+| App update (Windows) | Reinstalls the exact version the endpoint had before (recorded from its inventory) |
+| App update (Linux) | Downgrades to the previous package version |
+| App install / removal | Removes / reinstalls the app |
+| Windows update (KB) | Uninstalls that update |
+| Linux patch | Downgrades to the version installed before |
+
+macOS (Homebrew) app updates and macOS system updates cannot be reversed automatically; those endpoints are listed in
+the proof record so you can handle them by hand. A rollout can be rolled back once, and a rollback is not itself
+rolled back.
+
 ---
 
 ## 7. Discovering devices on a network
@@ -313,6 +335,14 @@ open alerts, missing important patches, services found by network sweeps and Act
 what to fix first with the endpoints affected. It changes nothing. The page shows which engine answered; if the AI
 is unavailable you get a rule-based review of the same facts.
 
+**24/7 monitoring (Professional and Assured).** You do not have to press the button: ProofOS checks every workspace
+every hour, runs a full Nemotron review whenever anything has changed (and at least once a day), and keeps the
+history. Alerts are raised from facts, not from the AI's wording, so they do not flap: a newly exploited
+vulnerability on an endpoint, a security check that started failing, remote desktop or file sharing newly reachable,
+a critical Active Directory finding, or a critical update not installed. Each new risk raises one alert, which goes
+to your alert channels (Slack, Teams, PagerDuty or email) and links to the review. The panel shows **Monitored 24/7**,
+when the last review ran and what is new since the one before.
+
 ### 11.1b Active Directory and Group Policy
 
 See **Integrations → Connectors → Active Directory**. Pick a domain controller that has the agent, **Collect now**,
@@ -328,12 +358,21 @@ expires automatically, and revoking it ends any open session.
 
 ### 11.3 Vault
 
-**Vault** stores credentials. Revealing one is recorded, and engineers need an approved access request.
+**Vault** stores passwords, API keys and other credentials, encrypted, separately for each workspace. Admins and managers add them; **Rotate** replaces a value (the old one is not kept) and **Delete** removes it. Revealing one is recorded, and engineers need an approved access request. Every add, reveal, rotation and deletion is in the proof record.
 
 ### 11.4 Vulnerabilities
 
-**Vulnerabilities** matches installed software against public vulnerability data and lists
-affected endpoints, most severe first.
+**Vulnerabilities** matches installed software against public vulnerability data (OSV; Ubuntu, Debian, Alpine,
+Rocky Linux and AlmaLinux today) and lists affected endpoints. Anything on CISA's list of vulnerabilities being
+exploited in the wild is marked **actively exploited**, counted at the top and listed first, with CISA's fix-by date
+and whether ransomware uses it. Tick **Actively exploited only** to see just those.
+
+### 11.5 Investigations
+
+On **AI Copilot**, choose an endpoint, describe the problem and **Investigate endpoint**. ProofOS gathers its recent metrics, alerts, services and errors, and lists everything
+that was changed on it in the last 72 hours (patches, scripts, commands, rollouts, change records, remote sessions),
+taken from the signed record. Changes made in the six hours before the first alert are shown first, as the likeliest
+cause, with their proof IDs. It is a lead to check, not a verdict; nothing is changed.
 
 ---
 
@@ -412,7 +451,32 @@ the upgrade window. Choose a plan, the number of endpoints and monthly or yearly
 **Pay and upgrade** to pay securely on Stripe's page. Your plan changes as soon as the payment
 completes. If online payment is not switched on, **Request upgrade** sends the request to iTechSmart.
 
+On a paid plan you are never blocked from adding endpoints: when you go past the number you pay for, your subscription
+grows to cover them, prorated for the rest of the billing period, and the change is recorded. It does not shrink on its
+own; lower it at renewal.
+
 Self-hosted? Paste the license iTechSmart sends you under **Admin → Plan → License**.
+
+### 14.6 Connections, API keys and other tools
+
+Everything a workspace connects to is set up under **Integrations → Connectors** (Professional and above). Pick the
+service, fill in its form and **Save**; then **Test** checks the connection and shows the result.
+
+| Connector | You enter |
+| --- | --- |
+| ServiceNow, Jira | Address, account and password or API token |
+| Slack, Microsoft Teams, PagerDuty | Webhook address or integration key (and PagerDuty's signing secret) |
+| AWS, Azure, Google Cloud | A read-only access key |
+| Terraform, Ansible | Nothing secret: use the token ProofOS shows |
+| Active Directory | The domain controller that has the agent (no domain password is stored) |
+| **MCP server** | The server's https address and, if it needs one, an access token. **Test** lists the tools it offers |
+| **Other tool (HTTP API)** | The API's https address and key, the header it expects (for example `X-Api-Key`) and a path to test |
+
+How credentials are kept: every password, key and token is encrypted before it is stored, belongs to one workspace
+only, and is never sent back to the browser; the form only shows that credentials are saved. To change one, enter
+the new value and save. Only admins and managers can add, test or remove connectors, and each change is recorded.
+On the hosted service, addresses must use https and cannot point at private networks; a self-hosted server can
+allow internal addresses (see the Deployment Guide).
 
 ---
 

@@ -1,6 +1,7 @@
 """proofos-agent command line.
 
   proofos-agent enroll --api URL --device-id N --token SECRET [--server-key HEX]
+  proofos-agent enroll --api URL --enroll-key KEY [--device-type server]   (bulk deployment)
   proofos-agent install-service | uninstall-service
   proofos-agent run                 run in the foreground (what the service executes)
   proofos-agent status              show configuration and connectivity
@@ -13,6 +14,8 @@ import hashlib
 import logging
 import logging.handlers
 import pathlib
+import platform
+import socket
 import sys
 
 import httpx
@@ -49,6 +52,20 @@ def enroll(args) -> int:
             return 2
         if not args.server_key:
             print(f"Pinning server signing key {fingerprint(key)} (trust on first use). Pass --server-key to pin it explicitly.")
+        if args.enroll_key:
+            os_name = f"{platform.system()} {platform.release()}".strip()
+            if platform.system() == "Darwin":
+                os_name = f"macOS {platform.mac_ver()[0]}"
+            r = client.post("/v1/agent/enroll", json={"enroll_key": args.enroll_key, "hostname": socket.gethostname(), "os": os_name,
+                                                      "device_type": args.device_type})
+            if r.status_code != 201:
+                detail = r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith("application/json") else r.text
+                print(f"Enrollment refused ({r.status_code}): {detail}", file=sys.stderr)
+                return 3
+            args.device_id, args.token = r.json()["device_id"], r.json()["token"]
+        elif not (args.device_id and args.token):
+            print("Give --enroll-key, or both --device-id and --token.", file=sys.stderr)
+            return 2
         beat = client.post(f"/v1/devices/{args.device_id}/heartbeat", headers={"X-Agent-Token": args.token},
                            json={"status": "online", "agent_version": __version__})
         if beat.status_code != 200:
@@ -67,8 +84,10 @@ def main(argv: list[str] | None = None) -> None:
     sub = ap.add_subparsers(dest="command", required=True)
     e = sub.add_parser("enroll", help="register this endpoint with a ProofOS server")
     e.add_argument("--api", required=True)
-    e.add_argument("--device-id", type=int, required=True)
-    e.add_argument("--token", required=True)
+    e.add_argument("--device-id", type=int, default=0)
+    e.add_argument("--token", default="")
+    e.add_argument("--enroll-key", default="", help="workspace enrollment key for bulk deployment (instead of --device-id/--token)")
+    e.add_argument("--device-type", default="workstation", choices=["workstation", "server", "laptop", "vm"])
     e.add_argument("--server-key", default="", help="expected server signing key (hex); recommended")
     e.add_argument("--ca-bundle", default="")
     e.add_argument("--state-dir", default="")

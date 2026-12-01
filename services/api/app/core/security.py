@@ -242,6 +242,8 @@ class SlidingWindowLimiter:
 
 login_limiter = SlidingWindowLimiter(max_calls=10, window_seconds=60.0)
 password_reset_limiter = SlidingWindowLimiter(max_calls=5, window_seconds=900.0)
+enroll_limiter = SlidingWindowLimiter(max_calls=600, window_seconds=60.0)  # a whole office enrolling behind one address
+enroll_failure_limiter = SlidingWindowLimiter(max_calls=20, window_seconds=600.0)  # wrong keys: guessing is cut off fast
 
 
 def _login_rate_limit_key(request: Request) -> str:
@@ -261,3 +263,8 @@ def rate_limit_password_reset(request: Request) -> None:
     key = _login_rate_limit_key(request)
     if not password_reset_limiter.allow(key):
         raise HTTPException(status_code=429, detail="too many password reset attempts, try again later")
+
+
+def rate_limit_enroll(request: Request) -> None:
+    if not enroll_limiter.allow(_login_rate_limit_key(request)):
+        raise HTTPException(status_code=429, detail="too many enrollments from this address, try again in a minute")

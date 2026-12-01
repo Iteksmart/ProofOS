@@ -6,6 +6,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit, public_key_hex
-from app.core.security import agent_actor, require_agent, verify_agent
+from app.core.security import agent_actor, get_current_user, require_agent, verify_agent
 from app.models.models import Device, MonitorDefinition, ScriptRun
 from app.services import agent_jobs, monitoring, probes
 
@@ -191,3 +192,95 @@ async def agent_socket(ws: WebSocket):
         pass
     finally:
         agent_jobs.hub.detach(device_id, ws)
+
+
+class EnrollIn(BaseModel):
+    enroll_key: str = Field(min_length=20, max_length=200)
+    hostname: str = Field(min_length=1, max_length=255)
+    os: str = Field(default="", max_length=255)
+    device_type: str = Field(default="workstation", max_length=30)
+
+
+@router.post("/enroll", status_code=201)
+def self_enroll(payload: EnrollIn, request: Request, db: Session = Depends(get_db)):
+    """Bulk deployment: an agent with the workspace enrollment key registers itself and gets its own secret.
+
+    The key only creates endpoints; it cannot read anything or run jobs. Each endpoint then authenticates
+    with its own secret. Plan limits apply (a paid plan grows; Community stops at 25). An endpoint that is
+    already listed without an agent (imported from Active Directory or a cloud account) is claimed; one
+    that already has an agent secret is never taken over: the key sits on every deployed machine, so
+    allowing that would let one machine impersonate another. Re-enroll those from the console."""
+    import secrets as _secrets
+
+    from app.core.security import _login_rate_limit_key, enroll_failure_limiter, rate_limit_enroll
+    from app.models.models import Org
+    from app.services.plans import require_endpoint_capacity
+
+    rate_limit_enroll(request)
+    digest = hashlib.sha256(payload.enroll_key.encode()).hexdigest()
+    org = db.query(Org).filter(Org.enroll_key_sha256 == digest).first() if payload.enroll_key.startswith("pek_") else None
+    if org is None or not hmac.compare_digest(org.enroll_key_sha256, digest):
+        if not enroll_failure_limiter.allow(_login_rate_limit_key(request)):
+            raise HTTPException(status_code=429, detail="too many failed enrollments, try again later")
+        raise HTTPException(status_code=401, detail="enrollment key is not valid (it may have been replaced)")
+    hostname = payload.hostname.strip()[:255]
+    secret = _secrets.token_urlsafe(24)
+    dev = db.query(Device).filter(Device.org_id == org.id, Device.hostname == hostname).first()
+    if dev is not None and dev.secret_hash:
+        raise HTTPException(status_code=409, detail=f"{hostname} is already enrolled. To move it to this machine, use Get install command on the endpoint in ProofOS.")
+    created = dev is None
+    if created:
+        require_endpoint_capacity(db, org.id)
+        device_type = payload.device_type if payload.device_type in {"workstation", "server", "laptop", "vm", "network"} else "workstation"
+        dev = Device(org_id=org.id, hostname=hostname, os=payload.os[:255], device_type=device_type)
+        db.add(dev)
+    dev.secret_hash = hashlib.sha256(secret.encode()).hexdigest()
+    db.commit()
+    db.refresh(dev)
+    emit(db, "device.enrolled" if created else "device.claimed", {"hostname": hostname, "id": dev.id, "os": payload.os[:80]},
+         {"actor_id": "enrollment-key", "actor_type": "agent"}, {"org_id": org.id, "device_id": dev.id},
+         {"reason": "bulk deployment with the workspace enrollment key"})
+    return {"device_id": dev.id, "token": secret, "created": created}
+
+
+
+@router.get("/enrollment-key")
+def enrollment_key_status(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.models.models import Org
+
+    org = db.get(Org, user.org_id)
+    return {"active": bool(org.enroll_key_sha256), "created_at": org.enroll_key_created_at,
+            "agent_url": os.getenv("PROOFOS_AGENT_URL", "").rstrip("/")}
+
+
+@router.post("/enrollment-key", status_code=201)
+def enrollment_key_create(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Create or replace the workspace enrollment key. Shown once; only its hash is kept. Replacing it stops the old one."""
+    import secrets as _secrets
+
+    from app.core.security import actor_of
+    from app.models.models import Org
+
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    org = db.get(Org, user.org_id)
+    replaced = bool(org.enroll_key_sha256)
+    key = "pek_" + _secrets.token_urlsafe(32)
+    org.enroll_key_sha256, org.enroll_key_created_at = hashlib.sha256(key.encode()).hexdigest(), dt.datetime.now(dt.timezone.utc)
+    db.commit()
+    emit(db, "agent.enrollment_key.replaced" if replaced else "agent.enrollment_key.created", {"replaced": replaced}, actor_of(user),
+         {"org_id": org.id}, {"reason": "bulk agent deployment"})
+    return {"enroll_key": key, "created_at": org.enroll_key_created_at, "replaced": replaced}
+
+
+@router.delete("/enrollment-key", status_code=204)
+def enrollment_key_revoke(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.core.security import actor_of
+    from app.models.models import Org
+
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    org = db.get(Org, user.org_id)
+    org.enroll_key_sha256, org.enroll_key_created_at = "", None
+    db.commit()
+    emit(db, "agent.enrollment_key.revoked", {}, actor_of(user), {"org_id": org.id}, {"reason": "bulk agent deployment"})

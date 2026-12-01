@@ -24,6 +24,8 @@ class Org(Base):
     billing_status: Mapped[str] = mapped_column(String(20), default="", server_default="")  # active | past_due | cancelled
     stripe_customer_id: Mapped[str] = mapped_column(String(80), default="", server_default="")
     stripe_subscription_id: Mapped[str] = mapped_column(String(80), default="", server_default="", index=True)
+    enroll_key_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)  # bulk agent enrollment
+    enroll_key_created_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
