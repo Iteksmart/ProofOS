@@ -32,5 +32,12 @@ test("a new workspace gets a short sidebar, a setup guide, and honest device sta
   await expect(page.getByText("Install the agent to bring this endpoint to life.")).toBeVisible();
   await page.getByRole("tab", { name: "Operations", exact: true }).click();
   await expect(page.getByRole("region", { name: "Interactive terminal" })).toHaveCount(0);
+
+  // Admin shows the workspace plan and the price list.
+  await sidebar.getByRole("button", { name: "Admin", exact: true }).click();
+  const plan = page.getByRole("region", { name: "Plan" });
+  await expect(plan).toContainText("Plan: Assured");
+  for (const name of ["Community", "Essentials", "Professional", "Assured"]) await expect(plan.getByRole("article", { name: `${name} plan` })).toBeVisible();
+  await expect(plan).toContainText("$99 monthly minimum");
   expect(errors).toEqual([]);
 });

@@ -167,6 +167,9 @@ def get_device(device_id: int, db: Session = Depends(get_db), user=Depends(get_c
 @router.post("", response_model=DeviceCreateOut, status_code=201)
 def create_device(payload: DeviceCreate, db: Session = Depends(get_db), user=Depends(get_current_user)):
     _scope_check(db, user, payload.org_id)
+    from app.services.plans import require_endpoint_capacity
+
+    require_endpoint_capacity(db, payload.org_id)
     org = db.query(Org).filter(Org.id == payload.org_id).first()
     if not org:
         raise HTTPException(status_code=404, detail="org not found")

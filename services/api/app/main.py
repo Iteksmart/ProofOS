@@ -6,7 +6,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -17,6 +17,8 @@ from app.core.db import check_db, init_db
 from app.core.security import decode_token
 from app.api import reports, search
 from app.api import investigations
+from app.api import plans as plans_api
+from app.services import plans as plans_svc
 from app.api import access, dashboards, software, fleet, recovery, telemetry, topology
 from app.api import billing, customers, patching, thresholds
 from app.api import agent, agent_fleet, anchors, terminal, posture, portal, slos, vulnerabilities
@@ -376,44 +378,45 @@ app.include_router(automations.router, prefix="/v1/automations", tags=["automati
 app.include_router(monitor.router, prefix="/v1/monitor", tags=["monitor"])
 app.include_router(ai.router, prefix="/v1/ai", tags=["ai"])
 app.include_router(approvals.router, prefix="/v1/approvals", tags=["approvals"])
-app.include_router(audits.router, prefix="/v1/audits", tags=["audits"])
-app.include_router(onboarding.router, prefix="/v1/onboarding", tags=["onboarding"])
-app.include_router(consulting.router, prefix="/v1/consulting", tags=["consulting"])
+app.include_router(audits.router, prefix="/v1/audits", tags=["audits"], dependencies=[Depends(plans_svc.gate("compliance"))])
+app.include_router(onboarding.router, prefix="/v1/onboarding", tags=["onboarding"], dependencies=[Depends(plans_svc.gate("psa"))])
+app.include_router(consulting.router, prefix="/v1/consulting", tags=["consulting"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(cmdb.router, prefix="/v1/cmdb", tags=["cmdb"])
 app.include_router(knowledge.router, prefix="/v1/knowledge", tags=["knowledge"])
 app.include_router(secrets.router, prefix="/v1/secrets", tags=["secrets"])
-app.include_router(time_tracking.router, prefix="/v1/time", tags=["time"])
+app.include_router(time_tracking.router, prefix="/v1/time", tags=["time"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(vms.router, prefix="/v1/vms", tags=["vms"])
-app.include_router(remote.router, prefix="/v1/remote", tags=["remote"])
+app.include_router(remote.router, prefix="/v1/remote", tags=["remote"], dependencies=[Depends(plans_svc.gate("remote"))])
 app.include_router(patches.router, prefix="/v1/patches", tags=["patches"])
 app.include_router(push.router, prefix="/v1/push", tags=["push"])
 app.include_router(sso.router, prefix="/v1/sso", tags=["sso"])
 app.include_router(ops.router, prefix="/v1/ops", tags=["ops"])
-app.include_router(enclaves.router, prefix="/v1/enclaves", tags=["enclaves"])
-app.include_router(changes.router, prefix="/v1/changes", tags=["changes"])
+app.include_router(enclaves.router, prefix="/v1/enclaves", tags=["enclaves"], dependencies=[Depends(plans_svc.gate("security"))])
+app.include_router(changes.router, prefix="/v1/changes", tags=["changes"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(analytics.router, prefix="/v1/analytics", tags=["analytics"])
 app.include_router(integrations.router, prefix="/v1/integrations", tags=["integrations"])
-app.include_router(reports.router, prefix="/v1/reports", tags=["reports"])
+app.include_router(reports.router, prefix="/v1/reports", tags=["reports"], dependencies=[Depends(plans_svc.gate("compliance"))])
 app.include_router(search.router, prefix="/v1/search", tags=["search"])
 app.include_router(investigations.router, prefix="/v1/ai", tags=["investigations"])
-app.include_router(access.router, prefix="/v1/access", tags=["privileged access"])
+app.include_router(access.router, prefix="/v1/access", tags=["privileged access"], dependencies=[Depends(plans_svc.gate("security"))])
 app.include_router(recovery.router, prefix="/v1/recovery", tags=["recovery"])
 app.include_router(topology.router, prefix="/v1/topology", tags=["topology"])
 app.include_router(fleet.router, prefix="/v1/fleet", tags=["fleet"])
 app.include_router(patching.router, prefix="/v1/patching", tags=["patching"])
 app.include_router(thresholds.router, prefix="/v1/thresholds", tags=["thresholds"])
-app.include_router(customers.router, prefix="/v1/customers", tags=["customers"])
-app.include_router(billing.router, prefix="/v1/billing", tags=["billing"])
-app.include_router(anchors.router, prefix="/v1/anchors", tags=["anchors"])
+app.include_router(customers.router, prefix="/v1/customers", tags=["customers"], dependencies=[Depends(plans_svc.gate("psa"))])
+app.include_router(billing.router, prefix="/v1/billing", tags=["billing"], dependencies=[Depends(plans_svc.gate("psa"))])
+app.include_router(anchors.router, prefix="/v1/anchors", tags=["anchors"], dependencies=[Depends(plans_svc.gate("compliance"))])
 app.include_router(vulnerabilities.router, prefix="/v1/vulnerabilities", tags=["vulnerabilities"])
-app.include_router(portal.router, prefix="/v1/portal", tags=["portal"])
+app.include_router(portal.router, prefix="/v1/portal", tags=["portal"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(slos.router, prefix="/v1/slos", tags=["slos"])
 app.include_router(agent_fleet.router, prefix="/v1/agent/fleet", tags=["agent"])
 app.include_router(agent.router, prefix="/v1/agent", tags=["agent"])
 app.include_router(terminal.router, tags=["remote"])
-app.include_router(posture.router, prefix="/v1/posture", tags=["posture"])
-app.include_router(telemetry.router, prefix="/v1/telemetry", tags=["telemetry"])
-app.include_router(dashboards.router, prefix="/v1/dashboards", tags=["dashboards"])
+app.include_router(posture.router, prefix="/v1/posture", tags=["posture"], dependencies=[Depends(plans_svc.gate("security"))])
+app.include_router(telemetry.router, prefix="/v1/telemetry", tags=["telemetry"], dependencies=[Depends(plans_svc.gate("telemetry"))])
+app.include_router(dashboards.router, prefix="/v1/dashboards", tags=["dashboards"], dependencies=[Depends(plans_svc.gate("telemetry"))])
 app.include_router(software.router, prefix="/v1/software", tags=["software"])
+app.include_router(plans_api.router, prefix="/v1/plans", tags=["plans"])
 app.include_router(itechsmart.router, prefix="/v1/itechsmart", tags=["itechsmart"])
 app.include_router(mcp_registry.router, prefix="/v1/mcp", tags=["mcp"])

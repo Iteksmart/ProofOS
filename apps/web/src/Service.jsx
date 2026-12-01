@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { TicketAssist } from "./Psa";
 import { KnowledgeSuggestions } from "./Controls";
@@ -232,6 +232,8 @@ export function AdminPage(props) {
         </section>
       </div>
 
+      <PlanPanel api={api} canWrite={admin} />
+
       <details className="card ops-section admin-more">
         <summary>More settings: endpoint types and mobile push notifications</summary>
         <h3 className="ops-section-title mt-4">Endpoints by type</h3>
@@ -253,5 +255,53 @@ export function AdminPage(props) {
         {pushResult && <p className="ops-note">{pushResult.error ? `Test failed: ${pushResult.error}` : `Test sent: ${JSON.stringify(pushResult)}`}</p>}
       </details>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Plan and pricing                                                    */
+/* ------------------------------------------------------------------ */
+
+const usd = (n) => `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+export function PlanPanel({ api, canWrite }) {
+  const [current, setCurrent] = useState(null);
+  const [catalogue, setCatalogue] = useState(null);
+  const [note, setNote] = useState("");
+  async function load() {
+    try { const [c, k] = await Promise.all([api("/v1/plans/current"), api("/v1/plans/catalogue")]); setCurrent(c); setCatalogue(k); } catch (e) { setNote(e.message); }
+  }
+  useEffect(() => { load(); }, []);
+  if (!current || !catalogue) return null;
+  const order = catalogue.plans.map((p) => p.key);
+  const here = order.indexOf(current.plan);
+  async function choose(plan) {
+    setNote("");
+    try {
+      if (current.can_change) { await api("/v1/plans/current", { method: "PUT", body: JSON.stringify({ plan, reason: "changed in admin" }) }); setNote("Plan changed."); }
+      else { const r = await api("/v1/plans/upgrade-request", { method: "POST", body: JSON.stringify({ plan }) }); setNote(`${r.detail} Estimated ${usd(r.quote.monthly)} a month (ticket #${r.ticket_id}).`); }
+      load();
+    } catch (e) { setNote(e.message); }
+  }
+  const limit = current.endpoint_limit;
+  return (
+    <section className="card ops-section plan-panel" aria-label="Plan">
+      <div className="ops-toolbar">
+        <div><h2 className="ops-section-title">Plan: {current.name}</h2>
+          <p className="ops-muted">{current.endpoints} endpoint{current.endpoints === 1 ? "" : "s"}{limit ? ` of ${limit} included` : ""} · estimated {usd(current.quote.monthly)} a month{current.quote.minimum_applied ? " (monthly minimum)" : ""}{current.quote.volume_discount_percent ? ` after a ${current.quote.volume_discount_percent}% volume discount` : ""}</p></div>
+      </div>
+      {limit && <div className="setup-progress" role="progressbar" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={current.endpoints}><i style={{ width: `${Math.min(100, (current.endpoints / limit) * 100)}%` }} /></div>}
+      {note && <p className="ops-note" role="status">{note}</p>}
+      <div className="plan-grid">{catalogue.plans.map((p, i) => <article key={p.key} className={`plan-card ${p.key === current.plan ? "current" : ""}`} aria-label={`${p.name} plan`}>
+        <h3>{p.name}</h3>
+        <p className="plan-price">{p.price ? <><strong>{usd(p.price)}</strong> per endpoint / month</> : <strong>Free</strong>}</p>
+        <p className="ops-muted">{p.summary}{p.endpoint_limit ? ` Up to ${p.endpoint_limit} endpoints.` : ""} {p.hosting}.</p>
+        <ul>{p.features.filter((f) => i === 0 || !catalogue.plans[i - 1].features.some((g) => g.key === f.key)).map((f) => <li key={f.key}>{f.label}</li>)}</ul>
+        {i > 0 && <small className="ops-muted">Everything in {catalogue.plans[i - 1].name}, plus the above.</small>}
+        {p.key === current.plan ? <span className="plan-current">Current plan</span>
+          : canWrite && <button className={i > here ? "ops-button primary" : "ops-button"} onClick={() => choose(p.key)}>{current.can_change ? `Switch to ${p.name}` : i > here ? "Request upgrade" : `Request ${p.name}`}</button>}
+      </article>)}</div>
+      <p className="ops-muted">Paid plans have a {usd(catalogue.monthly_minimum)} monthly minimum. Volume discounts: {catalogue.volume_discounts.map((d) => `${d.percent}% from ${d.from_endpoints.toLocaleString()} endpoints`).join(", ")}. Annual billing: {catalogue.annual_billing.toLowerCase()}. Price increases at renewal are capped at {catalogue.renewal_cap_percent}% a year.</p>
+    </section>
   );
 }

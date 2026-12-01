@@ -16,6 +16,7 @@ class Org(Base):
     __tablename__ = "orgs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    plan: Mapped[str] = mapped_column(String(20), default="", server_default="assured")  # community | essentials | professional | assured
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

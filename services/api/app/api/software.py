@@ -12,7 +12,7 @@ from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import Device, Patch, Rollout
-from app.services import app_catalog, rollouts
+from app.services import app_catalog, plans, rollouts
 
 router = APIRouter()
 
@@ -68,6 +68,7 @@ def list_rollouts(db: Session = Depends(get_db), user=Depends(get_current_user))
 @router.post("/rollouts", status_code=201)
 def create_rollout(payload: RolloutIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     _operator(user)
+    plans.require(db, user.org_id, "rollouts")
     ids = list(dict.fromkeys(payload.device_ids))
     devices = db.query(Device).filter(Device.org_id == user.org_id, Device.id.in_(ids)).all()
     if len(devices) != len(ids):

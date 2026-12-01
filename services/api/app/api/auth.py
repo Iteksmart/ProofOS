@@ -38,6 +38,12 @@ from app.schemas.schemas import (
 
 settings = get_settings()
 router = APIRouter()
+
+
+def _default_plan() -> str:
+    from app.services.plans import default_plan
+
+    return default_plan()
 log = logging.getLogger(__name__)
 
 
@@ -54,7 +60,7 @@ def create_org(payload: OrgCreate, db: Session = Depends(get_db), user=Depends(g
     existing = db.query(Org).filter(func.lower(Org.name) == name.lower()).first()
     if existing:
         raise HTTPException(status_code=409, detail="workspace name is already in use")
-    org = Org(name=name)
+    org = Org(name=name, plan=_default_plan())
     db.add(org)
     db.commit()
     db.refresh(org)
@@ -208,7 +214,7 @@ def bootstrap(payload: WorkspaceBootstrap, db: Session = Depends(get_db)):
     if payload.email and db.query(User).filter(func.lower(User.email) == str(payload.email).lower()).first():
         raise HTTPException(status_code=409, detail="email is already registered")
 
-    org = Org(name=name)
+    org = Org(name=name, plan=_default_plan())
     db.add(org)
     db.flush()
     # Random one-time password is returned only for this newly-created workspace.

@@ -60,6 +60,9 @@ def get_config(org_id: int, db: Session = Depends(get_db), user=Depends(get_curr
 
 @router.post("/config", response_model=SsoConfigOut)
 def upsert_config(org_id: int, payload: SsoConfigIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.services.plans import require
+
+    require(db, user.org_id, "sso")
     _scope(user, org_id)
     c = db.query(SsoConfig).filter(SsoConfig.org_id == org_id).first()
     if not c:

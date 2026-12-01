@@ -101,6 +101,10 @@ def _authorize(token: str, session_token: str, device_id: int):
         s = db.query(RemoteSession).filter(RemoteSession.token == session_token).first()
         if not s or s.device_id != device_id or s.kind != "console" or s.status != "active" or s.org_id != user.org_id:
             raise PermissionError("no active console session for this device")
+        from app.services.plans import includes, org_plan
+
+        if not includes(org_plan(db, s.org_id), "remote"):
+            raise PermissionError("remote access needs the Professional plan")
         mode, grant = terminal_approval(db, s.org_id, user.id, device_id)
         return {"session_id": s.id, "org_id": s.org_id, "user_email": user.email, "user_id": user.id,
                 "approval": mode, "grant_id": grant.id if grant else None,

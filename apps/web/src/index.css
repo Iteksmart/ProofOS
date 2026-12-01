@@ -915,3 +915,15 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .ring-bar i.bad { background: var(--bad); }
 .ring-list li.active .ring-bar { box-shadow: 0 0 0 1px var(--acc); }
 @media (max-width: 720px) { .ring-list li { grid-template-columns: 1fr; } }
+
+/* Plans */
+.plan-panel { padding: 18px 20px; display: grid; gap: 12px; }
+.plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.plan-card { border: 1px solid var(--line-strong); border-radius: 12px; padding: 14px; display: grid; gap: 8px; align-content: start; background: var(--surface-1); }
+.plan-card.current { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.plan-card h3 { margin: 0; font-size: 15px; color: var(--w); }
+.plan-price strong { font-size: 1.5rem; color: var(--w); font-variant-numeric: tabular-nums; }
+.plan-price { margin: 0; font-size: 12px; color: var(--tx-dim); }
+.plan-card ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--tx); display: grid; gap: 4px; }
+.plan-card button { justify-self: start; }
+.plan-current { font-size: 12px; color: var(--acc-text); font-weight: 600; }
