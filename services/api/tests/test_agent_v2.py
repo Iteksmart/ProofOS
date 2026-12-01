@@ -98,7 +98,7 @@ def test_release_is_signed_and_matches_download(client):
     manifest = {k: info[k] for k in ("purpose", "version", "sha256", "size")}
     _verify(key, manifest, info["signature"])
     data = client.get("/v1/agent/download").content
-    assert hashlib.sha256(data).hexdigest() == info["sha256"] and len(data) == info["size"] and info["version"] == "2.4.1"
+    assert hashlib.sha256(data).hexdigest() == info["sha256"] and len(data) == info["size"] and info["version"] == "2.4.2"
 
 
 def test_published_agent_matches_source():
@@ -114,17 +114,17 @@ def test_fleet_view_policy_bulk_exec_and_update(auth_client):
     a, a_agent = _device(c, org_id, "fleet-a")
     b, b_agent = _device(c, org_id, "fleet-b")
     bare, _ = _device(c, org_id, "fleet-noagent")
-    c.post(f"/v1/devices/{a['id']}/heartbeat", headers=a_agent, json={"agent_version": "2.4.1", "agent_locked": False, "agent_spooled": 0})
+    c.post(f"/v1/devices/{a['id']}/heartbeat", headers=a_agent, json={"agent_version": "2.4.2", "agent_locked": False, "agent_spooled": 0})
     c.post(f"/v1/devices/{b['id']}/heartbeat", headers=b_agent, json={"agent_version": "2.0.0", "agent_locked": True, "agent_spooled": 3})
 
     with c.websocket_connect(f"/v1/agent/ws?device_id={a['id']}", headers=a_agent) as ws:
         assert json.loads(ws.receive_text()) == {"type": "jobs"}
-        ws.send_text(json.dumps({"type": "hello", "version": "2.4.1"}))
+        ws.send_text(json.dumps({"type": "hello", "version": "2.4.2"}))
         ws.send_text(json.dumps({"type": "ping"}))
         json.loads(ws.receive_text())
         fleet = c.get("/v1/agent/fleet").json()
         rows = {r["hostname"]: r for r in fleet["agents"]}
-        assert fleet["latest_version"] == "2.4.1"
+        assert fleet["latest_version"] == "2.4.2"
         assert rows["fleet-a"]["push_connected"] and rows["fleet-a"]["health"] == "healthy" and not rows["fleet-a"]["outdated"]
         assert rows["fleet-b"]["outdated"] and rows["fleet-b"]["locked"] and rows["fleet-b"]["spooled"] == 3 and rows["fleet-b"]["health"] == "restricted"
         assert rows["fleet-noagent"]["health"] == "not_installed"

@@ -99,9 +99,18 @@ REQUIRED = ("httpx", "psutil", "websockets", "cryptography")
 def check_system_packages(python: str) -> None:
     """The service runs as SYSTEM/root, which cannot see packages installed in a user's profile. Check the
     imports the way the service will (user site-packages disabled) before installing anything."""
-    probe = subprocess.run([python, "-s", "-c", "import " + ", ".join(REQUIRED)], capture_output=True, text=True)
+    if sys.version_info.releaselevel != "final":
+        raise SystemExit(f"This is a preview Python ({sys.version.split()[0]}); compiled packages such as cryptography often do not load on it. "
+                         "Run the agent with a released Python 3.10-3.14 instead, for example:  py -3.13 proofos-agent.pyz install-service  "
+                         "(install its packages with  py -3.13 -m pip install " + " ".join(REQUIRED) + "  first).")
+    # Import the compiled parts too: a wheel can install fine and still fail to load (missing DLL, wrong ABI).
+    probe = subprocess.run([python, "-s", "-c", "import " + ", ".join(REQUIRED) + "; import cryptography.hazmat.bindings._rust"],
+                           capture_output=True, text=True)
     if probe.returncode != 0:
         missing = (probe.stderr.strip().splitlines() or ["unknown import error"])[-1]
+        if "DLL load failed" in missing:
+            raise SystemExit(f"A compiled package will not load with this Python ({missing}). Install the Microsoft Visual C++ "
+                             "Redistributable, or use a released Python 3.10-3.14 (for example  py -3.13 ...).")
         fix = ("$env:PYTHONNOUSERSITE = '1'; py -m pip install " if sys.platform.startswith("win") else "sudo python3 -m pip install ") + " ".join(REQUIRED)
         raise SystemExit(f"The agent's Python packages are not installed for the whole machine ({missing}). "
                          f"The service would start and stop at once. As administrator, run:\n  {fix}\nthen run install-service again.")
