@@ -126,7 +126,7 @@ async def acs(request: Request, db: Session = Depends(get_db)):
     token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "saml"})
     emit(db, "auth.saml_sso", {"email": email, "nameid": auth.get_nameid()}, actor_of(user), {"org_id": user.org_id}, {"reason": "SAML SSO login"})
     if settings.web_url:
-        return RedirectResponse(f"{settings.web_url.rstrip('/')}/?sso_token={token}")
+        return RedirectResponse(f"{settings.web_url.rstrip('/')}/app?sso_token={token}")
     return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "email": user.email, "role": user.role, "org_id": user.org_id}}
 
 
@@ -192,7 +192,7 @@ def google_callback(request: Request, code: str | None = None, state: str | None
     token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "google"})
     emit(db, "auth.google_sso", {"email": email, "sub": claims.get("sub")}, actor_of(user), {"org_id": user.org_id}, {"reason": "Google SSO login"})
     if settings.web_url:
-        redirect = RedirectResponse(f"{settings.web_url.rstrip('/')}/#sso_token={token}")
+        redirect = RedirectResponse(f"{settings.web_url.rstrip('/')}/app#sso_token={token}")
         redirect.delete_cookie(_GOOGLE_STATE_COOKIE, path="/v1/sso/google/callback")
         return redirect
     return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "email": user.email, "role": user.role, "org_id": user.org_id}}

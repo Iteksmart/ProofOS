@@ -21,7 +21,7 @@ def send_password_reset_email(user) -> None:
         raise RuntimeError("SMTP email delivery is not configured")
 
     token = create_password_reset_token(user)
-    reset_url = f"{settings.web_url.rstrip('/')}/#password_reset={quote(token)}"
+    reset_url = f"{settings.web_url.rstrip('/')}/app#password_reset={quote(token)}"
     message = EmailMessage()
     message["Subject"] = "Reset your ProofOS password"
     message["From"] = settings.smtp_from or settings.smtp_user

@@ -114,8 +114,8 @@ def create_checkout(org_id: int, org_name: str, email: str, plan: str, endpoints
     amount_cents = int(round((q["yearly"] if annual else q["monthly"]) * 100))
     form = {
         "mode": "subscription",
-        "success_url": f"{web_url.rstrip('/')}/?checkout=success",
-        "cancel_url": f"{web_url.rstrip('/')}/?checkout=cancelled",
+        "success_url": f"{web_url.rstrip('/')}/app?checkout=success",
+        "cancel_url": f"{web_url.rstrip('/')}/app?checkout=cancelled",
         "customer_email": email,
         "client_reference_id": str(org_id),
         "line_items[0][quantity]": "1",

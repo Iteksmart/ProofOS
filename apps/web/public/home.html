@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofOS by iTechSmart</title>
+<meta name="description" content="ProofOS manages, patches, monitors and secures every endpoint, and keeps a signed, tamper-evident record of every action. Free for up to 25 endpoints.">
+<script>
+// Old links (password reset, single sign-on, Stripe checkout return) still reach the app.
+(function () {
+  var h = location.hash, q = location.search;
+  if (/password_reset|sso_token|portal/.test(h) || /checkout=|sso_token=/.test(q)) location.replace("/app" + q + h);
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+:root {
+  --bg: #f6f7f4; --surface: #ffffff; --ink: #18211d; --muted: #5d6b64; --line: #dde3df;
+  --accent: #1f6f5c; --accent-soft: #e2efe9; --gold: #8a6a12;
+  --display: "Fraunces", Georgia, serif; --body: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: light }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111614; --surface: #19201d; --ink: #e8eeea; --muted: #9aa9a1; --line: #2a3430;
+  --accent: #5cc3a5; --accent-soft: #1d2f29; --gold: #d9b45a; color-scheme: dark } }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--body); margin: 0 }
+a { color: var(--accent) }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0 }
+.brand { font: 600 20px/1 var(--display); color: var(--ink); text-decoration: none }
+.brand small { font: 500 11px/1 var(--mono); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; margin-left: 8px }
+nav.links { display: flex; gap: 18px; align-items: center; flex-wrap: wrap }
+nav.links a { color: var(--muted); text-decoration: none; font-size: 14px }
+nav.links a:hover { color: var(--ink) }
+.cta { display: inline-block; background: var(--accent); color: var(--bg) !important; padding: 11px 18px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--accent) }
+.cta.secondary { background: transparent; color: var(--accent) !important }
+.cta.small { padding: 7px 12px; font-size: 14px }
+.eyebrow { font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent) }
+h1 { font: 600 clamp(34px, 5.5vw, 58px)/1.05 var(--display); margin: 14px 0 0; letter-spacing: -0.015em; text-wrap: balance; max-width: 18ch }
+h2 { font: 600 clamp(24px, 3vw, 34px)/1.15 var(--display); margin: 8px 0 10px; text-wrap: balance }
+h3 { font-size: 17px; margin: 0 0 6px }
+.lede { color: var(--muted); font-size: 18px; max-width: 62ch; margin: 16px 0 0 }
+.hero { padding: 48px 0 56px; display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: center }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 26px }
+.fine { color: var(--muted); font-size: 13px; margin-top: 12px }
+.record { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; font: 13px/1.7 var(--mono); min-width: 0; overflow-wrap: anywhere }
+.record .k { color: var(--muted) }
+.record .ok { color: var(--accent); font-weight: 500 }
+section { padding: 56px 0; border-top: 1px solid var(--line) }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 24px }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0 }
+.card p { color: var(--muted); margin: 0; font-size: 15px }
+.w5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 22px }
+.w5 div { background: var(--accent-soft); border-radius: 10px; padding: 14px }
+.w5 strong { font: 600 18px/1.2 var(--display); display: block }
+.w5 span { color: var(--muted); font-size: 14px }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px }
+.chips span { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 5px 12px; font-size: 14px }
+.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 24px }
+.plan { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; min-width: 0 }
+.plan.pick { border: 2px solid var(--accent) }
+.plan .tag { font: 500 11px/1 var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .1em; min-height: 12px }
+.plan h3 { font: 600 22px/1.2 var(--display); margin: 8px 0 2px }
+.price { font: 600 32px/1.1 var(--mono); margin: 10px 0 2px; font-variant-numeric: tabular-nums }
+.price small { font: 400 13px var(--body); color: var(--muted) }
+.plan ul { padding-left: 18px; margin: 14px 0 18px; color: var(--muted); font-size: 14px; flex: 1 }
+.plan li { margin: 4px 0 }
+.terms { color: var(--muted); font-size: 14px; margin-top: 18px }
+.valuebox { display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; align-items: center; background: var(--accent-soft); border-radius: 14px; padding: 28px }
+details { border-bottom: 1px solid var(--line); padding: 14px 0 }
+summary { cursor: pointer; font-weight: 600 }
+details p { color: var(--muted); margin: 8px 0 0 }
+footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--muted); font-size: 14px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+@media (max-width: 900px) {
+  .hero, .valuebox { grid-template-columns: 1fr }
+  .grid, .plans { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .w5 { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 560px) {
+  .grid, .plans, .w5 { grid-template-columns: 1fr }
+  nav.links a.hide-sm, .brand small { display: none }
+  nav.links { flex-wrap: nowrap; gap: 12px }
+  .hero { padding-top: 24px }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/">ProofOS<small>by iTechSmart</small></a>
+    <nav class="links" aria-label="Main">
+      <a class="hide-sm" href="#features">Features</a>
+      <a class="hide-sm" href="#pricing">Pricing</a>
+      <a class="hide-sm" href="/value.html">Value calculator</a>
+      <a href="/app">Sign in</a>
+      <a class="cta small" href="/app">Start free</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <span class="eyebrow">IT operations with proof built in</span>
+      <h1>Run every endpoint. Prove every action.</h1>
+      <p class="lede">ProofOS manages, patches, monitors and secures your computers, servers and cloud machines from one console. Every change it makes is signed and chained into a tamper-evident record, so audits, client reports and incident reviews take minutes instead of days.</p>
+      <div class="actions"><a class="cta" href="/app">Start free: up to 25 endpoints</a><a class="cta secondary" href="/value.html">Calculate your savings</a></div>
+      <p class="fine">No card needed for Community. Paid plans from $3 per endpoint per month.</p>
+    </div>
+    <div class="record" aria-label="Example proof record">
+      <div class="k">proof record #48213</div>
+      <div><span class="k">what&nbsp;&nbsp;</span> Patch KB5048667 installed</div>
+      <div><span class="k">who&nbsp;&nbsp;&nbsp;</span> j.alvarez (approved by m.chen)</div>
+      <div><span class="k">where&nbsp;</span> FIN-LAPTOP-07</div>
+      <div><span class="k">when&nbsp;&nbsp;</span> 2026-11-28 02:14:09 UTC</div>
+      <div><span class="k">why&nbsp;&nbsp;&nbsp;</span> Policy "Critical updates, ring 2"</div>
+      <div><span class="k">sig&nbsp;&nbsp;&nbsp;</span> ed25519 … 9f3c</div>
+      <div class="ok">✓ chain verified</div>
+    </div>
+  </div>
+
+  <section id="what">
+    <span class="eyebrow">What ProofOS is</span>
+    <h2>One platform instead of five tools</h2>
+    <p class="lede">Most IT teams juggle a remote management tool, a ticketing system, a monitoring tool, a patching tool and a spreadsheet of evidence for auditors. ProofOS does all of it, and every action answers five questions:</p>
+    <div class="w5">
+      <div><strong>What</strong><span>the exact change and its result</span></div>
+      <div><strong>When</strong><span>signed time, with optional independent timestamps</span></div>
+      <div><strong>Where</strong><span>which endpoint, customer and site</span></div>
+      <div><strong>Why</strong><span>the ticket, policy or approval behind it</span></div>
+      <div><strong>Who</strong><span>the person or automation that did it</span></div>
+    </div>
+  </section>
+
+  <section id="features">
+    <span class="eyebrow">Features</span>
+    <h2>Everything to run IT for yourself or your clients</h2>
+    <div class="grid">
+      <div class="card"><h3>Endpoint management</h3><p>A lightweight agent for Windows, macOS and Linux: live inventory, remote commands, scripts and a full software list.</p></div>
+      <div class="card"><h3>Patching and software</h3><p>OS and third-party patches with approval policies, plus an app catalogue with staged rollouts that pause on failures.</p></div>
+      <div class="card"><h3>Monitoring and alerts</h3><p>Monitors, thresholds and maintenance windows, with alerts sent to Slack, Teams or PagerDuty.</p></div>
+      <div class="card"><h3>Tickets and service desk</h3><p>Tickets, knowledge base, change management, time tracking, billing and a customer portal.</p></div>
+      <div class="card"><h3>Remote access</h3><p>Recorded remote terminal and desktop, with just-in-time admin access that expires on its own.</p></div>
+      <div class="card"><h3>Security</h3><p>Device posture checks, vulnerability findings, Active Directory and Group Policy review, and an AI security review that ranks what to fix first.</p></div>
+      <div class="card"><h3>AI assistant</h3><p>Explains alerts, drafts scripts and reviews your environment. It proposes; people approve. Nothing runs without sign-off.</p></div>
+      <div class="card"><h3>Telemetry</h3><p>Logs, metrics and traces with custom dashboards, kept alongside the endpoints they came from.</p></div>
+      <div class="card"><h3>Compliance evidence</h3><p>Audit reports built from the signed record itself, exportable for auditors and clients, verifiable by anyone.</p></div>
+    </div>
+    <h3 style="margin-top:32px">Connects to the tools you already use</h3>
+    <div class="chips"><span>ServiceNow</span><span>Jira</span><span>Slack</span><span>Microsoft Teams</span><span>PagerDuty</span><span>Terraform</span><span>Ansible</span><span>AWS</span><span>Azure</span><span>Google Cloud</span><span>Active Directory</span><span>SAML single sign-on</span></div>
+  </section>
+
+  <section id="pricing">
+    <span class="eyebrow">Pricing</span>
+    <h2>Pay per endpoint. Start free.</h2>
+    <p class="lede">Per managed endpoint per month, in US dollars. No per-technician fees: add your whole team.</p>
+    <div class="plans">
+      <div class="plan"><span class="tag">Free</span><h3>Community</h3><div class="price">$0</div><small class="fine">up to 25 endpoints</small>
+        <ul><li>Everything in Essentials</li><li>Self-hosted or on our cloud</li><li>Community support</li></ul>
+        <a class="cta secondary" href="/app">Start free</a></div>
+      <div class="plan"><span class="tag">&nbsp;</span><h3>Essentials</h3><div class="price">$3<small> /endpoint/mo</small></div><small class="fine">Keep everything monitored and patched</small>
+        <ul><li>Agent, inventory and scripts</li><li>Monitoring and alerts</li><li>Windows, macOS and Linux patching</li><li>App catalogue</li><li>Tickets and knowledge base</li><li>Signed proof of every action</li></ul>
+        <a class="cta secondary" href="/app">Choose Essentials</a></div>
+      <div class="plan pick"><span class="tag">Most popular</span><h3>Professional</h3><div class="price">$5<small> /endpoint/mo</small></div><small class="fine">Run the whole service</small>
+        <ul><li>Everything in Essentials</li><li>Customers, contracts, billing, time and portal</li><li>Staged rollouts</li><li>Recorded remote terminal and desktop</li><li>Posture and just-in-time access</li><li>All connectors</li></ul>
+        <a class="cta" href="/app">Choose Professional</a></div>
+      <div class="plan"><span class="tag">&nbsp;</span><h3>Assured</h3><div class="price">$7.50<small> /endpoint/mo</small></div><small class="fine">Prove everything</small>
+        <ul><li>Everything in Professional</li><li>Logs, metrics, traces and dashboards</li><li>Compliance audits and reports</li><li>Independent timestamps</li><li>Single sign-on (SAML)</li><li>Priority support</li></ul>
+        <a class="cta secondary" href="/app">Choose Assured</a></div>
+    </div>
+    <p class="terms">Paid plans have a $99 monthly minimum. Volume discounts: 10% from 500 endpoints, 20% from 2,000, 30% from 10,000. Pay yearly and get 12 months for the price of 10. Renewal price increases are capped at 5% a year. Upgrade from inside the app at any time; you are asked to upgrade when you add your 26th endpoint.</p>
+  </section>
+
+  <section id="value">
+    <div class="valuebox">
+      <div><span class="eyebrow">Value calculator</span><h2>See what ProofOS is worth to you</h2>
+        <p class="lede" style="margin-top:6px">Enter your endpoints, team size and hourly rates. The calculator estimates the time saved on patching, tickets, audits and incidents, the tools you can retire, and your return on the plan you pick.</p></div>
+      <div><a class="cta" href="/value.html">Open the value calculator</a></div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <span class="eyebrow">Questions</span>
+    <h2>Common questions</h2>
+    <details><summary>Who is ProofOS for?</summary><p>Internal IT teams and managed service providers (MSPs) who want one tool for endpoints, service desk and evidence, especially those with audits, cyber insurance or client reporting to answer.</p></details>
+    <details><summary>What counts as an endpoint?</summary><p>Any computer, server or cloud machine ProofOS manages. People, technicians and tickets are not counted.</p></details>
+    <details><summary>What does "proof" mean in practice?</summary><p>Every action is written as a record that is signed and linked to the one before it. Changing or deleting any record breaks the chain, and anyone can verify the chain without trusting us.</p></details>
+    <details><summary>Can I host it myself?</summary><p>Yes. Every plan can run on your own servers. Paid self-hosted plans use a signed license you paste into the app.</p></details>
+    <details><summary>Does the AI make changes on its own?</summary><p>No. The AI reads what ProofOS already knows and proposes actions. A person approves anything that changes an endpoint, and the approval is part of the record.</p></details>
+    <details><summary>How do I pay or cancel?</summary><p>Upgrade from inside the app; card payments are handled by Stripe. If you cancel, your workspace returns to the free Community plan and nothing is deleted.</p></details>
+  </section>
+
+  <footer>
+    <span>© 2026 iTechSmart Inc. ProofOS.</span>
+    <span><a href="/value.html">Value calculator</a> · <a href="#pricing">Pricing</a> · <a href="/app">Sign in</a></span>
+  </footer>
+</div>
+</body>
+</html>
