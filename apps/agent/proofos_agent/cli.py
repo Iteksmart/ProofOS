@@ -155,4 +155,18 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         agent.stop.set()
         code = 0
+    if code == 75 and sys.platform.startswith("win"):
+        # Updated. Windows Task Scheduler does not restart a task because it exited with a code, so start the new
+        # version ourselves (detached, same Python and arguments), then end this one cleanly.
+        import subprocess
+
+        from proofos_agent.updater import running_archive
+
+        archive = running_archive()
+        if archive is not None:
+            subprocess.Popen([sys.executable, str(archive), "--config", str(path), "run"],
+                             creationflags=getattr(subprocess, "DETACHED_PROCESS", 0x8) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200),
+                             close_fds=True)
+            logging.getLogger("proofos").info("started the updated agent; this process exits")
+            code = 0
     raise SystemExit(code)

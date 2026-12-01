@@ -9,12 +9,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, executor, inventory, jobs, monitors, updater
+from proofos_agent import __version__, executor, inventory, jobs, monitors, netdev, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -225,6 +225,25 @@ class Agent:
             self.http.post(f"/v1/agent/monitors/{item['id']}/result", json={"status": result.status,
                 "latency_ms": result.latency_ms, "detail": result.detail[:300],
                 "value": None if result.value is None else str(result.value)[:300]})
+        self.run_netpolls()
+
+    # ---------------------------------------------------------------- network devices (collector)
+    def run_netpolls(self) -> None:
+        r = self.http.get("/v1/agent/netpolls", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            due = jobs.check_netpolls(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("network poll list rejected: %s", exc)
+            return
+        for item in due:
+            try:
+                result = netdev.poll(item)
+            except Exception as exc:  # noqa: BLE001 - one device must not stop the rest
+                result = {"reachable": False, "error": f"poll error: {type(exc).__name__}"}
+            self.http.post(f"/v1/agent/netpolls/{item['id']}/result", params={"device_id": self.cfg.device_id}, json=result)
 
     # ---------------------------------------------------------------- loop
     def heartbeat(self) -> None:

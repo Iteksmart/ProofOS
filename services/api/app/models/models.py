@@ -1086,3 +1086,37 @@ class OnboardingEmail(Base):
     template: Mapped[str] = mapped_column(String(40))
     to_email: Mapped[str] = mapped_column(String(255), default="", server_default="")
     sent_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class NetworkDevice(Base):
+    """An agentless network device (switch, router, firewall, printer, access point) polled by a collector agent."""
+
+    __tablename__ = "network_devices"
+    __table_args__ = (UniqueConstraint("device_id", name="uq_network_devices_device"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_network_devices_org"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_network_devices_device"))
+    collector_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_network_devices_collector"), index=True)
+    host: Mapped[str] = mapped_column(String(255))
+    port: Mapped[int] = mapped_column(Integer, default=161, server_default="161")
+    snmp_version: Mapped[str] = mapped_column(String(4), default="none", server_default="none")  # none | 2c | 3
+    snmp_secret_enc: Mapped[str] = mapped_column(Text, default="", server_default="")  # vault-encrypted JSON
+    poll_interval_s: Mapped[int] = mapped_column(Integer, default=300, server_default="300")
+    vendor: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    model: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    sys_name: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    sys_descr: Mapped[str] = mapped_column(Text, default="", server_default="")
+    sys_object_id: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    location: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    contact: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    uptime_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    interfaces: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    if_up: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    if_down: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    reachable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    snmp_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    last_polled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_poll_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -284,3 +284,32 @@ def enrollment_key_revoke(db: Session = Depends(get_db), user=Depends(get_curren
     org.enroll_key_sha256, org.enroll_key_created_at = "", None
     db.commit()
     emit(db, "agent.enrollment_key.revoked", {}, actor_of(user), {"org_id": org.id}, {"reason": "bulk agent deployment"})
+
+
+NETPOLL_PURPOSE = "proofos.netpoll.v1"
+
+
+@router.get("/netpolls")
+def agent_netpolls(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """Network devices this collector should poll now, with their SNMP credentials, signed so a forged list cannot
+    make it probe a network. Sent only to the authenticated collector, over TLS."""
+    from app.services import network_devices as nds
+
+    dev = db.get(Device, device_id)
+    items = [{"id": nd.id, "host": nd.host, "port": nd.port, "snmp": nds.credentials(nd)} for nd in nds.due_for(db, device_id, dev.org_id)] if dev else []
+    now = dt.datetime.now(dt.timezone.utc)
+    env = {"purpose": NETPOLL_PURPOSE, "device_id": device_id, "devices": items,
+           "issued_at": now.isoformat(), "expires_at": (now + dt.timedelta(minutes=5)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+@router.post("/netpolls/{nd_id}/result")
+def agent_netpoll_result(nd_id: int, device_id: int, payload: dict, request: Request, db: Session = Depends(get_db)):
+    from app.models.models import NetworkDevice
+    from app.services import network_devices as nds
+
+    verify_agent(request, db, device_id)
+    nd = db.get(NetworkDevice, nd_id)
+    if nd is None or nd.collector_id != device_id:
+        raise HTTPException(status_code=404, detail="network device not assigned to this collector")
+    return nds.apply_result(db, nd, payload)

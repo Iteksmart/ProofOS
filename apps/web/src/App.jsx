@@ -16,6 +16,7 @@ import { SoftwarePage } from "./Software";
 import { ConnectorsPanel } from "./Connectors";
 import { SalesPage } from "./Sales";
 import { AccessMapPage } from "./AccessMap";
+import { NetworkDevicesPage } from "./NetworkDevices";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -902,19 +903,20 @@ export default function App() {
     ["audit", "Audit"], ["onboarding", "Onboarding"], ["consulting", "Consulting"],
     ["inventory", "Inventory"], ["integrations", "Integrations"], ["reports", "Reports"],
     ["topology", "Topology"], ["telemetry", "Telemetry"], ["dashboards", "Dashboards"], ["software", "Apps"], ["access", "Access"],
+    ["network", "Network devices"],
     ...(isOperator ? [["sales", "Sales"]] : []),
     ...(["admin", "manager", "auditor"].includes(tokenClaims(authToken).role) ? [["accessmap", "Access map"]] : []),
   ];
   const navGroups = [
     { label: "Workspace", ids: ["dash", "reports", "analytics"] },
-    { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "vms", "patches", "software", "vulnerabilities"] },
+    { label: "Operations", ids: ["devices", "agents", "network", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "vms", "patches", "software", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "audit", "access", "accessmap", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart", "sales"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
   // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
   const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
-    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales", "accessmap"]);
+    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales", "accessmap", "network"]);
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
     .filter((g) => g.items.length);
@@ -1000,10 +1002,11 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software", "sales", "accessmap"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software", "sales", "accessmap", "network"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "sales" && isOperator && <SalesPage api={api} />}
         {view === "accessmap" && <AccessMapPage api={api} />}
+        {view === "network" && <NetworkDevicesPage api={api} canWrite={canWrite} />}
         {view === "integrations" && <><IntegrationsPage api={api} orgId={orgId} apiBase={API} /><ConnectorsPanel api={api} apiBase={API} canWrite={canWrite} /></>}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}

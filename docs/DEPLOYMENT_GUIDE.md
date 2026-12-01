@@ -87,6 +87,17 @@ Pick 3 to 5 machines that represent the fleet: a couple of workstations, a serve
 3. **Monitor**: add checks for your key services (websites, ports, printers, network gear).
 4. **Thresholds**: CPU, memory and disk warning levels.
 
+### Day 3: network devices
+Switches, routers, firewalls, printers and access points are monitored without an agent, through a
+**collector** (an endpoint with the agent at the same site; a server is best).
+1. On each device, enable **SNMP v3** read-only (or v2c where v3 is unavailable) for the collector's IP address.
+   Nothing needs to be opened to the internet: only the collector talks to the devices, and it reports to ProofOS
+   over outbound HTTPS like every agent.
+2. From the collector, run **Network scan** (Devices → the collector → Operations) to find what is on the network.
+3. **Network devices → Found on your network**: tick the switches, firewalls and printers; enter the SNMP details
+   once for all of them; add. Or **Add network device** by address.
+4. Each site needs its own collector. If a collector goes offline, its devices show "collector offline".
+
 ### Day 4: connect your tools (Professional and above)
 **Integrations → Connectors.** Add each service, then **Test**. Credentials are encrypted, belong to your workspace only and are never shown again.
 - **Alerts:** Slack, Teams or PagerDuty.

@@ -163,6 +163,28 @@ proofos-agent lockdown off     # allow again
 
 ---
 
+### 3.9 Network devices (switches, routers, firewalls, printers)
+
+Devices that cannot run an agent are monitored through a **collector**: any endpoint with the agent on the same
+network. **Network devices → Add network device**: choose the collector, enter the addresses (one per line,
+optionally followed by a name), and choose how to read them:
+
+- **SNMP v3 (recommended):** a user, SHA-256 or SHA-1 authentication with its password, and AES privacy with its
+  password. MD5 and DES are not offered because they are not secure.
+- **SNMP v2c:** the community string.
+- **None:** only check that it answers.
+
+On the device, enable SNMP read-only access for the collector's address. Within about 30 seconds ProofOS shows
+the device's name, make and model (recognised from its SNMP identity: Cisco, Juniper, Fortinet, Palo Alto,
+Ubiquiti, MikroTik, HP/Aruba, Huawei, Arista, pfSense, printers and more), uptime, location and every port with
+its state and speed. Devices found by a **network scan** appear under **Found on your network**; tick them and
+add them in one go.
+
+Alerts open on a change and clear by themselves: **not answering** (critical), **SNMP stopped answering** while
+the device still answers (warning), and **a port in use went down** (warning; ports switched off by an
+administrator never alert). ProofOS only reads; it never changes a device's settings. Credentials are stored
+encrypted and are sent only to the collector. Each network device counts as one endpoint.
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

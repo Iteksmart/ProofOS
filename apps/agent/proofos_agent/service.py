@@ -125,6 +125,8 @@ def install(config: pathlib.Path) -> str:
         fd, xml = tempfile.mkstemp(suffix=".xml")
         with os.fdopen(fd, "w", encoding="utf-16") as handle:
             handle.write(windows_task_xml(python, pyz, config))
+        # Stop a running agent first: the task ignores a new start while one runs, so an upgrade would keep the old version.
+        subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True)
         try:
             _run(["schtasks", "/Create", "/TN", TASK, "/XML", xml, "/F"])
         finally:
@@ -141,7 +143,8 @@ def install(config: pathlib.Path) -> str:
     unit = pathlib.Path("/etc/systemd/system/proofos-agent.service")
     unit.write_text(systemd_unit(python, pyz, config), encoding="utf-8")
     _run(["systemctl", "daemon-reload"])
-    _run(["systemctl", "enable", "--now", "proofos-agent.service"])
+    _run(["systemctl", "enable", "proofos-agent.service"])
+    _run(["systemctl", "restart", "proofos-agent.service"])  # restart, not just start: an upgrade must run the new version
     return "Installed and started systemd service proofos-agent."
 
 
