@@ -5,13 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ProofOS by iTechSmart</title>
 <meta name="description" content="ProofOS manages, patches, monitors and secures every endpoint, and keeps a signed, tamper-evident record of every action. Free for up to 25 endpoints.">
-<script>
-// Old links (password reset, single sign-on, Stripe checkout return) still reach the app.
-(function () {
-  var h = location.hash, q = location.search;
-  if (/password_reset|sso_token|portal/.test(h) || /checkout=|sso_token=/.test(q)) location.replace("/app" + q + h);
-})();
-</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
 <style>
@@ -84,20 +77,12 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
   .hero { padding-top: 24px }
 }
 </style>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
 </head>
 <body>
+<div id="site-nav"></div>
 <div class="wrap">
-  <header class="top">
-    <a class="brand" href="/">ProofOS<small>by iTechSmart</small></a>
-    <nav class="links" aria-label="Main">
-      <a class="hide-sm" href="#features">Features</a>
-      <a class="hide-sm" href="#pricing">Pricing</a>
-      <a class="hide-sm" href="/value.html">Value calculator</a>
-      <a href="/app">Sign in</a>
-      <a class="cta small" href="/app">Start free</a>
-    </nav>
-  </header>
-
   <div class="hero">
     <div>
       <span class="eyebrow">IT operations with proof built in</span>
@@ -189,10 +174,7 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
     <details><summary>How do I pay or cancel?</summary><p>Upgrade from inside the app; card payments are handled by Stripe. If you cancel, your workspace returns to the free Community plan and nothing is deleted.</p></details>
   </section>
 
-  <footer>
-    <span>© 2026 iTechSmart Inc. ProofOS.</span>
-    <span><a href="/value.html">Value calculator</a> · <a href="#pricing">Pricing</a> · <a href="/app">Sign in</a></span>
-  </footer>
 </div>
+<div id="site-foot"></div>
 </body>
 </html>

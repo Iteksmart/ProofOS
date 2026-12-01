@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data processing agreement · ProofOS</title>
+<meta name="description" content="The ProofOS data processing agreement for business customers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/legal.css">
+<script src="/site.js" defer></script>
+</head>
+<body>
+<div id="site-nav"></div>
+<main class="legal">
+  <aside class="legal-side" aria-label="Legal pages">
+    <h4>Legal</h4>
+    <ul><li><a href="/terms.html">Terms of service</a></li><li><a href="/privacy.html">Privacy policy</a></li><li><a href="/refunds.html">Refunds and cancellation</a></li><li><a href="/dpa.html" aria-current="page">Data processing agreement</a></li></ul>
+  </aside>
+  <article>
+    <p class="eyebrow">Legal</p>
+    <h1>Data processing agreement</h1>
+    <p class="updated">Last updated 1 December 2026</p>
+    <p class="lede">This Data Processing Agreement ("DPA") forms part of the <a href="/terms.html">Terms of service</a> between the customer ("Controller") and iTechSmart Inc. ("Processor") when ProofOS processes personal data on the customer's behalf. It is designed to meet Article 28 of the EU and UK GDPR and similar laws. Business customers who need a signed copy can request one at <mark class="fill">[legal contact email, e.g. legal@itechsmart.dev]</mark>.</p>
+
+<h2>1. Scope and roles</h2>
+<p>The customer is the controller of personal data in its workspace (users, endpoint data, tickets, contacts, recordings). iTechSmart processes it only to provide ProofOS. Details of the processing are in Annex 1 below.</p>
+
+<h2>2. Instructions</h2>
+<p>We process personal data only on the customer's documented instructions, which are the terms, this DPA and the customer's use and configuration of ProofOS, unless the law requires otherwise, in which case we will tell the customer first if we are allowed to.</p>
+
+<h2>3. Confidentiality</h2>
+<p>Everyone at iTechSmart who can access customer personal data is bound by confidentiality and has access only as far as their job requires. Access is recorded.</p>
+
+<h2>4. Security</h2>
+<p>We maintain the technical and organisational measures in Annex 2 and may improve them, but will not reduce overall protection.</p>
+
+<h2>5. Sub-processors</h2>
+<p>The customer authorises the sub-processors listed in Annex 3. We will give at least 30 days' notice of a new sub-processor by updating this page and emailing account owners. The customer may object on reasonable data protection grounds; if we cannot resolve the objection, the customer may cancel and receive a refund of prepaid fees for the remaining period. We impose data protection terms on each sub-processor at least as protective as this DPA and remain responsible for them.</p>
+
+<h2>6. Helping the customer</h2>
+<p>Taking into account the nature of the processing, we will help the customer respond to data subject requests (ProofOS also provides export and deletion tools), and with security, breach notification, data protection impact assessments and consultations with authorities.</p>
+
+<h2>7. Personal data breaches</h2>
+<p>We will notify the customer without undue delay, and within 48 hours, after becoming aware of a breach affecting its personal data, with the information then available, and keep the customer updated.</p>
+
+<h2>8. Deletion and return</h2>
+<p>When the service ends, the customer may export its data for 30 days. We then delete it, and backups expire on their normal cycle, unless the law requires us to keep it.</p>
+
+<h2>9. Audits</h2>
+<p>We will make available the information needed to show compliance with this DPA, including the signed activity record of the customer's own workspace. If that is not enough, the customer may audit once a year with 30 days' notice, at its own cost, during business hours, under confidentiality.</p>
+
+<h2>10. International transfers</h2>
+<p>Where personal data is transferred from the EEA, UK or Switzerland to a country without an adequacy decision, the parties agree to the European Commission's Standard Contractual Clauses (Module 2, controller to processor) and the UK Addendum, which are incorporated by reference.</p>
+
+<h2>11. Liability and precedence</h2>
+<p>Liability under this DPA is subject to the limits in the terms. If this DPA conflicts with the terms on personal data, this DPA prevails.</p>
+
+<h2>Annex 1: Details of processing</h2>
+<table><tbody>
+<tr><th>Subject matter and duration</th><td>Providing ProofOS for the term of the customer's subscription and the 30-day export period</td></tr>
+<tr><th>Nature and purpose</th><td>Hosting, storing, analysing and transmitting data to manage, secure and support the customer's endpoints and service desk</td></tr>
+<tr><th>Data subjects</th><td>The customer's staff and users, its clients' staff, and people who use managed endpoints</td></tr>
+<tr><th>Categories of data</th><td>Names, emails, phone numbers, user names, IP addresses, device and software details, logs, ticket content, time records, session recordings</td></tr>
+<tr><th>Special categories</th><td>None intended. The customer should not put special-category data into tickets or scripts.</td></tr>
+</tbody></table>
+
+<h2>Annex 2: Security measures</h2>
+<ul>
+<li>Encryption in transit (TLS) for the website, app, API and agent connections; agent commands are signed and verified by the agent.</li>
+<li>Passwords hashed; stored credentials encrypted; secrets kept outside the codebase.</li>
+<li>Role-based access, second-person approval for privileged access and remote sessions, and time-limited elevation.</li>
+<li>Every action recorded in a signed, hash-chained log that shows any alteration.</li>
+<li>Per-visitor rate limits on sign-in; developer API documentation not exposed publicly.</li>
+<li>Automated security checks on each release: dependency vulnerability audits, secret scanning and a software bill of materials.</li>
+<li>Database backups with restore testing.</li>
+</ul>
+
+<h2>Annex 3: Sub-processors</h2>
+<table>
+<thead><tr><th>Sub-processor</th><th>Purpose</th><th>Location</th></tr></thead>
+<tbody>
+<tr><td>Stripe, Inc.</td><td>Payment processing</td><td>United States</td></tr>
+<tr><td>Cloudflare, Inc.</td><td>Network delivery and protection</td><td>Global</td></tr>
+<tr><td>NVIDIA Corporation</td><td>AI model hosting for AI features</td><td>United States</td></tr>
+<tr><td>Google LLC</td><td>Sign-in with Google, only when used</td><td>United States</td></tr>
+<tr><td><mark class="fill">[email delivery provider]</mark></td><td>Account and notification email</td><td><mark class="fill">[location]</mark></td></tr>
+</tbody>
+</table>
+  </article>
+</main>
+<div id="site-foot"></div>
+</body>
+</html>

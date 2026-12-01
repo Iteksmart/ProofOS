@@ -948,3 +948,12 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .connector-tile span { font-size: 12.5px; color: var(--tx-dim); }
 .auth-value-link { text-align: center; margin-top: 18px; font-size: 13px; color: var(--tx-dim); }
 .auth-value-link a { color: var(--acc-text); font-weight: 600; }
+.auth-sitenav { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 16px; padding: 14px 20px; }
+.auth-sitenav-brand { font-weight: 700; font-size: 18px; color: var(--tx, #e5e7eb); text-decoration: none; }
+.auth-sitenav-links { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.auth-sitenav-links a { color: var(--tx-dim); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 6px; }
+.auth-sitenav-links a:hover { color: var(--acc-text); }
+.auth-legal-links { display: flex; gap: 16px; justify-content: center; margin-top: 18px; font-size: 12.5px; }
+.auth-legal-links a { color: var(--tx-dim); text-decoration: none; }
+.auth-legal-links a:hover { color: var(--acc-text); }
+@media (max-width: 560px) { .auth-sitenav { position: static; padding: 0 0 16px; flex-wrap: wrap; } .auth-sitenav-links { margin-left: 0; justify-content: flex-start; } .auth-sitenav-links a { padding: 6px 8px; } }

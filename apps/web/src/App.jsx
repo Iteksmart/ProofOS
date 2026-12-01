@@ -797,7 +797,11 @@ export default function App() {
 
   if (!authToken) {
     return (
-      <div className="auth-shell min-h-screen text-slate-100 flex items-center justify-center p-6">
+      <div className="auth-shell min-h-screen text-slate-100 flex flex-col items-center justify-center p-6 pt-20">
+        <nav className="auth-sitenav" aria-label="Main">
+          <a className="auth-sitenav-brand" href="/">ProofOS</a>
+          <span className="auth-sitenav-links"><a href="/">Home</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/value.html">Value calculator</a></span>
+        </nav>
         <div className="auth-card animate-fade-up p-7 sm:p-8 w-full max-w-md">
           <div className="flex items-center gap-3 mb-7">
             <BrandMark size={42} />
@@ -830,6 +834,7 @@ export default function App() {
               <Field label="Administrator email"><input type="email" autoComplete="email" className={inputCls} value={workspaceAdmin.email} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, email: e.target.value })} placeholder="you@company.com" required /></Field>
               <Field label="Administrator password"><input type="password" autoComplete="new-password" minLength={12} className={inputCls} value={workspaceAdmin.password} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, password: e.target.value })} placeholder="At least 12 characters" required /></Field>
               <p className="text-xs text-slate-400 mt-2">Creates an isolated workspace with the administrator login you choose. Existing workspaces cannot be claimed through setup.</p>
+              <p className="text-xs text-slate-400 mt-2">By creating a workspace you agree to the <a className="underline underline-offset-4 text-violet-300" href="/terms.html" target="_blank" rel="noopener">Terms of service</a> and <a className="underline underline-offset-4 text-violet-300" href="/privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>
               <button type="button" onClick={doBootstrap} disabled={authBusy} className="w-full mt-3 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 py-2.5 rounded-lg font-semibold">{authBusy ? "Creating workspace…" : "Create workspace and sign in"}</button>
             </div>
           </details>
@@ -846,6 +851,7 @@ export default function App() {
           </div>}
           <p className="auth-value-link"><a href="/value.html">See what ProofOS is worth to your business →</a> · Free for up to 25 endpoints</p>
         </div>
+        <p className="auth-legal-links"><a href="/terms.html">Terms</a><a href="/privacy.html">Privacy</a><a href="/refunds.html">Refunds</a><a href="/dpa.html">DPA</a></p>
       </div>
     );
   }
