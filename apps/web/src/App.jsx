@@ -59,22 +59,21 @@ async function api(path, opts = {}) {
 
 function Stat({ label, value, sub }) {
   return (
-    <div className="card hover p-4">
+    <div className="card ops-metric">
       <p className="stat-label">{label}</p>
-      <p className="stat-value mt-2 tabular-nums">{value}</p>
-      {sub && <p className="text-xs text-slate-500 mt-1.5">{sub}</p>}
+      <strong className="tabular-nums">{value}</strong>
+      {sub && <span>{sub}</span>}
     </div>
   );
 }
 
-function Table({ head, children }) {
+function Table({ head, children, empty = "Nothing here yet. Add the first one above." }) {
+  const rows = React.Children.toArray(children).filter(Boolean);
   return (
-    <div className="overflow-x-auto card">
-      <table className="w-full text-sm">
-        <thead className="text-slate-400 text-left border-b border-slate-800">
-          <tr>{head.map((h, i) => <th key={i} className="px-4 py-3 font-medium">{h}</th>)}</tr>
-        </thead>
-        <tbody className="divide-y divide-slate-800">{children}</tbody>
+    <div className="card overflow-x-auto">
+      <table className="ops-table">
+        <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>{rows.length ? rows : <tr><td colSpan={head.length} className="table-empty">{empty}</td></tr>}</tbody>
       </table>
     </div>
   );
@@ -82,26 +81,28 @@ function Table({ head, children }) {
 
 function Panel({ title, onClose, children }) {
   return (
-    <div className="card p-4">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="font-semibold">{title}</h2>
-        {onClose && <button onClick={onClose} className="text-slate-500 hover:text-slate-300 text-sm btn-ghost px-2 py-1 rounded-lg">✕ close</button>}
+    <section className="card ops-section legacy-panel" aria-label={typeof title === "string" ? title : undefined}>
+      <div className="ops-toolbar">
+        <h2 className="ops-section-title">{title}</h2>
+        {onClose && <button onClick={onClose} className="ops-button">Close</button>}
       </div>
       {children}
-    </div>
+    </section>
   );
 }
 
 function Field({ label, children }) {
   return (
-    <label className="block text-xs text-slate-400 mb-1">
-      {label}
-      <div className="mt-1">{children}</div>
+    <label className="field">
+      <span>{label}</span>
+      {children}
     </label>
   );
 }
 
-const inputCls = "w-full input px-3 py-2 text-sm text-slate-100";
+const inputCls = "field-input";
+const TRIGGER_LABELS = { "ticket.opened": "A ticket is opened", "ticket.closed": "A ticket is closed", "device.offline": "An endpoint goes offline" };
+const ACTION_LABELS = { notify: "Notify the team", alert: "Raise an alert", remediate: "Run a fix (script)" };
 
 const ICONS = {
   dash: "M4 4h7v7H4z M13 4h7v4h-7z M13 11h7v9h-7z M4 14h7v6H4z",
@@ -914,6 +915,15 @@ export default function App() {
     patches: "Understand the update backlog and follow each deployment through to its result.",
     ai: "Explore your workspace and propose the next action with operational context.",
     admin: "Manage access, review approvals, and control your workspace.",
+    vault: "Store credentials once. Every reveal is recorded, and engineers need an approved request first.",
+    time: "Log time against work; billable time flows into monthly invoices.",
+    cmdb: "Record the systems and services you run, and how they relate.",
+    vms: "Track virtual machines and the hosts they run on.",
+    onboarding: "A repeatable checklist for bringing a new client on board.",
+    consulting: "Client profiles and consulting projects in one place.",
+    itechsmart: "Status of the connected iTechSmart services.",
+    audit: "Check your workspace against built-in security, compliance and governance controls.",
+    enclaves: "Isolated workspaces on endpoints, suspended automatically when an endpoint fails posture.",
     analytics: "Explore health patterns, activity, and emerging issues across your environment.",
   };
 
@@ -1008,7 +1018,7 @@ export default function App() {
                 <p className="mt-2 text-sm text-slate-400">Register a device to begin monitoring, create a ticket for a service request, or run an audit to see the current governance baseline.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button onClick={() => setView("devices")} className="bg-violet-600 px-4 py-2 rounded-lg text-sm font-semibold">Add first device</button>
+                <button onClick={() => setView("devices")} className="ops-button primary">Add first device</button>
                 <button onClick={() => setView("tickets")} className="btn-ghost px-4 py-2 rounded-lg text-sm">Create ticket</button>
                 <button onClick={() => setView("audit")} className="btn-ghost px-4 py-2 rounded-lg text-sm">Run audit</button>
               </div>
@@ -1157,8 +1167,8 @@ export default function App() {
               {fleetQuery.ignored.length > 0 && <span className="fleet-ignored">Not understood: {fleetQuery.ignored.join(", ")}</span>}
             </div>}
             <div className="device-toolbar flex flex-wrap gap-2">
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="Search hostname…" value={search} onChange={(e) => setSearch(e.target.value)} />
-              <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={deviceTypeFilter} onChange={(e) => setDeviceTypeFilter(e.target.value)}>
+              <input className={inputCls} placeholder="Search hostname…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <select className={inputCls} value={deviceTypeFilter} onChange={(e) => setDeviceTypeFilter(e.target.value)}>
                 <option value="">all types</option>
                 {DEVICE_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
               </select>
@@ -1167,14 +1177,14 @@ export default function App() {
               <span className="device-result-count">{filteredDevices.length} of {devices.length} endpoints</span>
             </div>
             <details className="card device-enrollment"><summary><span className="device-enrollment-icon">+</span><span>Register an endpoint<small>Create a device identity and retrieve its agent enrollment secret.</small></span><span className="device-enrollment-arrow">↗</span></summary><div className="device-enrollment-fields">
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="hostname" value={newDevice.hostname} onChange={(e) => setNewDevice({ ...newDevice, hostname: e.target.value })} />
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="os" value={newDevice.os} onChange={(e) => setNewDevice({ ...newDevice, os: e.target.value })} />
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="ip" value={newDevice.ip} onChange={(e) => setNewDevice({ ...newDevice, ip: e.target.value })} />
-              <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newDevice.device_type} onChange={(e) => setNewDevice({ ...newDevice, device_type: e.target.value })}>
+              <input className={inputCls} placeholder="hostname" value={newDevice.hostname} onChange={(e) => setNewDevice({ ...newDevice, hostname: e.target.value })} />
+              <input className={inputCls} placeholder="os" value={newDevice.os} onChange={(e) => setNewDevice({ ...newDevice, os: e.target.value })} />
+              <input className={inputCls} placeholder="ip" value={newDevice.ip} onChange={(e) => setNewDevice({ ...newDevice, ip: e.target.value })} />
+              <select className={inputCls} value={newDevice.device_type} onChange={(e) => setNewDevice({ ...newDevice, device_type: e.target.value })}>
                 {DEVICE_TYPES.map((t) => <option key={t} value={t}>{t.replace("_", " ")}</option>)}
               </select>
-              {customers.length > 0 && <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" aria-label="Customer" value={newDevice.customer_id} onChange={(e) => setNewDevice({ ...newDevice, customer_id: e.target.value })}><option value="">No customer</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
+              {customers.length > 0 && <select className={inputCls} aria-label="Customer" value={newDevice.customer_id} onChange={(e) => setNewDevice({ ...newDevice, customer_id: e.target.value })}><option value="">No customer</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+              <button className="ops-button primary" onClick={() => runAction(async () => {
                 const j = await api(`/v1/devices`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newDevice, customer_id: newDevice.customer_id ? Number(newDevice.customer_id) : null }) });
                 setNewDevice({ hostname: "", os: "", ip: "", device_type: "workstation", customer_id: "" });
                 setEnrolled(j);
@@ -1244,8 +1254,8 @@ export default function App() {
                 </div>}
                 {devicePanelTab === "overview" && <button className="mb-3 text-xs text-violet-300 hover:underline" onClick={() => { setNewTicket({ title: `${selDevice.hostname}: `, body: "", priority: "normal", device_id: String(selDevice.id) }); setSelDevice(null); setView("tickets"); }}>Create linked incident ticket</button>}
                 {devicePanelTab === "patches" && <div className="mb-3">
-                  <div className="flex items-center justify-between gap-2 mb-2"><h3 className="text-xs text-slate-400">Patch posture</h3><button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(() => api(`/v1/patches/scan?org_id=${orgId}&device_id=${selDevice.id}`, { method: "POST", body: "{}" }), (j) => `Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`)}>Scan for patches</button></div>
-                  {devicePatches.length === 0 ? <p className="text-sm text-slate-500">No patch inventory has been reported for this device. Run a scan to collect it.</p> : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">{devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950"><div><div className="font-medium">{p.name}</div><div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div></div><div className="flex items-center gap-2"><HealthPill status={p.severity} /><span className="text-slate-400">{p.status}</span>{["pending", "failed"].includes(p.status) && <button className="text-violet-300 hover:underline" onClick={() => runAction(async () => { const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }); const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`); setDevicePatches(Array.isArray(refreshed) ? refreshed : []); return deployment; }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`)}>Deploy</button>}{p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}</div></div>)}</div>}
+                  <div className="flex items-center justify-between gap-2 mb-2"><h3 className="text-xs text-slate-400">Patch posture</h3><button className="ops-link" onClick={() => runAction(() => api(`/v1/patches/scan?org_id=${orgId}&device_id=${selDevice.id}`, { method: "POST", body: "{}" }), (j) => `Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`)}>Scan for patches</button></div>
+                  {devicePatches.length === 0 ? <p className="text-sm text-slate-500">No patch inventory has been reported for this device. Run a scan to collect it.</p> : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">{devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950"><div><div className="font-medium">{p.name}</div><div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div></div><div className="flex items-center gap-2"><HealthPill status={p.severity} /><span className="text-slate-400">{p.status}</span>{["pending", "failed"].includes(p.status) && <button className="ops-link" onClick={() => runAction(async () => { const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }); const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`); setDevicePatches(Array.isArray(refreshed) ? refreshed : []); return deployment; }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`)}>Deploy</button>}{p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}</div></div>)}</div>}
                 </div>}
                 {devicePanelTab === "operations" && <><div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
@@ -1255,13 +1265,13 @@ export default function App() {
                   {selDevice.agent_version && <RemoteDesktop api={api} device={selDevice} canWrite={canWrite} isAdmin={["admin", "manager"].includes(claims?.role)} />}
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
-                  <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
-                  <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); })}>Open KVM (VNC)</button>
-                  <button className="text-xs text-sky-400 hover:underline" onClick={() => { if (!window.confirm(`Rotate the agent secret for ${selDevice.hostname}? Any agent using the old secret stops working.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); }, "Agent secret rotated. Copy the new enrollment command above."); }}>Rotate agent secret</button>
-                  <button className="text-xs text-red-400 hover:underline" onClick={() => { if (!window.confirm(`Delete endpoint "${selDevice.hostname}"? Historical proof receipts remain in the ledger.`)) return; runAction(async () => { await api(`/v1/devices/${selDevice.id}`, { method: "DELETE" }); setSelDevice(null); load(); }, `Deleted ${selDevice.hostname}.`); }}>Delete device</button>
+                  <button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
+                  <button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); })}>Open KVM (VNC)</button>
+                  <button className="ops-link" onClick={() => { if (!window.confirm(`Rotate the agent secret for ${selDevice.hostname}? Any agent using the old secret stops working.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); }, "Agent secret rotated. Copy the new enrollment command above."); }}>Rotate agent secret</button>
+                  <button className="ops-link danger" onClick={() => { if (!window.confirm(`Delete endpoint "${selDevice.hostname}"? Historical proof receipts remain in the ledger.`)) return; runAction(async () => { await api(`/v1/devices/${selDevice.id}`, { method: "DELETE" }); setSelDevice(null); load(); }, `Deleted ${selDevice.hostname}.`); }}>Delete device</button>
                 </div>
                 {remoteSession && (
-                  <div className="text-xs bg-slate-950 border border-slate-800 rounded p-2 mb-2 break-all">
+                  <div className="code-block mb-2 break-all">
                     Session #{remoteSession.session_id} ({remoteSession.kind}/{remoteSession.provider}) · token <code>{remoteSession.token}</code>
                     {remoteSession.ws_url && <div>WS: <code>{remoteSession.ws_url}</code></div>}
                     {remoteSession.connect_url && <div>Connect: <a className="text-sky-400 underline" href={remoteSession.connect_url} target="_blank" rel="noreferrer">{remoteSession.connect_url}</a></div>}
@@ -1326,163 +1336,179 @@ export default function App() {
         {view === "monitor" && <MonitorsPanel api={api} devices={devices} canWrite={canWrite} />}
         {view === "monitor" && (
           <>
+            <section className="card ops-section" aria-label="Open alerts">
+              <div className="ops-toolbar"><h2 className="ops-section-title">Open alerts</h2>
+                <small className="ops-muted">{alerts.filter((a) => !a.acked).length} need attention</small></div>
+              {alerts.filter((a) => !a.acked).length === 0 ? <p className="ops-muted">Nothing needs attention. Alerts from monitors, thresholds and offline endpoints appear here.</p>
+                : <Table head={["Severity", "What", "Endpoint", "Seen", ""]}>
+                  {alerts.filter((a) => !a.acked).slice(0, 50).map((a) => (
+                    <tr key={a.id}>
+                      <td><HealthPill status={a.severity} /></td>
+                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}</small></td>
+                      <td>{devices.find((d) => d.id === a.device_id)?.hostname || "—"}</td>
+                      <td><small title={fmtWhen(a.last_seen_at || a.created_at)}>{relative(a.last_seen_at || a.created_at)}</small></td>
+                      <td><button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" }); load(); }, "Alert acknowledged.")}>Acknowledge</button></td>
+                    </tr>
+                  ))}
+                </Table>}
+            </section>
             <ThresholdsPanel api={api} canWrite={canWrite} />
-            <div className="flex flex-wrap gap-2 items-end">
-              <Field label="Device">
-                <select className={inputCls} value={newCheck.device_id} onChange={(e) => setNewCheck({ ...newCheck, device_id: e.target.value })}>
-                  <option value="">— select device —</option>
-                  {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}
-                </select>
-              </Field>
-              <Field label="Kind">
-                <select className={inputCls} value={newCheck.kind} onChange={(e) => setNewCheck({ ...newCheck, kind: e.target.value })}>
-                  <option value="port">port</option><option value="http">http</option><option value="ping">ping</option><option value="snmp">snmp</option>
-                </select>
-              </Field>
-              <Field label="Target (host:port or URL)">
-                <input className={inputCls} placeholder="10.0.0.1:443" value={newCheck.target} onChange={(e) => setNewCheck({ ...newCheck, target: e.target.value })} />
-              </Field>
-              <Field label="Threshold (ms)">
-                <input className={inputCls} placeholder="2000" value={newCheck.threshold_ms} onChange={(e) => setNewCheck({ ...newCheck, threshold_ms: e.target.value })} />
-              </Field>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
-                await api(`/v1/monitor`, { method: "POST", body: JSON.stringify({ org_id: orgId, device_id: Number(newCheck.device_id), kind: newCheck.kind, target: newCheck.target, status: "ok", latency_ms: 0, threshold_ms: Number(newCheck.threshold_ms || 0) }) });
-                load();
-              }, "Monitor check added.")}>Add check</button>
-              <button className="bg-sky-600 px-3 py-2 rounded text-sm" onClick={runChecks}>Run checks for all devices</button>
-            </div>
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="card p-4">
-                <h2 className="font-semibold mb-2">Checks</h2>
-                {monitor.slice(0, 20).map((m) => <p key={m.id} className="text-xs py-1">{m.kind} · device {m.device_id} · {m.target || "—"} · <HealthPill status={m.status} /> · {Number(m.latency_ms).toFixed(1)}ms{Number(m.threshold_ms) > 0 ? ` / ${Number(m.threshold_ms)}ms` : ""}</p>)}
-                {monitor.length === 0 && <p className="text-sm text-slate-500">No checks yet.</p>}
+            {anomalies.length > 0 && <section className="card ops-section" aria-label="Anomalies">
+              <h2 className="ops-section-title">Unusual behaviour</h2>
+              <Table head={["Severity", "Signal", "Where", "Score"]}>
+                {anomalies.map((a) => <tr key={a.id}><td><HealthPill status={a.severity || "elevated"} /></td><td>{a.kind || "anomaly"}</td>
+                  <td>{devices.find((d) => d.id === a.device_id)?.hostname || a.target || "system"}</td><td>{a.score || 0}/100</td></tr>)}
+              </Table>
+            </section>}
+            <details className="card ops-section" open>
+              <summary className="ops-section-title">Recorded checks (manual and agent-reported)</summary>
+              <p className="ops-muted">Most checks belong in <strong>Monitors</strong> above. Use this to record a one-off check result for an endpoint.</p>
+              <div className="form-row flex flex-wrap gap-2 items-end">
+                <Field label="Device">
+                  <select className={inputCls} value={newCheck.device_id} onChange={(e) => setNewCheck({ ...newCheck, device_id: e.target.value })}>
+                    <option value="">Choose endpoint…</option>
+                    {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}
+                  </select>
+                </Field>
+                <Field label="Kind">
+                  <select className={inputCls} value={newCheck.kind} onChange={(e) => setNewCheck({ ...newCheck, kind: e.target.value })}>
+                    <option value="port">TCP port</option><option value="http">HTTP</option><option value="ping">Ping</option><option value="snmp">SNMP</option>
+                  </select>
+                </Field>
+                <Field label="Target (host:port or URL)">
+                  <input className={inputCls} placeholder="10.0.0.1:443" value={newCheck.target} onChange={(e) => setNewCheck({ ...newCheck, target: e.target.value })} />
+                </Field>
+                <Field label="Threshold (ms)">
+                  <input className={inputCls} placeholder="2000" value={newCheck.threshold_ms} onChange={(e) => setNewCheck({ ...newCheck, threshold_ms: e.target.value })} />
+                </Field>
+                <button className="ops-button primary" onClick={() => runAction(async () => {
+                  await api(`/v1/monitor`, { method: "POST", body: JSON.stringify({ org_id: orgId, device_id: Number(newCheck.device_id), kind: newCheck.kind, target: newCheck.target, status: "ok", latency_ms: 0, threshold_ms: Number(newCheck.threshold_ms || 0) }) });
+                  load();
+                }, "Monitor check added.")}>Add check</button>
+                <button className="ops-button" onClick={runChecks}>Run checks for all devices</button>
               </div>
-              <div className="card p-4">
-                <h2 className="font-semibold mb-2">Alerts</h2>
-                {alerts.map((a) => (
-                  <div key={a.id} className="text-xs py-1 flex justify-between">
-                    <span><HealthPill status={a.severity} /> · {a.kind} · {a.message?.slice(0, 80)}</span>
-                    {!a.acked && <button className="text-sky-400" onClick={() => runAction(async () => { await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" }); load(); }, "Alert acknowledged.")}>ACK</button>}
-                  </div>
-                ))}
-                {alerts.length === 0 && <p className="text-sm text-slate-500">No alerts.</p>}
-              </div>
-              <div className="card p-4">
-                <h2 className="font-semibold mb-2">Anomalies</h2>
-                {anomalies.map((a) => (
-                  <div key={a.id} className="text-xs py-1 border-b border-slate-800 flex justify-between items-center gap-2">
-                    <span><HealthPill status={a.severity || "elevated"} /> · {a.kind || "anomaly"} · {a.target || a.device_id || "system"}</span>
-                    <span className="text-slate-500">{a.score || 0}/100</span>
-                  </div>
-                ))}
-                {anomalies.length === 0 && <p className="text-sm text-slate-500">No anomalies detected.</p>}
-              </div>
-            </div>
+              {monitor.length > 0 && <Table head={["Check", "Endpoint", "Status", "Latency"]}>
+                {monitor.slice(0, 30).map((m) => <tr key={m.id}><td>{m.kind}<small>{m.target || "—"}</small></td>
+                  <td>{devices.find((d) => d.id === m.device_id)?.hostname || `#${m.device_id}`}</td><td><HealthPill status={m.status} /></td>
+                  <td>{Number(m.latency_ms).toFixed(1)} ms{Number(m.threshold_ms) > 0 ? <small>limit {Number(m.threshold_ms)} ms</small> : null}</td></tr>)}
+              </Table>}
+            </details>
           </>
         )}
 
         {view === "scripts" && (
           <>
-            <div className="grid md:grid-cols-3 gap-2">
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="name e.g. disk-check" value={newScript.name} onChange={(e) => setNewScript({ ...newScript, name: e.target.value })} />
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="body e.g. echo ok" value={newScript.body} onChange={(e) => setNewScript({ ...newScript, body: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/scripts`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newScript }) }); setNewScript({ name: "", body: "echo ok", version: "1.0.0" }); load(); }, "Script created.")}>Create script</button>
-            </div>
+            <form className="card form-row script-form" aria-label="New script" onSubmit={(e) => { e.preventDefault(); runAction(async () => { await api(`/v1/scripts`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newScript }) }); setNewScript({ name: "", body: "echo ok", version: "1.0.0" }); load(); }, "Script created."); }}>
+              <h2 className="ops-section-title">New script</h2>
+              <Field label="Name"><input className={inputCls} required placeholder="name e.g. disk-check" value={newScript.name} onChange={(e) => setNewScript({ ...newScript, name: e.target.value })} /></Field>
+              <Field label="Script"><textarea className={`${inputCls} mono`} rows={3} required placeholder="body e.g. echo ok" value={newScript.body} onChange={(e) => setNewScript({ ...newScript, body: e.target.value })} /></Field>
+              <button className="ops-button primary" type="submit">Create script</button>
+              <small className="ops-muted script-hint">Tip: a first line of <code>#proofos:shell=powershell</code> (or bash, python) picks the shell.</small>
+            </form>
             {selScript && (
-              <Panel title={`Script · ${selScript.name} (v${selScript.version})`} onClose={() => setSelScript(null)}>
-                <pre className="text-xs bg-slate-950 border border-slate-800 rounded p-3 mb-3 overflow-auto max-h-40">{selScript.body}</pre>
-                <div className="mb-2 flex gap-2">
-                  <span className="text-xs text-slate-400">Run on:</span>
-                  <select className="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs" onChange={(e) => e.target.value && queueRun(selScript.id, Number(e.target.value))} defaultValue="">
-                    <option value="">choose device…</option>
-                    {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}
-                  </select>
+              <Panel title={`${selScript.name} · v${selScript.version}`} onClose={() => setSelScript(null)}>
+                <pre className="code-block">{selScript.body}</pre>
+                <div className="ops-toolbar">
+                  <Field label="Run on an endpoint">
+                    <select className={inputCls} onChange={(e) => { if (e.target.value) { queueRun(selScript.id, Number(e.target.value)); e.target.value = ""; } }} defaultValue="">
+                      <option value="">Choose endpoint…</option>
+                      {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}{d.agent_version ? "" : " (no agent yet)"}</option>)}
+                    </select>
+                  </Field>
                 </div>
-                <h3 className="text-xs text-slate-400 mb-1">Run history</h3>
-                {runs.length === 0 ? <p className="text-xs text-slate-500">No runs yet.</p> : (
-                  <ul className="text-xs divide-y divide-slate-800">
+                <h3 className="ops-section-title">Run history</h3>
+                {runs.length === 0 ? <p className="ops-muted">Not run yet.</p> : (
+                  <Table head={["Run", "Endpoint", "Result", "Finished", ""]}>
                     {runs.slice(0, 20).map((r) => (
-                      <li key={r.id} className="py-1 flex justify-between">
-                        <span>run #{r.id} · device {r.device_id} · {r.status} {r.exit_code != null ? `exit ${r.exit_code}` : ""}</span>
-                        <button className="text-sky-400 hover:underline" onClick={() => viewRun(r.id)}>view output</button>
-                      </li>
+                      <tr key={r.id}>
+                        <td>#{r.id}</td>
+                        <td>{devices.find((d) => d.id === r.device_id)?.hostname || `#${r.device_id}`}</td>
+                        <td><HealthPill status={r.status === "completed" ? (r.exit_code === 0 ? "ok" : "failed") : r.status} />{r.exit_code != null && <small> exit {r.exit_code}</small>}</td>
+                        <td><small>{fmtWhen(r.completed_at)}</small></td>
+                        <td><button className="ops-link" onClick={() => viewRun(r.id)}>View output</button></td>
+                      </tr>
                     ))}
-                  </ul>
+                  </Table>
                 )}
-                {runOutput && <pre className="text-xs bg-slate-950 border border-slate-800 rounded p-3 mt-2 overflow-auto max-h-40">{runOutput}</pre>}
+                {runOutput && <pre className="code-block">{runOutput}</pre>}
               </Panel>
             )}
-            <Table head={["ID", "Name", "Version", "Actions"]}>
+            {scripts.length ? <Table head={["Script", "Version", "Quick run"]}>
               {scripts.map((s) => (
                 <tr key={s.id}>
-                  <td className="px-4 py-3 text-slate-500">#{s.id}</td>
-                  <td className="px-4 py-3 cursor-pointer hover:text-violet-300" onClick={() => openScript(s.id)}>{s.name}</td>
-                  <td className="px-4 py-3">{s.version}</td>
-                  <td className="px-4 py-3">
-                    {devices[0] ? <button className="text-violet-400 text-xs hover:underline" onClick={() => queueRun(s.id, devices[0].id)}>Queue → {devices[0].hostname}</button> : <span className="text-xs text-slate-500">register a device first</span>}
-                  </td>
+                  <td><button type="button" className="ticket-title" onClick={() => openScript(s.id)}>{s.name}</button><small>#{s.id} · {(s.body || "").split("\n")[0].slice(0, 70)}</small></td>
+                  <td>{s.version}</td>
+                  <td>{devices[0] ? <button className="ops-link" onClick={() => queueRun(s.id, devices[0].id)}>Queue → {devices[0].hostname}</button> : <span className="ops-muted">Register an endpoint first</span>}</td>
                 </tr>
               ))}
-            </Table>
-            <p className="text-xs text-slate-500">Agent (`apps/agent`) polls <code>/v1/scripts/runs/pending</code> every 15s and completes runs — every exec is proof-logged.</p>
+            </Table> : <div className="card ops-empty"><h3>No scripts yet</h3><p>Save commands you run often, then run them on any endpoint. Every run is signed and recorded.</p></div>}
           </>
         )}
 
         {view === "automations" && (
           <>
-            <div className="grid md:grid-cols-5 gap-2">
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="name" value={newAutomation.name} onChange={(e) => setNewAutomation({ ...newAutomation, name: e.target.value })} />
-              <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newAutomation.trigger} onChange={(e) => setNewAutomation({ ...newAutomation, trigger: e.target.value })}>
-                <option value="ticket.opened">ticket.opened</option><option value="ticket.closed">ticket.closed</option><option value="device.offline">device.offline</option>
-              </select>
-              <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newAutomation.action} onChange={(e) => setNewAutomation({ ...newAutomation, action: e.target.value })}>
-                <option value="notify">notify</option><option value="alert">alert</option><option value="remediate">remediate</option>
-              </select>
-              {newAutomation.action === "remediate" && (
-                <>
-                  <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newAutomation.autonomy} onChange={(e) => setNewAutomation({ ...newAutomation, autonomy: e.target.value })}>
-                    <option value="manual">manual (escalate)</option><option value="semi">semi (approve)</option><option value="auto">auto</option>
-                  </select>
-                  <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newAutomation.remediation_script_id} onChange={(e) => setNewAutomation({ ...newAutomation, remediation_script_id: e.target.value })}>
-                    <option value="">— remediation script —</option>
-                    {scripts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                </>
-              )}
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder='condition JSON {"field":"priority","op":"eq","value":"urgent"}' value={newAutomation.condition} onChange={(e) => setNewAutomation({ ...newAutomation, condition: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
+            <form className="card form-row automation-form" aria-label="New automation rule" onSubmit={(e) => { e.preventDefault(); runAction(async () => {
                 await api(`/v1/automations`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newAutomation, remediation_script_id: newAutomation.remediation_script_id ? Number(newAutomation.remediation_script_id) : null }) });
                 setNewAutomation({ name: "", trigger: "ticket.opened", action: "notify", condition: "", autonomy: "semi", remediation_script_id: "" });
                 load();
-              }, "Automation rule created.")}>Create rule</button>
-              <button className="bg-sky-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
-                const j = await api(`/v1/automations/simulate`, { method: "POST", body: JSON.stringify({ org_id: orgId, trigger: newAutomation.trigger || "ticket.opened", context: { priority: "urgent" } }) });
-                return j;
-              }, (j) => "Simulation: " + (j.length ? j.map((p) => `${p.name} → ${p.would_fire ? `${p.planned} (blast ${p.blast_radius}, safe path: ${p.safe_path})` : "not fired"}`).join(" | ") : "no matching rules."))}>Simulate</button>
-            </div>
-            <Table head={["ID", "Name", "Trigger", "Action", "Condition", "Enabled"]}>
+              }, "Automation rule created."); }}>
+              <h2 className="ops-section-title">New rule: when something happens, do something</h2>
+              <Field label="Name"><input className={inputCls} required placeholder="name" value={newAutomation.name} onChange={(e) => setNewAutomation({ ...newAutomation, name: e.target.value })} /></Field>
+              <Field label="When">
+                <select className={inputCls} value={newAutomation.trigger} onChange={(e) => setNewAutomation({ ...newAutomation, trigger: e.target.value })}>
+                  {Object.entries(TRIGGER_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </Field>
+              <Field label="Do">
+                <select className={inputCls} value={newAutomation.action} onChange={(e) => setNewAutomation({ ...newAutomation, action: e.target.value })}>
+                  {Object.entries(ACTION_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </Field>
+              {newAutomation.action === "remediate" && (
+                <>
+                  <Field label="Script to run">
+                    <select className={inputCls} value={newAutomation.remediation_script_id} onChange={(e) => setNewAutomation({ ...newAutomation, remediation_script_id: e.target.value })}>
+                      <option value="">Choose a script…</option>
+                      {scripts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="How much autonomy">
+                    <select className={inputCls} value={newAutomation.autonomy} onChange={(e) => setNewAutomation({ ...newAutomation, autonomy: e.target.value })}>
+                      <option value="manual">Suggest only (a person runs it)</option><option value="semi">Ask for approval first</option><option value="auto">Run automatically</option>
+                    </select>
+                  </Field>
+                </>
+              )}
+              <Field label="Only if (optional)"><input className={inputCls} placeholder='condition JSON {"field":"priority","op":"eq","value":"urgent"}' value={newAutomation.condition} onChange={(e) => setNewAutomation({ ...newAutomation, condition: e.target.value })} /></Field>
+              <span className="ops-head-actions">
+                <button className="ops-button primary" type="submit">Create rule</button>
+                <button className="ops-button" type="button" title="Shows what your rules would do for an urgent ticket, without doing it" onClick={() => runAction(async () => {
+                  const j = await api(`/v1/automations/simulate`, { method: "POST", body: JSON.stringify({ org_id: orgId, trigger: newAutomation.trigger || "ticket.opened", context: { priority: "urgent" } }) });
+                  return j;
+                }, (j) => "Simulation: " + (j.length ? j.map((p) => `${p.name} → ${p.would_fire ? `${p.planned} (blast ${p.blast_radius}, safe path: ${p.safe_path})` : "not fired"}`).join(" | ") : "no matching rules."))}>Simulate</button>
+              </span>
+            </form>
+            {automations.length ? <Table head={["Rule", "When", "Do", "Only if", "Status", ""]}>
               {automations.map((a) => (
-                <tr key={a.id}>
-                  <td className="px-4 py-3 text-slate-500">#{a.id}</td>
-                  <td className="px-4 py-3 cursor-pointer hover:text-violet-300" onClick={() => setEditAuto(editAuto?.id === a.id ? null : a)}>{a.name}</td>
-                  <td className="px-4 py-3">{a.trigger}</td>
-                  <td className="px-4 py-3">{a.action}</td>
-                  <td className="px-4 py-3 text-xs text-slate-400">{a.condition || "—"}</td>
-                  <td className="px-4 py-3">
-                    <button className="text-sky-400 text-xs" onClick={() => runAction(async () => { await api(`/v1/automations/${a.id}/toggle`, { method: "PATCH", body: "{}" }); load(); })}>{a.enabled ? "ON (disable)" : "OFF (enable)"}</button>
-                  </td>
+                <tr key={a.id} className={editAuto?.id === a.id ? "selected" : ""}>
+                  <td><button type="button" className="ticket-title" onClick={() => setEditAuto(editAuto?.id === a.id ? null : a)}>{a.name}</button><small>#{a.id}</small></td>
+                  <td>{TRIGGER_LABELS[a.trigger] || a.trigger}</td>
+                  <td>{ACTION_LABELS[a.action] || a.action}{a.action === "remediate" && a.autonomy ? <small>{{ manual: "suggest only", semi: "needs approval", auto: "automatic" }[a.autonomy]}</small> : null}</td>
+                  <td><small>{a.condition || "Always"}</small></td>
+                  <td><HealthPill status={a.enabled ? "online" : "offline"} /></td>
+                  <td><button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/automations/${a.id}/toggle`, { method: "PATCH", body: "{}" }); load(); })}>{a.enabled ? "Turn off" : "Turn on"}</button></td>
                 </tr>
               ))}
-            </Table>
+            </Table> : <div className="card ops-empty"><h3>No rules yet</h3><p>Rules react to events: notify someone when an urgent ticket opens, or run a fix when an endpoint goes offline. Remediation can require approval.</p></div>}
             {editAuto && (
-              <Panel title={`Edit automation #${editAuto.id}`} onClose={() => setEditAuto(null)}>
-                <div className="grid md:grid-cols-4 gap-2">
-                  <input className={inputCls} placeholder="name" value={editAuto.name} onChange={(e) => setEditAuto({ ...editAuto, name: e.target.value })} />
-                  <input className={inputCls} placeholder="trigger" value={editAuto.trigger} onChange={(e) => setEditAuto({ ...editAuto, trigger: e.target.value })} />
-                  <input className={inputCls} placeholder="action" value={editAuto.action} onChange={(e) => setEditAuto({ ...editAuto, action: e.target.value })} />
-                  <input className={inputCls} placeholder="condition" value={editAuto.condition || ""} onChange={(e) => setEditAuto({ ...editAuto, condition: e.target.value })} />
+              <Panel title={`Edit rule · ${editAuto.name}`} onClose={() => setEditAuto(null)}>
+                <div className="form-row grid md:grid-cols-4 gap-2">
+                  <Field label="Name"><input className={inputCls} value={editAuto.name} onChange={(e) => setEditAuto({ ...editAuto, name: e.target.value })} /></Field>
+                  <Field label="When"><select className={inputCls} value={editAuto.trigger} onChange={(e) => setEditAuto({ ...editAuto, trigger: e.target.value })}>{Object.entries(TRIGGER_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                  <Field label="Do"><select className={inputCls} value={editAuto.action} onChange={(e) => setEditAuto({ ...editAuto, action: e.target.value })}>{Object.entries(ACTION_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                  <Field label="Only if"><input className={inputCls} value={editAuto.condition || ""} onChange={(e) => setEditAuto({ ...editAuto, condition: e.target.value })} /></Field>
                 </div>
-                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/automations/${editAuto.id}`, { method: "PATCH", body: JSON.stringify(editAuto) }); setEditAuto(null); load(); }, "Automation rule updated.")}>Save</button>
+                <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/automations/${editAuto.id}`, { method: "PATCH", body: JSON.stringify(editAuto) }); setEditAuto(null); load(); }, "Automation rule updated.")}>Save</button>
               </Panel>
             )}
           </>
@@ -1492,16 +1518,16 @@ export default function App() {
 
         {view === "ai" && (
           <><InvestigationPanel devices={devices} api={api} onApprovals={() => setView("admin")} /><div className="card p-4">
-            <p className="text-sm text-slate-400">Copilot — device risk + ticket triage over live state (heuristic or OpenRouter/OmniRoute). Every query is proof-logged.</p>
+            <h2 className="ops-section-title">Ask about your workspace</h2><p className="ops-muted">Ask in plain English, for example "which endpoints are offline?" or "what is urgent today?". Answers use your live data; every question is recorded.</p>
             <div className="flex gap-2 mt-3">
-              <input className="flex-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm" value={aiQuery} onChange={(e) => setAiQuery(e.target.value)} placeholder="e.g. offline devices" />
-              <button onClick={askAi} className="bg-violet-600 px-4 py-2 rounded text-sm font-semibold">Ask</button>
+              <input aria-label="Question" className={`${inputCls} flex-1`} value={aiQuery} onChange={(e) => setAiQuery(e.target.value)} placeholder="e.g. offline devices" />
+              <button onClick={askAi} className="ops-button primary">Ask</button>
             </div>
             {aiResult?.thinking && <p className="mt-3 text-sm text-slate-500">thinking…</p>}
             {aiResult?.error && <p className="mt-3 text-sm text-red-400">{aiResult.error}</p>}
             {aiResult && !aiResult.thinking && !aiResult.error && (
               <div className="mt-3 space-y-3">
-                <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-sm whitespace-pre-wrap">{aiResult.answer || aiResult.summary || JSON.stringify(aiResult)}</div>
+                <div className="code-block ai-answer">{aiResult.answer || aiResult.summary || JSON.stringify(aiResult)}</div>
                 <div className="text-xs text-slate-500">engine: {aiResult.engine || "?"} · model: {aiResult.model || "—"}</div>
                 <details className="text-xs text-slate-500">
                   <summary className="cursor-pointer">View raw response</summary>
@@ -1513,7 +1539,7 @@ export default function App() {
               <p className="text-sm text-slate-400">AI remediation — proposes an action; a human approves it in <button className="text-sky-400 underline" onClick={() => setView("admin")}>Admin → Approvals</button>.</p>
               <div className="flex gap-2 mt-2">
                 <input className="flex-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-sm" value={proposeQuery} onChange={(e) => setProposeQuery(e.target.value)} placeholder="e.g. disk cleanup / offline devices / apply updates" />
-                <button className="bg-sky-600 px-4 py-2 rounded text-sm font-semibold" onClick={() => runAction(async () => {
+                <button className="ops-button" onClick={() => runAction(async () => {
                   const j = await api(`/v1/ai/propose`, { method: "POST", body: JSON.stringify({ org_id: orgId, query: proposeQuery }) });
                   return j;
                 }, (j) => j.requires_approval ? `AI proposed: ${j.proposed?.reason} — approval #${j.approval_id} awaiting human approval.` : (j.reason || "No action proposed."))}>Propose</button>
@@ -1528,57 +1554,57 @@ export default function App() {
           pushToken={pushToken} setPushToken={setPushToken} pushTokens={pushTokens} pushResult={pushResult} setPushResult={setPushResult} loadPush={loadPush} />}
         {view === "audit" && (
           <>
-            <div className="flex flex-wrap gap-2 items-end">
-              <Field label="Audit kind">
+            <div className="card form-row flex flex-wrap gap-2 items-end">
+              <Field label="What to audit">
                 <select className={inputCls} value={auditKind} onChange={(e) => setAuditKind(e.target.value)}>
-                  {["security", "compliance", "governance", "full"].map((k) => <option key={k} value={k}>{k}</option>)}
+                  {[["security", "Security"], ["compliance", "Compliance"], ["governance", "Governance"], ["full", "Everything"]].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </Field>
-              <button className="bg-violet-600 px-4 py-2 rounded text-sm" onClick={async () => {
+              <button className="ops-button primary" onClick={async () => {
                 try {
                   const j = await api(`/v1/audits/run?org_id=${orgId}&kind=${auditKind}`, { method: "POST", body: "{}" });
                   setAuditResult(j);
                   loadAudits();
                 } catch (e) { setErr(e.message); }
               }}>Run audit</button>
+              <small className="ops-muted">Checks your workspace against built-in controls and rates the result out of 100.</small>
             </div>
             {auditResult && (
               <Panel title={`Audit #${auditResult.audit.id} · score ${auditResult.score}/100`} onClose={() => setAuditResult(null)}>
-                <p className="text-sm text-slate-300 mb-2">{auditResult.audit.summary}</p>
-                <button className="text-xs text-sky-400 hover:underline mb-2" onClick={() => downloadPdf(auditResult.audit.id)}>Download PDF report</button>
-                <Table head={["Category", "Severity", "Finding", "Detail"]}>
+                <p className="ops-muted">{auditResult.audit.summary}</p>
+                <span><button className="ops-button" onClick={() => downloadPdf(auditResult.audit.id)}>Download PDF report</button></span>
+                <Table head={["Severity", "Finding", "Area", "Detail"]}>
                   {auditResult.findings.map((f) => (
                     <tr key={f.id}>
-                      <td className="px-4 py-2">{f.category}</td>
-                      <td className="px-4 py-2"><HealthPill status={f.severity} /></td>
-                      <td className="px-4 py-2">{f.title}</td>
-                      <td className="px-4 py-2 text-xs text-slate-400">{f.detail}</td>
+                      <td><HealthPill status={f.severity} /></td>
+                      <td><strong>{f.title}</strong></td>
+                      <td>{f.category}</td>
+                      <td><small>{f.detail}</small></td>
                     </tr>
                   ))}
                 </Table>
               </Panel>
             )}
-            <Table head={["ID", "Kind", "Score", "Date", "Report"]}>
+            {audits.length ? <Table head={["Audit", "Score", "When", ""]}>
               {audits.map((a) => (
                 <tr key={a.id}>
-                  <td className="px-4 py-3 text-slate-500">#{a.id}</td>
-                  <td className="px-4 py-3">{a.kind}</td>
-                  <td className="px-4 py-3">{a.score}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{fmtWhen(a.created_at)}</td>
-                  <td className="px-4 py-3"><button className="text-sky-400 text-xs hover:underline" onClick={() => downloadPdf(a.id)}>PDF</button></td>
+                  <td>{a.kind[0].toUpperCase() + a.kind.slice(1)}<small>#{a.id}</small></td>
+                  <td><HealthPill status={a.score >= 80 ? "ok" : a.score >= 60 ? "warning" : "critical"} /> {Math.round(a.score)}/100</td>
+                  <td><small>{fmtWhen(a.created_at)}</small></td>
+                  <td><button className="ops-link" onClick={() => downloadPdf(a.id)}>PDF report</button></td>
                 </tr>
               ))}
-            </Table>
+            </Table> : <div className="card ops-empty"><h3>No audits yet</h3><p>Run one above to get a scored report you can share.</p></div>}
           </>
         )}
 
         {view === "onboarding" && (
           <>
-            <div className="flex items-center gap-3">
-              <h2 className="font-semibold">Client onboarding</h2>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/onboarding/init?org_id=${orgId}`, { method: "POST", body: "{}" }); loadOnboarding(); }, "Onboarding checklist initialized.")}>Init checklist</button>
+            <div className="card form-row ops-toolbar">
+              <div><h2 className="ops-section-title">Client onboarding</h2><p className="ops-muted">A standard checklist for bringing a new client on board. Tick steps as you go.</p></div>
+              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/onboarding/init?org_id=${orgId}`, { method: "POST", body: "{}" }); loadOnboarding(); }, "Onboarding checklist initialized.")}>Init checklist</button>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
+            <div className="card checklist">
               {steps.map((s, i) => (
                 <div key={s.id} className="px-4 py-3 flex items-start gap-3">
                   <button className={`mt-0.5 w-5 h-5 rounded border ${s.done ? "bg-violet-600 border-violet-500" : "border-slate-600"}`} onClick={() => runAction(async () => { await api(`/v1/onboarding/${s.id}/toggle`, { method: "POST", body: "{}" }); loadOnboarding(); })}>{s.done ? "✓" : ""}</button>
@@ -1610,7 +1636,7 @@ export default function App() {
                   </Field>
                   <Field label="Notes"><input className={inputCls} value={profileForm.notes} onChange={(e) => setProfileForm({ ...profileForm, notes: e.target.value })} /></Field>
                 </div>
-                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(() => api(`/v1/consulting/profile?org_id=${orgId}`, { method: "POST", body: JSON.stringify(profileForm) }), "Profile saved.")}>Save profile</button>
+                <button className="mt-2 ops-button primary" onClick={() => runAction(() => api(`/v1/consulting/profile?org_id=${orgId}`, { method: "POST", body: JSON.stringify(profileForm) }), "Profile saved.")}>Save profile</button>
               </div>
               <div className="card p-4">
                 <h2 className="font-semibold mb-3">New project</h2>
@@ -1621,7 +1647,7 @@ export default function App() {
                     {["planning", "active", "on_hold", "done"].map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
                   </select>
                 </Field>
-                <button className="mt-2 bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/consulting/projects`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newProject }) }); setNewProject({ name: "", description: "", status: "planning" }); loadConsulting(); }, "Project created.")}>Create project</button>
+                <button className="mt-2 ops-button primary" onClick={() => runAction(async () => { await api(`/v1/consulting/projects`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newProject }) }); setNewProject({ name: "", description: "", status: "planning" }); loadConsulting(); }, "Project created.")}>Create project</button>
               </div>
             </div>
             <Table head={["ID", "Project", "Status", "Description"]}>
@@ -1638,13 +1664,13 @@ export default function App() {
         )}
         {view === "cmdb" && (
           <>
-            <div className="grid md:grid-cols-4 gap-2">
-              <input className={inputCls} placeholder="name" value={newCi.name} onChange={(e) => setNewCi({ ...newCi, name: e.target.value })} />
+            <div className="card form-row grid md:grid-cols-4 gap-2">
+              <Field label="Name"><input className={inputCls} placeholder="name" value={newCi.name} onChange={(e) => setNewCi({ ...newCi, name: e.target.value })} /></Field>
               <select className={inputCls} value={newCi.ci_type} onChange={(e) => setNewCi({ ...newCi, ci_type: e.target.value })}>
                 {["server", "switch", "application", "service", "database", "network", "other"].map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
               <input className={inputCls} placeholder='attributes JSON e.g. {"location":"DC1"}' value={newCi.attributes} onChange={(e) => setNewCi({ ...newCi, attributes: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/cmdb`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newCi }) }); setNewCi({ name: "", ci_type: "server", status: "operational", description: "", attributes: "{}" }); loadCmdb(); }, "Configuration item added.")}>Add CI</button>
+              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/cmdb`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newCi }) }); setNewCi({ name: "", ci_type: "server", status: "operational", description: "", attributes: "{}" }); loadCmdb(); }, "Configuration item added.")}>Add CI</button>
             </div>
             <Table head={["ID", "Name", "Type", "Status", "Description"]}>
               {cis.map((c) => (
@@ -1662,11 +1688,11 @@ export default function App() {
 
         {view === "knowledge" && (
           <>
-            <div className="grid md:grid-cols-4 gap-2">
-              <input className={inputCls} placeholder="Search title/body/tags" value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && loadKb()} />
-              <input className={inputCls} placeholder="title" value={newArticle.title} onChange={(e) => setNewArticle({ ...newArticle, title: e.target.value })} />
-              <input className={inputCls} placeholder="category" value={newArticle.category} onChange={(e) => setNewArticle({ ...newArticle, category: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/knowledge`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newArticle }) }); setNewArticle({ title: "", body: "", category: "general", tags: "" }); loadKb(); }, "Article published.")}>Add article</button>
+            <div className="card form-row grid md:grid-cols-4 gap-2">
+              <Field label="Search articles"><input className={inputCls} placeholder="Search title/body/tags" value={kbSearch} onChange={(e) => setKbSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && loadKb()} /></Field>
+              <Field label="Article title"><input className={inputCls} placeholder="title" value={newArticle.title} onChange={(e) => setNewArticle({ ...newArticle, title: e.target.value })} /></Field>
+              <Field label="Category"><input className={inputCls} placeholder="category" value={newArticle.category} onChange={(e) => setNewArticle({ ...newArticle, category: e.target.value })} /></Field>
+              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/knowledge`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newArticle }) }); setNewArticle({ title: "", body: "", category: "general", tags: "" }); loadKb(); }, "Article published.")}>Add article</button>
             </div>
             {articles.map((a) => (
               <details key={a.id} className="card p-4">
@@ -1680,15 +1706,15 @@ export default function App() {
 
         {view === "vault" && (
           <>
-            <div className="grid md:grid-cols-4 gap-2">
-              <input className={inputCls} placeholder="name" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} />
-              <input type="password" className={inputCls} placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} />
-              <input className={inputCls} placeholder="category" value={newSecret.category} onChange={(e) => setNewSecret({ ...newSecret, category: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/secrets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newSecret }) }); setNewSecret({ name: "", value: "", category: "general", notes: "" }); loadVault(); }, "Secret stored in vault.")}>Store secret</button>
+            <div className="card form-row grid md:grid-cols-4 gap-2">
+              <Field label="Name"><input className={inputCls} placeholder="name" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} /></Field>
+              <Field label="Secret value"><input type="password" className={inputCls} placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} /></Field>
+              <Field label="Category"><input className={inputCls} placeholder="category" value={newSecret.category} onChange={(e) => setNewSecret({ ...newSecret, category: e.target.value })} /></Field>
+              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/secrets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newSecret }) }); setNewSecret({ name: "", value: "", category: "general", notes: "" }); loadVault(); }, "Secret stored in vault.")}>Store secret</button>
             </div>
             {revealed && (
               <Panel title={`Revealed · ${revealed.name}`} onClose={() => setRevealed(null)}>
-                <pre className="text-xs bg-slate-950 border border-slate-800 rounded p-3 overflow-auto">{revealed.value}</pre>
+                <pre className="code-block overflow-auto">{revealed.value}</pre>
                 <p className="text-xs text-slate-500 mt-1">Reveal is audited (proof-logged).</p>
               </Panel>
             )}
@@ -1699,7 +1725,7 @@ export default function App() {
                   <td className="px-4 py-3">{s.name}</td>
                   <td className="px-4 py-3">{s.category}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">{s.notes}</td>
-                  <td className="px-4 py-3"><button className="text-sky-400 text-xs hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); })}>Reveal</button></td>
+                  <td className="px-4 py-3"><button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); })}>Reveal</button></td>
                 </tr>
               ))}
             </Table>
@@ -1710,13 +1736,13 @@ export default function App() {
 
         {view === "time" && (
           <>
-            <div className="flex flex-wrap gap-2 items-end">
+            <div className="card form-row flex flex-wrap gap-2 items-end">
               <Field label="Minutes"><input className={inputCls} value={newEntry.minutes} onChange={(e) => setNewEntry({ ...newEntry, minutes: e.target.value })} /></Field>
               <Field label="Notes"><input className={inputCls} value={newEntry.notes} onChange={(e) => setNewEntry({ ...newEntry, notes: e.target.value })} /></Field>
-              <label className="text-xs text-slate-400 mb-2"><input type="checkbox" checked={newEntry.billable} onChange={(e) => setNewEntry({ ...newEntry, billable: e.target.checked })} /> Billable</label>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm mb-2" onClick={() => runAction(async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable }) }); setNewEntry({ minutes: "", notes: "", billable: true }); loadTime(); }, "Time entry logged.")}>Log time</button>
+              <label className="check-inline"><input type="checkbox" checked={newEntry.billable} onChange={(e) => setNewEntry({ ...newEntry, billable: e.target.checked })} /> Billable</label>
+              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable }) }); setNewEntry({ minutes: "", notes: "", billable: true }); loadTime(); }, "Time entry logged.")}>Log time</button>
             </div>
-            {timeSummary && <p className="text-sm text-slate-400">Total {timeSummary.total_hours}h · Billable {timeSummary.billable_hours}h · {timeSummary.entries} entries</p>}
+            {timeSummary && <div className="ops-metrics">{[["Total", `${timeSummary.total_hours} h`, "All logged time"], ["Billable", `${timeSummary.billable_hours} h`, "Goes on invoices"], ["Entries", timeSummary.entries, "Time records"]].map(([l, v, d]) => <div key={l} className="card ops-metric"><p className="stat-label">{l}</p><strong>{v}</strong><span>{d}</span></div>)}</div>}
             <Table head={["ID", "Minutes", "Notes", "Billable", "Date"]}>
               {entries.map((e) => (
                 <tr key={e.id}>
@@ -1763,7 +1789,7 @@ export default function App() {
             <div className="card p-4">
               <h2 className="font-semibold mb-2">Seal a ProofOS receipt on ProofLink Plus</h2>
               <p className="text-xs text-slate-500 mb-2">Bridges ProofOS → iTechSmart ProofLink Plus (write requires ITECHSMART_API_KEY).</p>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => {
+              <button className="ops-button primary" onClick={() => {
                 if (!proofs[0]) { setErr("No ProofOS receipts yet."); return; }
                 runAction(() => api(`/v1/itechsmart/seal`, { method: "POST", body: JSON.stringify({ proof_id: proofs[0].id }) }), (j) => "Seal result: " + JSON.stringify(j.result || j));
               }}>Seal latest proof</button>
@@ -1772,8 +1798,8 @@ export default function App() {
         )}
         {view === "vms" && (
           <>
-            <div className="grid md:grid-cols-6 gap-2">
-              <input className={inputCls} placeholder="VM name" value={newVm.name} onChange={(e) => setNewVm({ ...newVm, name: e.target.value })} />
+            <div className="card form-row grid md:grid-cols-6 gap-2">
+              <Field label="VM name"><input className={inputCls} placeholder="VM name" value={newVm.name} onChange={(e) => setNewVm({ ...newVm, name: e.target.value })} /></Field>
               <select className={inputCls} value={newVm.host_id} onChange={(e) => setNewVm({ ...newVm, host_id: e.target.value })}>
                 <option value="">— host —</option>
                 {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}
@@ -1781,9 +1807,9 @@ export default function App() {
               <select className={inputCls} value={newVm.hypervisor} onChange={(e) => setNewVm({ ...newVm, hypervisor: e.target.value })}>
                 {["hyper-v", "libvirt", "vmware", "qemu", "other"].map((h) => <option key={h} value={h}>{h}</option>)}
               </select>
-              <input className={inputCls} placeholder="vCPU" value={newVm.vcpu} onChange={(e) => setNewVm({ ...newVm, vcpu: e.target.value })} />
-              <input className={inputCls} placeholder="memory MB" value={newVm.memory_mb} onChange={(e) => setNewVm({ ...newVm, memory_mb: e.target.value })} />
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
+              <Field label="vCPU"><input className={inputCls} placeholder="vCPU" value={newVm.vcpu} onChange={(e) => setNewVm({ ...newVm, vcpu: e.target.value })} /></Field>
+              <Field label="Memory (MB)"><input className={inputCls} placeholder="memory MB" value={newVm.memory_mb} onChange={(e) => setNewVm({ ...newVm, memory_mb: e.target.value })} /></Field>
+              <button className="ops-button primary" onClick={() => runAction(async () => {
                 await api(`/v1/vms`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newVm, host_id: Number(newVm.host_id), vcpu: Number(newVm.vcpu || 0), memory_mb: Number(newVm.memory_mb || 0) }) });
                 setNewVm({ name: "", host_id: "", hypervisor: "hyper-v", vcpu: "", memory_mb: "" });
                 loadVms();
@@ -1799,9 +1825,9 @@ export default function App() {
                   <td className="px-4 py-3">{v.vcpu}</td>
                   <td className="px-4 py-3">{v.memory_mb}</td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
-                    <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/start`, { method: "POST", body: "{}" }); loadVms(); }, `Started ${v.name}.`)}>Start</button>
+                    <button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/start`, { method: "POST", body: "{}" }); loadVms(); }, `Started ${v.name}.`)}>Start</button>
                     <button className="text-amber-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/stop`, { method: "POST", body: "{}" }); loadVms(); }, `Stopped ${v.name}.`)}>Stop</button>
-                    <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/restart`, { method: "POST", body: "{}" }); loadVms(); }, `Restarted ${v.name}.`)}>Restart</button>
+                    <button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/vms/${v.id}/restart`, { method: "POST", body: "{}" }); loadVms(); }, `Restarted ${v.name}.`)}>Restart</button>
                   </td>
                 </tr>
               ))}
@@ -1824,7 +1850,7 @@ export default function App() {
               <select className={inputCls} value={newPatch.severity} onChange={(e) => setNewPatch({ ...newPatch, severity: e.target.value })}>
                 {["critical", "important", "moderate", "low"].map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
-              <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
+              <button className="ops-button primary" onClick={() => runAction(async () => {
                 await api(`/v1/patches`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newPatch, device_id: Number(newPatch.device_id) }) });
                 setNewPatch({ name: "", device_id: "", category: "security", severity: "moderate", available_version: "" });
                 loadPatches();
@@ -1853,7 +1879,7 @@ export default function App() {
                     setEnclaveKey(j.enclave_key);
                     loadEnclaves();
                   }, "Secure workspace provisioned.")}>Provision workspace</button>
-                  {enclaveKey && <div className="text-xs bg-slate-950 border border-slate-800 rounded p-2 break-all">Enclave key (shown once — store it with the agent): <code>{enclaveKey}</code></div>}
+                  {enclaveKey && <div className="code-block break-all">Enclave key (shown once — store it with the agent): <code>{enclaveKey}</code></div>}
                 </div>
               </div>
               <div className="card p-4">
@@ -1891,7 +1917,7 @@ export default function App() {
                   <td className="px-4 py-3"><HealthPill status={e.status} /></td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
                     {e.status !== "suspended" && <button className="text-amber-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "suspended" }) }); loadEnclaves(); })}>Suspend</button>}
-                    {e.status === "suspended" && <button className="text-emerald-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) }); loadEnclaves(); })}>Resume</button>}
+                    {e.status === "suspended" && <button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/enclaves/${e.id}`, { method: "PATCH", body: JSON.stringify({ status: "active" }) }); loadEnclaves(); })}>Resume</button>}
                   </td>
                 </tr>
               ))}

@@ -68,7 +68,7 @@ test("devices: register, search, open, run command", async ({ page }) => {
   await page.getByRole("button", { name: "Register" }).click();
   await expect(page.getByText("ui-ws-01").first()).toBeVisible({ timeout: 15000 });
   // close the enrollment panel so the table is the only "ui-ws-01"
-  await page.getByRole("button", { name: "✕ close" }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).first().click();
   // search
   await page.getByPlaceholder("Search hostname…").fill("ui-ws");
   await expect(page.getByText("ui-ws-01").first()).toBeVisible();
