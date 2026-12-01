@@ -14,11 +14,13 @@ Tick items as they are done. Nothing here should be pasted into chat: secrets go
 - [x] License server secured: admin token for issuing and revoking, Ed25519-signed licenses, loopback-only port, licenses and signing key on a persistent folder (`D:/itechsmart-rebuild/license-server`).
 - [x] 14 release gates (tests, migrations, audits, SBOM, end-to-end).
 
+- [x] Stripe products in the live itechsmart.dev account (30 Nov 2026): ProofOS Essentials `prod_Vj9VLcld6oRdvk`, Professional `prod_Vj9VodPJ1K3W5X`, Assured `prod_Vj9VT36wlhDtGx`, each with per-endpoint monthly and yearly prices (lookup keys `proofos_<plan>_monthly` / `_yearly`). Checkout charges the ProofOS quote against these products.
+
 ## Only you can do (in this order)
 
-1. **Stripe account.** Create it at stripe.com in your company's name and finish verification (bank account, tax details).
-2. **Stripe keys.** In Stripe → Developers → API keys, copy the *secret* key into `proofos.env` yourself:
-   `STRIPE_SECRET_KEY=sk_live_...` (use `sk_test_...` first to rehearse with Stripe's test cards).
+1. **Stripe account.** Done: itechsmart.dev is verified with charges and payouts on. Check the legal entity under Settings → Business (it currently reads as a sole proprietorship, "Insight Warehouse") matches the company that sells ProofOS.
+2. **Stripe key.** In Stripe → Developers → API keys, create a *restricted* key (write: Checkout Sessions; read: Customers, Subscriptions, Products, Prices) and put it in `proofos.env` yourself:
+   `STRIPE_SECRET_KEY=rk_live_...`. Rehearse first in a Stripe sandbox if you can.
 3. **Stripe webhook.** Stripe → Developers → Webhooks → Add endpoint:
    `https://<your ProofOS domain>/v1/plans/stripe/webhook`, events `checkout.session.completed`,
    `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`. Copy its signing secret into

@@ -92,6 +92,7 @@ def test_checkout_and_webhooks(auth_client, monkeypatch):
     assert r.status_code == 200 and r.json()["url"].startswith("https://checkout.stripe.com/")
     assert sent["data"]["line_items[0][price_data][unit_amount]"] == "15000"  # 30 x $5
     assert sent["data"]["metadata[org_id]"] == str(org_id) and sent["data"]["mode"] == "subscription"
+    assert sent["data"]["line_items[0][price_data][product]"] == "prod_Vj9VodPJ1K3W5X"  # the live ProofOS Professional product
 
     monkeypatch.setattr(licensing, "issue_license", lambda *a, **k: _token(plan="professional", endpoints=30, days=38))
     done = {"type": "checkout.session.completed", "data": {"object": {"client_reference_id": str(org_id), "customer": "cus_1",

@@ -96,6 +96,12 @@ def issue_license(org_name: str, plan: str, endpoints: int, months: int, referen
 # ----------------------------------------------------------------------------- Stripe
 
 STRIPE_API = "https://api.stripe.com/v1"
+# ProofOS products in the iTechSmart Stripe account (itechsmart_key proofos_*). Override with PROOFOS_STRIPE_PRODUCT_<PLAN>.
+STRIPE_PRODUCTS = {"essentials": "prod_Vj9VLcld6oRdvk", "professional": "prod_Vj9VodPJ1K3W5X", "assured": "prod_Vj9VT36wlhDtGx"}
+
+
+def stripe_product(plan: str) -> str:
+    return os.getenv(f"PROOFOS_STRIPE_PRODUCT_{plan.upper()}", STRIPE_PRODUCTS.get(plan, ""))
 
 
 def stripe_configured() -> bool:
@@ -116,7 +122,9 @@ def create_checkout(org_id: int, org_name: str, email: str, plan: str, endpoints
         "line_items[0][price_data][currency]": "usd",
         "line_items[0][price_data][unit_amount]": str(amount_cents),
         "line_items[0][price_data][recurring][interval]": "year" if annual else "month",
-        "line_items[0][price_data][product_data][name]": f"ProofOS {plans.PLANS[plan]['name']} — {endpoints} endpoints",
+        **({"line_items[0][price_data][product]": stripe_product(plan)} if stripe_product(plan)
+           else {"line_items[0][price_data][product_data][name]": f"ProofOS {plans.PLANS[plan]['name']}"}),
+        "subscription_data[description]": f"ProofOS {plans.PLANS[plan]['name']} for {endpoints} endpoints",
         "metadata[org_id]": str(org_id), "metadata[plan]": plan, "metadata[endpoints]": str(endpoints),
         "metadata[annual]": "1" if annual else "0",
         "subscription_data[metadata][org_id]": str(org_id), "subscription_data[metadata][plan]": plan,
