@@ -1,4 +1,4 @@
-# ProofOS feature ratings and improvement notes — 30 November 2026
+# ProofOS feature ratings and improvement notes — 1 December 2026
 
 Every feature in the product, rated 1–10 against what an MSP or internal IT team
 would expect from Atera, NinjaOne, ServiceNow or Datadog for the same job.
@@ -26,6 +26,27 @@ the development host. They are not a benchmark or a customer survey.
 | Ease of use | **8.5** | 7 → 8.5 (setup guide, shorter sidebar, honest device states, Tickets and Admin redesigned, user guide) |
 | Scale, maturity, certifications | **5** | 3 → 5 (multi-process, 10,000-device test, SBOM, locked builds, SOC 2 map) |
 | **Average** | **8.3** | 7.5 → 8.3 (twelve areas) |
+
+## Launch readiness — 1 December 2026
+
+Checked on the live public site, `https://proofos.itechsmart.dev`, with `scripts/launch_smoke.py` (25 of 25 passed), plus 194 API tests, 23 browser end-to-end tests and all 13 release gates.
+
+| Area | Score | Evidence and what is left |
+| --- | :-: | --- |
+| Public website (home, features, pricing, FAQ) | 8 | Shared header and footer on every page, phone menu, no sideways scroll at 375 px, light and dark. For 9: screenshots or a short product video, and customer logos once there are customers. |
+| Value calculator | 8 | Was broken on the live site (inline script blocked by the security policy); fixed and verified live. |
+| Sign-up, sign-in, workspace isolation | 8 | Live: new workspace on Community, wrong password refused, another tenant gets 404. Password-reset email needs SMTP. |
+| Plans, checkout and billing | 8 | Live Stripe key (restricted), real checkout session created, forged webhook refused, signed webhook accepted, paid subscriptions grow with endpoints (prorated). Not yet rehearsed with a real card. |
+| Legal pages | 7 | Terms, privacy, refunds and DPA live with company details. Need a lawyer's review and a street address. |
+| Production configuration | 8 | `ENV=production` with every production check passing; strong database passwords; proof chain still verifies. |
+| AI features through Nemotron | 8 | Security review 5 of 5 live runs answered by Nemotron after the fix (it had been falling back to rules); copilot answers directly. |
+| Agents reach the server from anywhere | 8 | Install commands use the public address; a real agent enrolled through Cloudflare earlier. No agents are connected right now. Signed MSI/pkg installers still to do. |
+
+**Still under 7, and why code alone cannot fix them**
+- **Load and scale (6):** 10,000 simulated devices passed on this PC. Reaching 7 needs a second server for a PostgreSQL replica and a failover test.
+- **Certifications and customers (2):** needs an auditor (SOC 2) and real customers. The readiness map is in `docs/SOC2_READINESS.md`.
+
+**Owner actions before taking money:** SMTP details, Stripe business name ("Insight Warehouse" today), lawyer review of the legal pages, a Backblaze lifecycle rule to delete backups after 30 days, and one rehearsed sale with a real card.
 
 ## Endpoint management and RMM
 
@@ -103,7 +124,7 @@ the development host. They are not a benchmark or a customer survey.
 | Secure workspaces (enclaves) with auto suspend/resume | 7 | Show the user why access was suspended and what to fix. |
 | Just-in-time access grants (command, vault, terminal) | 8 | Credential injection so engineers never see secrets; scheduled grants. |
 | Vault | 7 | Automatic secret rotation for common systems (AD, local admin). |
-| Vulnerability matching (OSV) | 6 | Add exploit-known (CISA KEV) priority and patch linkage. |
+| Vulnerability matching (OSV + CISA KEV) | 7.5 | Advisories on CISA's Known Exploited Vulnerabilities list are flagged, counted and listed first, with the federal fix-by date and ransomware use; filter to exploited only; the AI security review ranks them first. Catalogue fetched daily with an offline fallback (live: catalogue 2026.11.30). Pending patches shown beside findings. For 9: Windows and macOS coverage (Linux distributions only today) and one-click fix through a staged rollout. |
 | Kill switch | 8 | Scope by customer or device group, not only global. |
 | SSO (SAML, Google) | 7 | Add SCIM user provisioning and OIDC. |
 
@@ -120,8 +141,8 @@ the development host. They are not a benchmark or a customer survey.
 
 | Feature | Score | Notes for improvement |
 | --- | :-: | --- |
-| Copilot and ticket assist | 7 | Cite the telemetry and proof records used in each answer. |
-| Investigations and probable cause | 6 | Correlate recent changes and deploys with incidents; publish a fault benchmark (top-1 and top-3 accuracy). |
+| Copilot and ticket assist | 7.5 | Nemotron now answers directly ("detailed thinking off"): its visible reasoning had been leaking into answers and using up the length limit. Cite the telemetry and proof records used in each answer. |
+| Investigations and probable cause | 7 | Every investigation now lists what was changed on the endpoint in the last 72 hours (patches, scripts, commands, rollouts, changes, remote sessions) straight from the signed record, and puts changes made in the 6 hours before the first alert first, with their proof IDs. For 9: publish a fault benchmark (top-1 and top-3 accuracy) and correlate across dependent services. |
 | Remediation with approval and recovery checks | 7 | Typed runbooks with mandatory verification and automatic rollback. |
 | Recovery probes | 8 | Link probe results to SLOs. |
 

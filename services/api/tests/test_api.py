@@ -1377,3 +1377,29 @@ def test_monitor_threshold_latency_raises_warning_alert(auth_client):
     assert chk.status_code == 201, chk.text
     alerts = client.get(f"/v1/monitor/alerts?org_id={org_id}").json()
     assert any(a["severity"] == "warning" and "exceeded threshold" in a["message"] for a in alerts)
+
+
+def test_investigation_puts_recent_changes_first(auth_client, monkeypatch):
+    import datetime as dt
+
+    from app.core.db import SessionLocal
+    from app.core.proof import emit
+    from app.models.models import Alert
+
+    client, org_id, _ = auth_client
+    dev = client.post("/v1/devices", json={"org_id": org_id, "hostname": "rca-host", "os": "Linux"}).json()
+    other = client.post("/v1/devices", json={"org_id": org_id, "hostname": "rca-other", "os": "Linux"}).json()
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)
+    with SessionLocal() as db:
+        emit(db, "patch.deployed", {"device_id": dev["id"], "patch": "nginx 1.24.0-2"}, {"actor_id": "tech@example.com"},
+             {"org_id": org_id, "device_id": dev["id"]}, {"reason": "ring 2 rollout"})
+        emit(db, "script.queued", {"device_id": other["id"]}, {"actor_id": "tech@example.com"}, {"org_id": org_id, "device_id": other["id"]}, {"reason": "other host"})
+        db.add(Alert(org_id=org_id, device_id=dev["id"], kind="http", severity="critical", message="site down",
+                     created_at=dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=20)))
+        db.commit()
+    body = client.post(f"/v1/ai/investigate/{dev['id']}", json={}).json()
+    changes = body["evidence"]["recent_changes"]
+    assert [c["what"] for c in changes] == ["patch.deployed"]  # only this endpoint's changes, noise left out
+    suspect = body["evidence"]["change_suspects"][0]
+    assert suspect["what"] == "patch.deployed" and 15 <= suspect["minutes_before_first_alert"] <= 25 and suspect["proof_id"]
+    assert body["analysis"].startswith("Check first: patch.deployed ran") and "ring 2 rollout" in body["analysis"]

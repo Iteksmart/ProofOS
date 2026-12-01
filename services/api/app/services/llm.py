@@ -75,7 +75,8 @@ class OpenAICompatClient:
         """Send a chat request and return the assistant's text. Raises on failure."""
         payload = {
             "model": model or self.model,
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
+            # Nemotron reasons aloud unless told not to; that text used up the budget and leaked into answers.
+            "messages": [{"role": "system", "content": ("detailed thinking off\n" if "nemotron" in (model or self.model).lower() else "") + SYSTEM_PROMPT}, *messages],
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens

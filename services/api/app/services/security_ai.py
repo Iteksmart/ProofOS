@@ -15,7 +15,7 @@ import re
 from sqlalchemy.orm import Session
 
 from app.models.models import Alert, Connector, Device, DevicePosture, Patch, Script, ScriptRun, VulnerabilityFinding
-from app.services import active_directory
+from app.services import active_directory, kev
 
 log = logging.getLogger("proofos.security_ai")
 SEVERITIES = ("critical", "high", "medium", "low")
@@ -23,7 +23,7 @@ SYSTEM = (
     "You are a security analyst for an IT operations platform. You receive JSON facts about a customer's endpoints. "
     "Return ONLY a JSON object: {\"risk_level\": \"critical|high|medium|low\", \"summary\": \"two sentences\", "
     "\"findings\": [{\"title\": str, \"severity\": \"critical|high|medium|low\", \"evidence\": str, \"recommendation\": str, "
-    "\"endpoints\": [hostnames]}]}. Rank by real-world exploitability. Use only the facts given; never invent endpoints, "
+    "\"endpoints\": [hostnames]}]}. Rank by real-world exploitability; anything with actively_exploited=true (CISA KEV) comes first. Use only the facts given; never invent endpoints, "
     "CVEs or numbers. Recommendations must be specific actions an IT team can take, and anything destructive must say it "
     "needs approval. At most 10 findings."
 )
@@ -42,11 +42,13 @@ def gather(db: Session, org_id: int, device_id: int | None = None) -> dict:
         if failed:
             posture.append({"endpoint": name(row.device_id), "failing": failed})
     vulns = {}
+    known = kev.catalog()
     for v in db.query(VulnerabilityFinding).filter(VulnerabilityFinding.org_id == org_id, VulnerabilityFinding.device_id.in_(ids),
                                                     VulnerabilityFinding.status == "open").limit(500).all():
         key = (v.vuln_id, v.package)
         item = vulns.setdefault(key, {"id": v.vuln_id, "package": v.package, "severity": v.severity, "fixed_in": v.fixed_version,
-                                      "summary": (v.summary or "")[:160], "endpoints": []})
+                                      "summary": (v.summary or "")[:160], "endpoints": [],
+                                      "actively_exploited": bool(kev.match(v.vuln_id, json.loads(v.aliases or "[]"), known))})
         item["endpoints"].append(name(v.device_id))
     alerts = [{"endpoint": name(a.device_id) if a.device_id else "", "severity": a.severity, "kind": a.kind, "message": (a.message or "")[:200]}
               for a in db.query(Alert).filter(Alert.org_id == org_id, Alert.acked.is_(False)).order_by(Alert.id.desc()).limit(40).all()
@@ -66,7 +68,7 @@ def gather(db: Session, org_id: int, device_id: int | None = None) -> dict:
             ad = {"summary": {k: v for k, v in active_directory.summary(snap).items() if k != "gpo_list"},
                   "findings": [{k: f[k] for k in ("severity", "title", "detail")} for f in active_directory.findings(snap)]}
     return {"scope": name(device_id) if device_id else "fleet", "endpoint_count": len(devs), "endpoints": endpoints,
-            "posture_failures": posture[:100], "open_vulnerabilities": sorted(vulns.values(), key=lambda v: SEVERITIES.index(v["severity"]) if v["severity"] in SEVERITIES else 9)[:60],
+            "posture_failures": posture[:100], "open_vulnerabilities": sorted(vulns.values(), key=lambda v: (not v["actively_exploited"], SEVERITIES.index(v["severity"]) if v["severity"] in SEVERITIES else 9))[:60],
             "open_alerts": alerts, "missing_important_patches": list(patches.values())[:60], "exposed_services": exposed[:60],
             "active_directory": ad}
 
@@ -96,7 +98,8 @@ def latest_ad_snapshot(db: Session, conn: Connector) -> dict | None:
 def rule_based(facts: dict) -> dict:
     findings = []
     for v in facts["open_vulnerabilities"][:10]:
-        findings.append({"title": f"{v['id']} in {v['package']}", "severity": v["severity"] if v["severity"] in SEVERITIES else "medium",
+        findings.append({"title": f"{v['id']} in {v['package']}" + (" (actively exploited)" if v.get("actively_exploited") else ""),
+                         "severity": "critical" if v.get("actively_exploited") else v["severity"] if v["severity"] in SEVERITIES else "medium",
                          "evidence": v["summary"] or "Known vulnerability in installed software.",
                          "recommendation": f"Update {v['package']}" + (f" to {v['fixed_in']}" if v["fixed_in"] else "") + " through a staged rollout.",
                          "endpoints": v["endpoints"][:20]})
@@ -135,6 +138,20 @@ def _clean(data: dict, facts: dict) -> dict | None:
     return {"risk_level": data["risk_level"], "summary": str(data.get("summary", ""))[:600], "findings": out}
 
 
+def _last_json(text: str) -> dict | None:
+    """The last complete JSON object carrying the expected keys; tolerates reasoning or an echoed schema before it."""
+    decoder, found = json.JSONDecoder(), None
+    for index, char in enumerate(text):
+        if char == "{":
+            try:
+                value, _ = decoder.raw_decode(text, index)
+            except ValueError:
+                continue
+            if isinstance(value, dict) and "risk_level" in value and "findings" in value:
+                found = value
+    return found
+
+
 def assess(db: Session, org_id: int, device_id: int | None = None) -> dict:
     from app.services.llm import get_llm_client
 
@@ -145,9 +162,8 @@ def assess(db: Session, org_id: int, device_id: int | None = None) -> dict:
     if client is not None:
         for attempt in range(2):  # one retry: the model or the bridge occasionally fails once
             try:
-                text = client.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(facts, default=str)[:60000]}], max_tokens=2000)
-                match = re.search(r"\{.*\}", text or "", re.DOTALL)
-                result = _clean(json.loads(match.group(0)), facts) if match else None
+                text = client.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(facts, default=str)[:60000]}], max_tokens=6000)
+                result = _clean(_last_json(text or ""), facts)
                 ident = client.identity()
                 engine, model = ident.get("engine"), ident.get("model")
                 if result is not None:

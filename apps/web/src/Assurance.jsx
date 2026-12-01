@@ -19,15 +19,16 @@ export function VulnerabilitiesPage({ api, canWrite, onOpenDevice }) {
   const [data, setData] = useState({ counts: {}, findings: [] });
   const [status, setStatus] = useState("open");
   const [severity, setSeverity] = useState("");
+  const [exploitedOnly, setExploitedOnly] = useState(false);
   const [scan, setScan] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function load() {
     setError("");
-    try { setData(await api(`/v1/vulnerabilities?status=${status}${severity ? `&severity=${severity}` : ""}`)); } catch (e) { setError(e.message); }
+    try { setData(await api(`/v1/vulnerabilities?status=${status}${severity ? `&severity=${severity}` : ""}${exploitedOnly ? "&exploited_only=true" : ""}`)); } catch (e) { setError(e.message); }
   }
-  useEffect(() => { load(); }, [status, severity]);
+  useEffect(() => { load(); }, [status, severity, exploitedOnly]);
 
   async function runScan() {
     setBusy(true); setError("");
@@ -38,12 +39,13 @@ export function VulnerabilitiesPage({ api, canWrite, onOpenDevice }) {
   const hosts = new Set(data.findings.map((f) => f.device_id)).size;
   return (
     <div className="ops-page">
-      <PageHead eyebrow="Exposure" title="Know which endpoints are exploitable." description="Installed packages are matched against the OSV database of distribution security advisories. Covered today: Ubuntu, Debian, Alpine, Rocky Linux and AlmaLinux.">
+      <PageHead eyebrow="Exposure" title="Know which endpoints are exploitable." description="Installed packages are matched against the OSV database of distribution security advisories. Covered today: Ubuntu, Debian, Alpine, Rocky Linux and AlmaLinux. Advisories on CISA's Known Exploited Vulnerabilities list are flagged and listed first.">
         {canWrite && <button className="ops-button primary" onClick={runScan} disabled={busy}>{busy ? "Matching packages…" : "Scan now"}</button>}
       </PageHead>
       {error && <p role="alert">{error}</p>}
       {scan && <p role="status" className="ops-muted">Scanned {scan.devices_covered} endpoint{scan.devices_covered === 1 ? "" : "s"}; {scan.new_findings} new finding{scan.new_findings === 1 ? "" : "s"}.{scan.devices_not_covered.length ? ` Not covered (unsupported OS or no package inventory yet): ${scan.devices_not_covered.slice(0, 6).join(", ")}${scan.devices_not_covered.length > 6 ? "…" : ""}.` : ""}</p>}
       <Metrics items={[
+        ["Actively exploited", c.known_exploited || 0, data.kev_available ? "On CISA's Known Exploited list: fix first" : "CISA list unavailable right now"],
         ["Critical", c.critical || 0, "Open advisories"],
         ["High", c.high || 0, "Open advisories"],
         ["Medium / low", (c.medium || 0) + (c.low || 0), `${c.unknown || 0} not yet rated`],
@@ -52,14 +54,15 @@ export function VulnerabilitiesPage({ api, canWrite, onOpenDevice }) {
       <div className="ops-toolbar">
         <div className="segmented" role="group" aria-label="Finding status">{[["open", "Open"], ["resolved", "Resolved"], ["all", "All"]].map(([k, l]) => <button key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>)}</div>
         <label className="sr-only" htmlFor="vuln-sev">Severity</label>
+        <label className="toggle-inline"><input type="checkbox" checked={exploitedOnly} onChange={(e) => setExploitedOnly(e.target.checked)} /> Actively exploited only</label>
         <select id="vuln-sev" value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="">All severities</option>{["critical", "high", "medium", "low", "unknown"].map((s) => <option key={s} value={s}>{s}</option>)}</select>
       </div>
       {data.findings.length ? (
         <DataTable columns={["Severity", "Advisory", "Package", "Endpoint", "Remediation"]}>
           {data.findings.map((f) => (
             <tr key={f.id}>
-              <td><Status tone={sevTone(f.severity)}>{f.severity}</Status></td>
-              <td><strong><a className="ops-link" href={`https://osv.dev/vulnerability/${encodeURIComponent(f.vuln_id)}`} target="_blank" rel="noreferrer noopener">{f.vuln_id}</a></strong><small>{[f.aliases.slice(0, 2).join(", "), f.summary.slice(0, 140)].filter(Boolean).join(" · ")}</small></td>
+              <td><Status tone={sevTone(f.severity)}>{f.severity}</Status>{f.known_exploited && <><br /><Status tone="bad">actively exploited</Status></>}</td>
+              <td><strong><a className="ops-link" href={`https://osv.dev/vulnerability/${encodeURIComponent(f.vuln_id)}`} target="_blank" rel="noreferrer noopener">{f.vuln_id}</a></strong><small>{[f.aliases.slice(0, 2).join(", "), f.summary.slice(0, 140)].filter(Boolean).join(" · ")}</small>{f.known_exploited && <small className="kev-note">CISA lists {f.known_exploited.cve} as exploited in the wild{f.known_exploited.ransomware ? ", including by ransomware" : ""}. Federal fix-by date: {f.known_exploited.due}.</small>}</td>
               <td><strong>{f.package}</strong><small className="font-mono">{f.version}</small></td>
               <td><button className="ops-link" onClick={() => onOpenDevice(f.device_id)}>{f.hostname}</button></td>
               <td>{f.status === "resolved" ? <Status tone="good">resolved {date(f.last_seen)}</Status> : <>{f.fixed_version ? <small>Fixed in <span className="font-mono">{f.fixed_version}</span></small> : <small>No fix published yet</small>}{f.patch_pending && <Status tone="warn">patch pending</Status>}</>}</td>

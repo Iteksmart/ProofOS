@@ -41,3 +41,11 @@ def _reset_rate_limiters():
     for limiter in (security.login_limiter, security.password_reset_limiter):
         limiter._hits.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _offline_kev(monkeypatch):
+    """Tests never reach CISA; a test that needs KEV entries patches kev.catalog itself."""
+    from app.services import kev
+
+    monkeypatch.setattr(kev, "catalog", lambda *a, **k: {})

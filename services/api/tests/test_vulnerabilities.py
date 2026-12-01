@@ -77,6 +77,20 @@ def test_scan_matches_source_packages_resolves_fixed_and_scopes(auth_client, mon
     assert first["vuln_id"] == "USN-7000-1" and first["severity"] == "high" and first["fixed_version"] == "3.0.2-0ubuntu1.18"
     assert first["aliases"] == ["CVE-2026-1111"] and first["patch_pending"] is True and first["hostname"] == "vuln-ubuntu"
     assert data["findings"][1]["severity"] == "low" and data["counts"]["high"] == 1
+    assert first["known_exploited"] is None and data["counts"]["known_exploited"] == 0
+
+    # A CVE on CISA's Known Exploited list is flagged and listed first, whatever its severity.
+    from app.services import kev
+
+    low = data["findings"][1]
+    flagged_cve = next((a for a in low["aliases"] if a.startswith("CVE-")), None) or "CVE-2026-1111"
+    monkeypatch.setattr(kev, "catalog", lambda *a, **k: {flagged_cve: {"added": "2026-11-20", "due": "2026-12-11", "name": "x", "ransomware": True, "action": "Apply updates."}})
+    ranked = c.get("/v1/vulnerabilities").json()
+    top = ranked["findings"][0]
+    assert top["known_exploited"]["cve"] == flagged_cve and top["known_exploited"]["ransomware"] is True
+    assert ranked["counts"]["known_exploited"] == 1 and ranked["kev_available"] is True
+    assert [f["id"] for f in c.get("/v1/vulnerabilities?exploited_only=true").json()["findings"]] == [top["id"]]
+    monkeypatch.setattr(kev, "catalog", lambda *a, **k: {})
 
     # After an upgrade the finding is resolved, not deleted.
     fake.affected.pop(("openssl", "3.0.2-0ubuntu1.15"))
@@ -91,3 +105,28 @@ def test_scan_matches_source_packages_resolves_fixed_and_scopes(auth_client, mon
     down = httpx.MockTransport(lambda r: httpx.Response(503))
     monkeypatch.setattr(vulnerabilities, "scan", lambda db, org, transport=None: original(db, org, down))
     assert c.post("/v1/vulnerabilities/scan").status_code == 502
+
+
+def test_kev_catalogue_parse_cache_and_offline(tmp_path, monkeypatch):
+    import importlib
+
+    from app.services import kev as kev_module
+
+    kev = importlib.reload(kev_module)  # the autouse fixture patched the old module object, not this one
+    monkeypatch.setattr(kev, "CACHE", tmp_path / "kev.json")
+    feed = {"catalogVersion": "2026.12.01", "vulnerabilities": [
+        {"cveID": "CVE-2026-0001", "dateAdded": "2026-11-30", "dueDate": "2026-12-21", "vulnerabilityName": "Example RCE",
+         "knownRansomwareCampaignUse": "Known", "requiredAction": "Apply updates."},
+        {"cveID": "not-a-cve"}]}
+    ok = httpx.MockTransport(lambda r: httpx.Response(200, json=feed))
+    entries = kev.catalog(transport=ok, force=True)
+    assert set(entries) == {"CVE-2026-0001"} and entries["CVE-2026-0001"]["ransomware"] is True and kev.version() == "2026.12.01"
+    assert kev.match("USN-1", ["cve-2026-0001"], entries)["cve"] == "CVE-2026-0001"
+    assert kev.match("USN-2", ["CVE-2025-9"], entries) is None
+    # Offline: the last good copy on disk is used; with nothing at all, nothing is flagged.
+    kev._state.update(loaded_at=0.0, entries={}, catalog_version="")
+    down = httpx.MockTransport(lambda r: httpx.Response(503))
+    assert "CVE-2026-0001" in kev.catalog(transport=down, force=True)
+    (tmp_path / "kev.json").unlink()
+    kev._state.update(loaded_at=0.0, entries={}, catalog_version="")
+    assert kev.catalog(transport=down, force=True) == {}
