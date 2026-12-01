@@ -11,7 +11,7 @@ import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
 import { ChangesPage, DashboardsPage, SetupGuide, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
-import { AdminPage, TicketsPage } from "./Service";
+import { AdminPage, TicketsPage, UpgradeDialog, UsageBanner } from "./Service";
 import { SoftwarePage } from "./Software";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -54,6 +54,8 @@ async function api(path, opts = {}) {
       window.location.reload();
     }
   }
+  // Only something the user did (not a background load of a paid-only page) opens the upgrade window.
+  if (r.status === 402 && (opts.method || "GET").toUpperCase() !== "GET") window.dispatchEvent(new CustomEvent("proofos:upgrade", { detail: { reason: typeof data.detail === "string" ? data.detail : "" } }));
   if (!r.ok) throw new Error(formatApiError(r.status, path, data));
   return data;
 }
@@ -997,6 +999,8 @@ export default function App() {
         {view === "customers" && <CustomersPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} onChanged={() => { load(); loadCustomers(); }} />}
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
+        <UpgradeDialog api={api} canWrite={canWrite} />
+        {(view === "dash" || view === "devices") && <UsageBanner api={api} devices={devices} />}
         {view === "dash" && canWrite && <SetupGuide api={api} devices={devices} customers={customers} users={users} onNavigate={setView} />}
         {view === "dash" && (
           <>

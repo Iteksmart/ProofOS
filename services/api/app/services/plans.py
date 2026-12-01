@@ -88,10 +88,28 @@ def catalogue() -> dict:
 
 
 def org_plan(db, org_id: int) -> str:
+    import datetime as dt
+
     from app.models.models import Org
 
     org = db.get(Org, org_id)
-    return (org.plan if org and org.plan in PLANS else default_plan())
+    if org is None:
+        return default_plan()
+    if org.license_expires_at is not None:
+        expires = org.license_expires_at if org.license_expires_at.tzinfo else org.license_expires_at.replace(tzinfo=dt.timezone.utc)
+        if expires < dt.datetime.now(dt.timezone.utc):
+            return "community"  # an expired license keeps the free tier, not the paid one
+    return org.plan if org.plan in PLANS else default_plan()
+
+
+def endpoint_limit(db, org_id: int) -> int | None:
+    from app.models.models import Org
+
+    org = db.get(Org, org_id)
+    plan = org_plan(db, org_id)
+    if PLANS[plan]["endpoint_limit"] is not None:
+        return PLANS[plan]["endpoint_limit"]
+    return org.licensed_endpoints if org and org.licensed_endpoints else None
 
 
 def require(db, org_id: int, feature: str) -> None:
@@ -106,10 +124,13 @@ def require_endpoint_capacity(db, org_id: int, adding: int = 1) -> None:
     from app.models.models import Device
 
     plan = org_plan(db, org_id)
-    limit = PLANS[plan]["endpoint_limit"]
+    limit = endpoint_limit(db, org_id)
     if limit is not None and db.query(Device).filter(Device.org_id == org_id).count() + adding > limit:
-        raise HTTPException(status_code=402, detail=f"The {PLANS[plan]['name']} plan covers up to {limit} endpoints. "
-                                                   "Upgrade to Essentials or above to add more.")
+        if PLANS[plan]["endpoint_limit"] is not None:
+            msg = f"The {PLANS[plan]['name']} plan covers up to {limit} endpoints. Upgrade to Essentials or above to add more."
+        else:
+            msg = f"Your {PLANS[plan]['name']} subscription covers {limit} endpoints. Add endpoints to your subscription to register more."
+        raise HTTPException(status_code=402, detail=msg)
 
 
 def gate(feature: str):

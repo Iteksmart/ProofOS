@@ -17,6 +17,13 @@ class Org(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     plan: Mapped[str] = mapped_column(String(20), default="", server_default="assured")  # community | essentials | professional | assured
+    license_token: Mapped[str] = mapped_column(Text, default="", server_default="")  # signed by the iTechSmart license server
+    license_key: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    license_expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    licensed_endpoints: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    billing_status: Mapped[str] = mapped_column(String(20), default="", server_default="")  # active | past_due | cancelled
+    stripe_customer_id: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    stripe_subscription_id: Mapped[str] = mapped_column(String(80), default="", server_default="", index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

@@ -390,6 +390,18 @@ remediations stop until you choose **Release kill switch**. Both are recorded.
 
 ---
 
+### 14.5 Plan and billing
+
+**Admin → Plan** shows your plan, how many endpoints you use and the monthly price. The free
+Community plan covers 25 endpoints; a banner warns you as you get close, and adding the 26th opens
+the upgrade window. Choose a plan, the number of endpoints and monthly or yearly billing, then
+**Pay and upgrade** to pay securely on Stripe's page. Your plan changes as soon as the payment
+completes. If online payment is not switched on, **Request upgrade** sends the request to iTechSmart.
+
+Self-hosted? Paste the license iTechSmart sends you under **Admin → Plan → License**.
+
+---
+
 ## 15. Troubleshooting
 
 | Problem | What to do |
