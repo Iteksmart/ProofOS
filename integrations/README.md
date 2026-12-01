@@ -8,7 +8,7 @@ outside system uses it to call ProofOS. Keep it in that system's secret store.
 | --- | --- | --- |
 | Jira | Tickets become issues; status, assignee and new comments come back | Both |
 | Slack / Microsoft Teams | Alerts at or above a chosen severity and new urgent/high tickets, plus resolved notices | ProofOS → chat |
-| PagerDuty | Critical alerts trigger incidents (Events API v2); they resolve when the ProofOS alert clears | ProofOS → PagerDuty |
+| PagerDuty | Critical alerts trigger incidents (Events API v2) that resolve when the alert clears; acknowledging or resolving in PagerDuty acknowledges the ProofOS alert | Both |
 | ServiceNow | Tickets become incidents; incident updates (state, priority, assignee, comments, work notes) come back | Both |
 | Terraform (HCP Terraform / Terraform Enterprise) | Run task: records every plan/apply in the proof ledger and can block applies without an approved ProofOS change | Terraform → ProofOS |
 | Ansible | Dynamic inventory from ProofOS endpoints; callback plugin records each playbook run and alerts on failed hosts | Both |
@@ -63,6 +63,17 @@ Resolving a ticket moves the issue through any available transition into a *Done
 **Minimum severity** defaults to *warning* for chat and *critical* for PagerDuty. Every alert path (monitors,
 thresholds, offline endpoints, Ansible failures, external alerts) is covered, and cleared alerts send a resolve.
 Use **Test** to post a test message, or for PagerDuty a test incident that resolves itself immediately.
+
+### PagerDuty acknowledgements back into ProofOS
+
+1. In PagerDuty: **Integrations → Generic Webhooks (v3) → New Webhook**. URL: the connector's webhook address
+   (`https://<your-proofos>/v1/connectors/<id>/pagerduty/webhook`), scope: the service ProofOS pages, events
+   *incident.acknowledged*, *incident.resolved*, *incident.unacknowledged*, *incident.reopened*.
+2. PagerDuty shows a **signing secret** once. In ProofOS choose **Add signing secret** on the PagerDuty connector and paste it.
+
+Acknowledging or resolving the incident acknowledges the ProofOS alert and notes who did it; reopening it reopens
+the alert. Each change is a signed record. Requests without a valid signature are refused, and these changes are
+not echoed back to PagerDuty, though Slack and Teams still hear about them.
 
 ## Terraform
 

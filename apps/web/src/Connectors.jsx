@@ -13,7 +13,7 @@ const KINDS = {
     ["webhook_url", "Incoming webhook URL", "https://hooks.slack.com/services/...", "password"], ["min_severity", "Minimum severity (info, warning, critical)", "warning"]] },
   teams: { name: "Microsoft Teams", blurb: "Alerts and urgent tickets as cards in a channel (Workflows webhook).", fields: [
     ["webhook_url", "Workflows webhook URL", "https://...logic.azure.com/...", "password"], ["min_severity", "Minimum severity", "warning"]] },
-  pagerduty: { name: "PagerDuty", blurb: "Critical alerts page on-call; incidents resolve when the alert clears.", fields: [
+  pagerduty: { name: "PagerDuty", blurb: "Critical alerts page on-call; acknowledging or resolving in PagerDuty acknowledges the alert here.", fields: [
     ["routing_key", "Events API v2 integration key", "32 characters", "password"], ["min_severity", "Minimum severity", "critical"]] },
   terraform: { name: "Terraform", blurb: "Run task: records every plan and apply, and can block applies without an approved change.", fields: [
     ["require_approved_change", "Block applies without an approved ProofOS change", "", "checkbox"]] },
@@ -51,6 +51,13 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
       setNote(r.last_message || "Done."); load();
     } catch (err) { setNote(err.message); load(); } finally { setBusy(0); }
   }
+  async function addSecret(c) {
+    const value = window.prompt(`Paste the signing secret PagerDuty showed when you created the webhook for
+${base}${c.endpoints.webhook}`);
+    if (!value) return;
+    try { await api(`/v1/connectors/${c.id}/credentials`, { method: "PUT", body: JSON.stringify({ settings: { webhook_secret: value.trim() } }) }); setNote("Signing secret saved. Acknowledgements in PagerDuty now acknowledge the ProofOS alert."); load(); }
+    catch (err) { setNote(err.message); }
+  }
   async function remove(c) {
     if (!window.confirm(`Remove the ${c.name} connector? The outside system can no longer reach ProofOS through it.`)) return;
     try { await api(`/v1/connectors/${c.id}`, { method: "DELETE" }); load(); } catch (err) { setNote(err.message); }
@@ -87,6 +94,7 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
           <td className="row-actions">{canWrite && <>
             {["servicenow", "jira", "slack", "teams", "pagerduty", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "test")}>Test</button>}
             {["servicenow", "jira", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : ["servicenow", "jira"].includes(c.kind) ? "Push open tickets" : "Import instances"}</button>}
+            {c.kind === "pagerduty" && <button className="ops-link" onClick={() => addSecret(c)}>Add signing secret</button>}
             <button className="ops-link danger" onClick={() => remove(c)}>Remove</button></>}</td>
         </tr>)}
       </DataTable> : !kind && <Empty title="No connectors yet">Choose a system above to connect it.</Empty>}

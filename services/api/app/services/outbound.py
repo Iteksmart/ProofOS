@@ -77,7 +77,7 @@ def deliver(work: dict) -> None:
             host = db.get(Device, a.device_id).hostname if a.device_id and db.get(Device, a.device_id) else ""
             payload = {"id": a.id, "org_id": a.org_id, "kind": a.kind, "severity": a.severity, "message": a.message}
             for conn in connectors(a.org_id, ALERT_KINDS):
-                if not alert_channels.wants(conn, a.severity):
+                if conn.kind in work.get("skip_kinds", ()) or not alert_channels.wants(conn, a.severity):
                     continue
                 try:
                     (alert_channels.alert_opened if change == "opened" else alert_channels.alert_resolved)(conn, payload, host, TRANSPORT)
@@ -90,7 +90,8 @@ def deliver(work: dict) -> None:
 @event.listens_for(Session, "after_flush")
 def _collect(session, flush_context) -> None:
     inbound = session.info.get("external_inbound") or session.info.get("servicenow_inbound")
-    work = session.info.setdefault("outbound", {"tickets": set(), "new_tickets": set(), "comments": set(), "alerts": {}})
+    work = session.info.setdefault("outbound", {"tickets": set(), "new_tickets": set(), "comments": set(), "alerts": {}, "skip_kinds": set()})
+    work["skip_kinds"] |= set(session.info.get("skip_alert_kinds", ()))
     for obj in session.new:
         if isinstance(obj, Alert) and obj.id and not obj.acked:
             work["alerts"][obj.id] = "opened"
@@ -117,7 +118,8 @@ def _after_commit(session) -> None:
     work = session.info.pop("outbound", None)
     session.info.pop("external_inbound", None)
     session.info.pop("servicenow_inbound", None)
-    if not work or not SYNC_ENABLED or not any(work.values()):
+    session.info.pop("skip_alert_kinds", None)
+    if not work or not SYNC_ENABLED or not any(v for k, v in work.items() if k != "skip_kinds"):
         return
     threading.Thread(target=_safe_deliver, args=(work,), daemon=True, name="outbound-sync").start()
 
@@ -131,5 +133,5 @@ def _safe_deliver(work: dict) -> None:
 
 @event.listens_for(Session, "after_rollback")
 def _forget(session) -> None:
-    for key in ("outbound", "external_inbound", "servicenow_inbound"):
+    for key in ("outbound", "external_inbound", "servicenow_inbound", "skip_alert_kinds"):
         session.info.pop(key, None)

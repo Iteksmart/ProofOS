@@ -105,3 +105,53 @@ def test_alerts_to_slack_teams_pagerduty(auth_client, live_outbound):
     assert "New urgent ticket" in [x for x in live_outbound if "hooks.slack.com" in x[1]][-1][2]["text"]
     rows = {r["kind"]: r for r in c.get("/v1/connectors").json()}
     assert rows["pagerduty"]["last_status"] == "ok" and rows["slack"]["last_status"] == "ok"
+
+
+def test_pagerduty_acknowledgements_come_back(auth_client, live_outbound):
+    import hashlib
+    import hmac
+
+    c, org_id, _ = auth_client
+    pd = _create(c, "pagerduty", {"routing_key": "R0123456789abcdef0123456789abcde"})
+    _create(c, "slack", {"webhook_url": "https://hooks.slack.com/services/T000/B000/XXXX"})
+    hook = f"/v1/connectors/{pd['id']}/pagerduty/webhook"
+    assert pd["endpoints"]["webhook"] == hook
+
+    from app.core.db import SessionLocal
+    from app.models.models import Alert
+
+    with SessionLocal() as db:
+        a = Alert(org_id=org_id, kind="monitor.http", severity="critical", message="checkout API down", acked=False)
+        db.add(a)
+        db.commit()
+        alert_id = a.id
+
+    def send(event_type, secret="pd-signing-secret-0123456789", key=None):
+        raw = json.dumps({"event": {"event_type": event_type, "agent": {"summary": "Jane Doe"},
+                          "data": {"id": "Q1ABC", "incident_key": key or f"proofos-{org_id}-{alert_id}", "html_url": "https://acme.pagerduty.com/incidents/Q1ABC"}}}).encode()
+        sig = "v1=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        return c.post(hook, content=raw, headers={"X-PagerDuty-Signature": f"v1=deadbeef, {sig}", "Content-Type": "application/json", "Authorization": ""})
+
+    assert send("incident.acknowledged").status_code == 401  # no signing secret saved yet
+    assert c.put(f"/v1/connectors/{pd['id']}/credentials", json={"settings": {"api_token": "x"}}).status_code == 422
+    r = c.put(f"/v1/connectors/{pd['id']}/credentials", json={"settings": {"webhook_secret": "pd-signing-secret-0123456789"}})
+    assert r.status_code == 200 and r.json()["credentials"] == ["routing_key", "webhook_secret"]
+    assert send("incident.acknowledged", secret="wrong-secret-000000000").status_code == 401
+
+    pd_calls = lambda: [x for x in live_outbound if "events.pagerduty.com" in x[1]]  # noqa: E731
+    slack_calls = lambda: [x for x in live_outbound if "hooks.slack.com" in x[1]]  # noqa: E731
+    before_pd, before_slack = len(pd_calls()), len(slack_calls())
+    r = send("incident.acknowledged")
+    assert r.status_code == 200 and r.json()["acked"] is True and r.json()["by"] == "Jane Doe"
+    with SessionLocal() as db:
+        a = db.get(Alert, alert_id)
+        assert a.acked and a.message.endswith("acknowledged in PagerDuty by Jane Doe")
+    assert len(pd_calls()) == before_pd  # no resolve sent back to PagerDuty
+    assert len(slack_calls()) == before_slack + 1 and "Resolved" in slack_calls()[-1][2]["text"]  # the team still hears
+
+    assert send("incident.reopened").json()["acked"] is False
+    assert len(pd_calls()) == before_pd  # reopening does not re-trigger PagerDuty either
+    assert send("incident.acknowledged", key="proofos-999999-1").json()["ignored"]
+    assert send("incident.priority_updated").json()["ignored"] == "incident.priority_updated"
+    whats = [p["what"] for p in c.get("/v1/proof?limit=40").json()]
+    assert "pagerduty.incident.acknowledged" in whats and "pagerduty.incident.reopened" in whats

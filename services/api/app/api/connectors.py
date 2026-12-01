@@ -30,7 +30,7 @@ from app.services import alert_channels, cloud_inventory, jira, outbound, servic
 router = APIRouter()
 log = logging.getLogger("proofos.connectors")
 Kind = Literal["servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp"]
-SECRET_FIELDS = {"jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key"},
+SECRET_FIELDS = {"jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key", "webhook_secret"},
                  "servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
                  "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set()}
 CONFIG_FIELDS = {"jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
@@ -56,7 +56,7 @@ def _own(db: Session, user, connector_id: int) -> Connector:
 def _out(c: Connector) -> dict:
     cfg = {k: v for k, v in json.loads(c.config or "{}").items() if k != "inbound_token_sha256"}
     base = f"/v1/connectors/{c.id}"
-    endpoints = {"servicenow": {"webhook": f"{base}/servicenow/webhook"}, "jira": {"webhook": f"{base}/jira/webhook?token=<inbound token>"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
+    endpoints = {"pagerduty": {"webhook": f"{base}/pagerduty/webhook"}, "servicenow": {"webhook": f"{base}/servicenow/webhook"}, "jira": {"webhook": f"{base}/jira/webhook?token=<inbound token>"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
                  "ansible": {"inventory": f"{base}/ansible/inventory", "results": f"{base}/ansible/results"}}.get(c.kind, {})
     return {"id": c.id, "kind": c.kind, "name": c.name, "config": cfg, "has_credentials": bool(c.secret_enc), "enabled": c.enabled,
             "last_status": c.last_status, "last_message": c.last_message, "last_sync_at": c.last_sync_at, "endpoints": endpoints,
@@ -126,6 +126,54 @@ def create(payload: ConnectorIn, db: Session = Depends(get_db), user=Depends(get
     emit(db, "connector.created", {"id": c.id, "kind": c.kind, "name": c.name}, actor_of(user), {"org_id": user.org_id},
          {"reason": "connect an outside system"})
     return {**_out(c), "inbound_token": inbound}
+
+
+class CredentialsIn(BaseModel):
+    settings: dict = Field(min_length=1)
+
+
+@router.put("/{connector_id}/credentials")
+def update_credentials(connector_id: int, payload: CredentialsIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Add or replace secret values later, e.g. the signing secret PagerDuty shows after its webhook is created."""
+    _admin(user)
+    c = _own(db, user, connector_id)
+    allowed = SECRET_FIELDS[c.kind]
+    unknown = set(payload.settings) - allowed
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"not a credential for {c.kind}: {', '.join(sorted(unknown))}")
+    if c.kind == "pagerduty" and "webhook_secret" in payload.settings and not 16 <= len(str(payload.settings["webhook_secret"])) <= 200:
+        raise HTTPException(status_code=422, detail="webhook_secret looks wrong: copy it from PagerDuty's webhook subscription")
+    secret = json.loads(vault.decrypt(c.secret_enc)) if c.secret_enc else {}
+    secret.update({k: v for k, v in payload.settings.items() if v not in (None, "")})
+    c.secret_enc = vault.encrypt(json.dumps(secret))
+    db.commit()
+    emit(db, "connector.credentials.updated", {"id": c.id, "kind": c.kind, "fields": sorted(payload.settings)}, actor_of(user),
+         {"org_id": user.org_id}, {"reason": "connector credentials changed"})
+    return {**_out(c), "credentials": sorted(secret)}
+
+
+@router.post("/{connector_id}/pagerduty/webhook")
+async def pagerduty_webhook(connector_id: int, request: Request, db: Session = Depends(get_db)):
+    """PagerDuty v3 webhook: acknowledging or resolving an incident acknowledges the ProofOS alert."""
+    raw = await request.body()
+    c = db.query(Connector).filter(Connector.id == connector_id, Connector.kind == "pagerduty", Connector.enabled.is_(True)).first()
+    if c is None:
+        raise HTTPException(status_code=404, detail="connector not found")
+    if not alert_channels.verify_pagerduty(c, raw, request.headers.get("x-pagerduty-signature", "")):
+        raise HTTPException(status_code=401, detail="invalid PagerDuty signature (add the webhook's signing secret to this connector)")
+    try:
+        payload = json.loads(raw)
+        assert isinstance(payload, dict)
+    except (ValueError, AssertionError) as exc:
+        raise HTTPException(status_code=422, detail="JSON object expected") from exc
+    result = alert_channels.apply_pagerduty(db, c, payload)
+    db.commit()
+    if result.get("changed"):
+        emit(db, f"pagerduty.{result['event']}", {"connector_id": c.id, **result}, {"actor_id": f"pagerduty:{result['by']}", "actor_type": "integration"},
+             {"org_id": c.org_id}, {"reason": "PagerDuty incident changed"})
+        c.last_status, c.last_message, c.last_sync_at = "ok", f"Alert #{result['alert_id']} {result['event'].split('.')[1]} by {result['by']}", dt.datetime.now(dt.timezone.utc)
+        db.commit()
+    return result
 
 
 @router.delete("/{connector_id}", status_code=204)
