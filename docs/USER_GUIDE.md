@@ -98,7 +98,7 @@ repairs or upgrades the agent in place. If something blocks it, it stops with on
 do (for example, allow outbound HTTPS in a firewall), and keeps a log in `C:\ProgramData\ProofOS\install.log`
 or `/var/log/proofos-install.log`.
 
-Tested end to end on Debian 12, Ubuntu 24.04, Rocky Linux 8 and 9, and Alpine 3.20; on Windows 11 (connectivity, Python detection and the agent environment).
+Tested end to end on Debian 12, Ubuntu 24.04, Rocky Linux 8 and 9, and Alpine 3.20; and on Windows 11 (asked for admin rights, chose a released Python over a preview, built its private environment, reinstalled the background task, which reported within seconds).
 
 > Many endpoints at once? **Agents → Deploy to many endpoints** creates one workspace enrollment key and shows commands for Group Policy, Intune, Jamf or any script; each machine registers itself. See the Deployment Guide.
 
