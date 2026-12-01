@@ -2,8 +2,8 @@
 
 **ProofOS is the source of truth. n8n orchestrates. Nemotron reasons. You approve.**
 
-n8n reaches ProofOS only through the owner automation API (`/v1/automation/*`), with one token kept
-encrypted in n8n. It reaches Nemotron only through workflow 00. No workflow can change customers,
+n8n reaches ProofOS only through the automation API (`/v1/automation/*`). Each workflow has its own key,
+limited to the scopes it needs; n8n keeps the tokens encrypted and ProofOS stores only their hashes. It reaches Nemotron only through workflow 00. No workflow can change customers,
 endpoints, plans or money. Workflows read, analyse, draft, email you, and record what they did as
 signed proof records (`automation.run`).
 
@@ -20,7 +20,41 @@ signed proof records (`automation.run`).
 | **99 Automation error handler** | When any workflow fails | Emails you the workflow, execution and error; logs a `failed` run. Retries nothing | No |
 
 Every run that does something is logged in ProofOS as an `automation.run` proof record: workflow,
-execution id, status (`success`, `failed`, `awaiting_approval`), summary and the action taken.
+execution id, the key that made the call, status (`success`, `failed`, `awaiting_approval`), **stage**, summary
+and the action taken.
+
+### Recommendation is not execution
+
+| Stage | Who records it |
+| --- | --- |
+| `analysis_completed`, `recommended`, `notified` | The automation (n8n), via `/v1/automation/runs` |
+| Approved | ProofOS only: an approval record by a named person |
+| Executed | ProofOS only: the signed job sent to the agent |
+| Verified | ProofOS only: the agent's signed result and recovery checks |
+
+The API refuses `approved`, `executed` and `verified` from an automation, so evidence can never say an
+action happened because an AI said so. An `action_id` ties an AI recommendation to the later approval.
+
+### Keys and scopes
+
+| Workflow | Key (n8n credential) | Scopes |
+| --- | --- | --- |
+| 02 Marketing | `PROOFOS_KEY_02_MARKETING` | notify, runs |
+| 04 Onboarding | `PROOFOS_KEY_04_ONBOARDING` | onboarding, notify, runs |
+| 05 Events | `PROOFOS_KEY_05_EVENTS` | events, notify, runs |
+| 10 Watchdog | `PROOFOS_KEY_10_WATCHDOG` | health, notify, runs |
+| 11 CEO report | `PROOFOS_KEY_11_CEO` | metrics, onboarding, health, notify, runs |
+| 99 Errors | `PROOFOS_KEY_99_ERRORS` | notify, runs |
+
+A key used outside its scopes gets 403 and the reason. To rotate one, generate a new token, put it in the
+n8n credential and its SHA-256 in `PROOFOS_AUTOMATION_KEYS` (`name|scope+scope|sha256`, comma-separated) in
+`proofos.env`, then restart the API.
+
+### Alerts that must arrive when ProofOS is down
+
+The watchdog (10) and the error handler (99) email you **directly through Gmail** from n8n (credential
+`OWNER_EMAIL_DIRECT`, three tries), not through ProofOS, and log to ProofOS only if it is reachable. Every other
+workflow emails through ProofOS.
 
 ## How it was verified (1 December 2026)
 
@@ -36,7 +70,7 @@ execution id, status (`success`, `failed`, `awaiting_approval`), summary and the
 
 | Setting | Purpose |
 | --- | --- |
-| `PROOFOS_AUTOMATION_TOKEN` | The token n8n uses for `/v1/automation/*` (stored encrypted in n8n as credential `PROOFOS_API`) |
+| `PROOFOS_AUTOMATION_KEYS` | Scoped keys: name, scopes and the SHA-256 of each token (the tokens themselves are only in n8n) |
 | `PROOFOS_OWNER_EMAIL` | The only address automation email can go to |
 | `N8N_INTERNAL_KEY` | Protects the engine webhook (credential `PROOFOS_N8N_INTERNAL`) |
 
@@ -53,6 +87,23 @@ The automation API is blocked on the public site (`/v1/automation/` returns 404 
 | `GET /v1/automation/health` | Database, Redis, AI bridge, email, Stripe, security monitor, disk |
 | `POST /v1/automation/notify` | Emails the owner only (60 an hour) |
 | `POST /v1/automation/runs` | Records an automation run as a signed proof record |
+
+## Failure and recovery tests (1 December 2026)
+
+| Scenario | What happened | Result |
+| --- | --- | --- |
+| A workflow fails | Error handler emailed you directly through Gmail and logged the failure with its own key | Passed |
+| ProofOS API stopped | Watchdog detected it and Gmail accepted the alert (250 OK); ProofOS restarted cleanly | Passed |
+| Nemotron unavailable (engine offline) | CEO report still sent with every number and said "Nemotron was unavailable" | Passed |
+| Nemotron returns unusable text | Engine retries once; the hardest task then succeeded 3 of 3 | Passed |
+| n8n restarted | Event cursor survived and continued, so nothing is lost or repeated | Passed |
+| n8n container recreated | Workflows, keys and encryption key survived on the volume | Passed |
+| Duplicate or replayed events | Feed is cursor-based with the proof id as event id; the cursor is saved only after the digest is sent | Passed (API tests) |
+| Malformed request / unknown task / wrong key | 422 / 400 with the reason (no alert: rejecting bad input is correct behaviour) / 403 | Passed |
+| Wrong or missing API token, key outside its scope | 401 / 403 | Passed |
+| ProofOS down while events are pending | Events workflow fails, error handler alerts you, cursor is not advanced; events are delivered after recovery | Passed by design (cursor verified) |
+| Gmail itself down | Alerts retry three times, then cannot be delivered | **Gap:** add a second channel (SMS, Telegram or ntfy) |
+| Workflow interrupted mid-run | Next scheduled run repeats it; the events cursor moves only at the end, so at worst a digest is sent twice, never lost | By design |
 
 ## Changing or adding workflows
 

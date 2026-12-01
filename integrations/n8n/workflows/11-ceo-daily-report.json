@@ -41,8 +41,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey11Ceo1",
+          "name": "PROOFOS_KEY_11_CEO"
         }
       }
     },
@@ -65,8 +65,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey11Ceo1",
+          "name": "PROOFOS_KEY_11_CEO"
         }
       }
     },
@@ -89,8 +89,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey11Ceo1",
+          "name": "PROOFOS_KEY_11_CEO"
         }
       },
       "onError": "continueRegularOutput"
@@ -175,8 +175,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey11Ceo1",
+          "name": "PROOFOS_KEY_11_CEO"
         }
       }
     },
@@ -194,7 +194,7 @@
         "url": "http://host.docker.internal:5280/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({workflow: \"11 - CEO daily report\", execution_id: String($execution.id), status: \"success\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "jsonBody": "={{ JSON.stringify({workflow: \"11 - CEO daily report\", execution_id: String($execution.id), status: \"success\", stage: \"analysis_completed\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
         "options": {
           "timeout": 30000
         },
@@ -203,8 +203,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey11Ceo1",
+          "name": "PROOFOS_KEY_11_CEO"
         }
       }
     },

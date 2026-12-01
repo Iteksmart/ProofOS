@@ -55,8 +55,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey05Evt1",
+          "name": "PROOFOS_KEY_05_EVENTS"
         }
       }
     },
@@ -140,8 +140,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey05Evt1",
+          "name": "PROOFOS_KEY_05_EVENTS"
         }
       }
     },
@@ -159,7 +159,7 @@
         "url": "http://host.docker.internal:5280/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({workflow: \"05 - events and security ops\", execution_id: String($execution.id), status: \"success\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "jsonBody": "={{ JSON.stringify({workflow: \"05 - events and security ops\", execution_id: String($execution.id), status: \"success\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
         "options": {
           "timeout": 30000
         },
@@ -168,8 +168,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey05Evt1",
+          "name": "PROOFOS_KEY_05_EVENTS"
         }
       }
     },

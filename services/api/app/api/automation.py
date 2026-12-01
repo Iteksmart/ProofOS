@@ -1,6 +1,7 @@
 """Business automation API for the owner's n8n (and any other orchestrator).
 
-One owner-level token (PROOFOS_AUTOMATION_TOKEN), separate from every user's sign-in. It can read
+Scoped keys (PROOFOS_AUTOMATION_KEYS: one per workflow, each limited to the scopes it needs; only
+hashes are stored), separate from every user's sign-in. Together they can read
 business metrics, the onboarding funnel, platform health and an event feed, send email to the owner
 only, and log what each automation did. It cannot change customers, endpoints, plans or billing:
 anything that changes production stays in ProofOS behind its own approvals.
@@ -11,6 +12,7 @@ while n8n is down and every event is handled once (the event id is the signed pr
 from __future__ import annotations
 
 import base64
+import hashlib
 import datetime as dt
 import hmac
 import json
@@ -38,13 +40,37 @@ EVENT_TYPES = ("org.created", "device.enrolled", "device.created", "plan.paid", 
 TEST_EMAIL_DOMAINS = ("e2e-test.dev", "example.com", "example.org")
 
 
-def require_automation(authorization: str = Header(default="")) -> None:
-    expected = os.getenv("PROOFOS_AUTOMATION_TOKEN", "")
-    if len(expected) < 32:
-        raise HTTPException(status_code=503, detail="automation API is not configured")
-    presented = authorization[7:] if authorization.lower().startswith("bearer ") else ""
-    if not hmac.compare_digest(presented.encode(), expected.encode()):
+SCOPES = ("events", "metrics", "onboarding", "health", "notify", "runs")
+
+
+def _keys() -> list[tuple[str, set[str], str]]:
+    """Scoped keys from PROOFOS_AUTOMATION_KEYS: comma-separated name|scope+scope|sha256-of-token.
+    Only hashes are stored, so the server's settings never hold a usable token."""
+    out = []
+    for entry in os.getenv("PROOFOS_AUTOMATION_KEYS", "").split(","):
+        parts = entry.strip().split("|")
+        if len(parts) == 3 and len(parts[2]) == 64:
+            out.append((parts[0], {s for s in parts[1].split("+") if s in SCOPES}, parts[2].lower()))
+    return out
+
+
+def require_scope(scope: str):
+    """Dependency: the bearer token must be a scoped key that includes `scope` (or the legacy owner token)."""
+    def check(authorization: str = Header(default="")) -> str:
+        keys, owner = _keys(), os.getenv("PROOFOS_AUTOMATION_TOKEN", "")
+        if not keys and len(owner) < 32:
+            raise HTTPException(status_code=503, detail="automation API is not configured")
+        presented = authorization[7:] if authorization.lower().startswith("bearer ") else ""
+        digest = hashlib.sha256(presented.encode()).hexdigest()
+        for name, scopes, expected in keys:
+            if hmac.compare_digest(digest, expected):
+                if scope not in scopes:
+                    raise HTTPException(status_code=403, detail=f"this key ({name}) does not have the '{scope}' scope")
+                return name
+        if len(owner) >= 32 and hmac.compare_digest(presented.encode(), owner.encode()):
+            return "owner"
         raise HTTPException(status_code=401, detail="invalid automation token")
+    return check
 
 
 def _aware(value: dt.datetime | None) -> dt.datetime | None:
@@ -60,7 +86,7 @@ def _is_test(name: str, email: str) -> bool:
     return email.endswith(TEST_EMAIL_DOMAINS) or name.lower().startswith(("launch check", "bulk deploy check"))
 
 
-@router.get("/events", dependencies=[Depends(require_automation)])
+@router.get("/events", dependencies=[Depends(require_scope("events"))])
 def events(after: str = Query("", max_length=80, pattern=r"^(\d{1,20}-[0-9a-f]{0,64})?$"), limit: int = Query(100, ge=1, le=500), include_test: bool = False,
            db: Session = Depends(get_db)):
     """Events after the cursor, oldest first. Pass back next_cursor to continue. First call: the last 24 hours.
@@ -96,7 +122,7 @@ def events(after: str = Query("", max_length=80, pattern=r"^(\d{1,20}-[0-9a-f]{0
     return {"events": out, "next_cursor": cursor or f"{int(since.timestamp() * 1_000_000)}-"}
 
 
-@router.get("/metrics", dependencies=[Depends(require_automation)])
+@router.get("/metrics", dependencies=[Depends(require_scope("metrics"))])
 def metrics(include_test: bool = False, db: Session = Depends(get_db)):
     """Actual business numbers. Test workspaces (automated checks) are left out unless asked for."""
     now = dt.datetime.now(dt.timezone.utc)
@@ -134,7 +160,7 @@ def metrics(include_test: bool = False, db: Session = Depends(get_db)):
             "note": "Real figures from the ProofOS database. MRR is the list price from each paying workspace's plan and endpoints."}
 
 
-@router.get("/onboarding", dependencies=[Depends(require_automation)])
+@router.get("/onboarding", dependencies=[Depends(require_scope("onboarding"))])
 def onboarding(include_test: bool = False, db: Session = Depends(get_db)):
     """Each workspace's onboarding milestones, and whether it has stalled."""
     now = dt.datetime.now(dt.timezone.utc)
@@ -163,7 +189,7 @@ def onboarding(include_test: bool = False, db: Session = Depends(get_db)):
     return {"workspaces": out, "stalled": sum(1 for w in out if w["stalled"])}
 
 
-@router.get("/health", dependencies=[Depends(require_automation)])
+@router.get("/health", dependencies=[Depends(require_scope("health"))])
 def health(db: Session = Depends(get_db)):
     """Internal health as ProofOS sees it. Pair with an external uptime check: this cannot report its own outage."""
     import httpx
@@ -204,7 +230,7 @@ class NotifyIn(BaseModel):
     workflow: str = Field(default="", max_length=120)
 
 
-@router.post("/notify", dependencies=[Depends(require_automation)])
+@router.post("/notify", dependencies=[Depends(require_scope("notify"))])
 def notify_owner(payload: NotifyIn, db: Session = Depends(get_db)):
     """Email the owner (PROOFOS_OWNER_EMAIL, else the platform admins). Never anyone else: no spam relay."""
     from app.core.config import get_settings
@@ -232,15 +258,19 @@ class RunLogIn(BaseModel):
     execution_id: str = Field(default="", max_length=80)
     event_id: str = Field(default="", max_length=80)
     tenant_id: int | None = None
-    status: str = Field(pattern="^(success|failed|skipped|awaiting_approval)$")
+    status: str = Field(pattern="^(success|failed|skipped|awaiting_approval)$")  # how the workflow run ended
+    # What the run produced. Automations may only analyse and recommend. "approved", "executed" and "verified"
+    # are never self-reported: they exist only as ProofOS's own approval, job and result records.
+    stage: str = Field(default="analysis_completed", pattern="^(analysis_completed|recommended|notified)$")
+    action_id: str = Field(default="", max_length=80)  # ties analysis, recommendation and the later ProofOS approval together
     summary: str = Field(default="", max_length=2000)
     ai_recommendation: str = Field(default="", max_length=4000)
     action_taken: str = Field(default="", max_length=1000)
 
 
-@router.post("/runs", status_code=201, dependencies=[Depends(require_automation)])
-def log_run(payload: RunLogIn, db: Session = Depends(get_db)):
+@router.post("/runs", status_code=201)
+def log_run(payload: RunLogIn, db: Session = Depends(get_db), key: str = Depends(require_scope("runs"))):
     """Record what an automation did, as a signed proof record, so you can prove it later."""
-    rec = emit(db, "automation.run", payload.model_dump(), {"actor_id": f"n8n:{payload.workflow}", "actor_type": "automation"},
+    rec = emit(db, "automation.run", {**payload.model_dump(), "key": key}, {"actor_id": f"n8n:{payload.workflow}", "actor_type": "automation"},
                {"org_id": payload.tenant_id} if payload.tenant_id else {}, {"reason": payload.summary[:200] or payload.workflow})
     return {"proof_id": rec.id}

@@ -41,8 +41,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey02Mkt1",
+          "name": "PROOFOS_KEY_02_MARKETING"
         }
       }
     },
@@ -126,8 +126,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey02Mkt1",
+          "name": "PROOFOS_KEY_02_MARKETING"
         }
       }
     },
@@ -145,7 +145,7 @@
         "url": "http://host.docker.internal:5280/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({workflow: \"02 - weekly marketing drafts\", execution_id: String($execution.id), status: \"awaiting_approval\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "jsonBody": "={{ JSON.stringify({workflow: \"02 - weekly marketing drafts\", execution_id: String($execution.id), status: \"awaiting_approval\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
         "options": {
           "timeout": 30000
         },
@@ -154,8 +154,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey02Mkt1",
+          "name": "PROOFOS_KEY_02_MARKETING"
         }
       }
     },

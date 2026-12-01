@@ -30,30 +30,31 @@
     {
       "id": "9c16a7b8-b91b-543b-a5ad-74973a802f6c",
       "name": "Email owner",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
       "position": [
         440,
         300
       ],
       "parameters": {
-        "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/notify",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"99 - error handler\"}) }}",
+        "fromEmail": "ProofOS automation <iteksmart@gmail.com>",
+        "toEmail": "iteksmart@gmail.com",
+        "subject": "={{ '[ProofOS] ' + $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.body }}",
         "options": {
-          "timeout": 30000
-        },
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth"
+          "appendAttribution": false
+        }
       },
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+        "smtp": {
+          "id": "proofosSmtpGmail1",
+          "name": "OWNER_EMAIL_DIRECT (Gmail SMTP)"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "f774a1c3-d9b6-5696-9962-21377adcd56c",
@@ -69,7 +70,7 @@
         "url": "http://host.docker.internal:5280/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({workflow: $(\"Compose email\").first().json.failed_workflow.slice(0,120), execution_id: $(\"Compose email\").first().json.execution, status: \"failed\", summary: $(\"Compose email\").first().json.subject.slice(0,2000), action_taken: \"owner alerted\"}) }}",
+        "jsonBody": "={{ JSON.stringify({workflow: \"99 - error handler\", execution_id: String($execution.id), status: \"failed\", stage: \"notified\", summary: $(\"Compose email\").first().json.subject.slice(0, 2000), action_taken: \"owner emailed directly\"}) }}",
         "options": {
           "timeout": 30000
         },
@@ -78,10 +79,11 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosApiCred01",
-          "name": "PROOFOS_API"
+          "id": "proofosKey99Err1",
+          "name": "PROOFOS_KEY_99_ERRORS"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {

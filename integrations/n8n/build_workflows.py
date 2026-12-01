@@ -20,7 +20,14 @@ PUBLIC = "https://proofos.itechsmart.dev"
 NEMOTRON = "http://host.docker.internal:8089/v1/chat/completions"
 MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 ENGINE = "http://localhost:5678/webhook/proofos-ai"
-API_CRED = {"httpHeaderAuth": {"id": "proofosApiCred01", "name": "PROOFOS_API"}}
+API_CRED = {"httpHeaderAuth": {"id": "proofosApiCred01", "name": "PROOFOS_API"}}  # placeholder, replaced per workflow below
+# One least-privilege key per workflow (scopes enforced by ProofOS; only hashes are stored there).
+KEYS = {"02": ("proofosKey02Mkt1", "PROOFOS_KEY_02_MARKETING", "notify+runs"),
+        "04": ("proofosKey04Onb1", "PROOFOS_KEY_04_ONBOARDING", "onboarding+notify+runs"),
+        "05": ("proofosKey05Evt1", "PROOFOS_KEY_05_EVENTS", "events+notify+runs"),
+        "10": ("proofosKey10Wdg1", "PROOFOS_KEY_10_WATCHDOG", "health+notify+runs"),
+        "11": ("proofosKey11Ceo1", "PROOFOS_KEY_11_CEO", "metrics+onboarding+health+notify+runs"),
+        "99": ("proofosKey99Err1", "PROOFOS_KEY_99_ERRORS", "notify+runs")}
 INTERNAL_CRED = {"httpHeaderAuth": {"id": "proofosInternal01", "name": "PROOFOS_N8N_INTERNAL"}}
 IDS = {"00": "pfos00AiEngine01", "02": "pfos02Marketing1", "04": "pfos04Onboardng1", "05": "pfos05EventsSec1",
        "10": "pfos10Watchdog01", "11": "pfos11CeoReport1", "99": "pfos99ErrorHndl1"}
@@ -61,14 +68,33 @@ def chain(*names):
     return {a: {"main": [[{"node": b, "type": "main", "index": 0}]]} for a, b in zip(names, names[1:])}
 
 
-def notify_and_log(prefix, x, workflow, status="success"):
+SMTP_CRED = {"smtp": {"id": "proofosSmtpGmail1", "name": "OWNER_EMAIL_DIRECT (Gmail SMTP)"}}
+OWNER = "iteksmart@gmail.com"
+
+
+def direct_email_and_log(x, workflow, status="success", stage="notified", status_expr=None):
+    """For alerts that must arrive when ProofOS itself is down: send straight through Gmail, then log to ProofOS
+    if it is reachable (best effort)."""
+    status_js = status_expr or ('"' + status + '"')
+    return [
+        node("Email owner", "n8n-nodes-base.emailSend", 2.1, {"fromEmail": f"ProofOS automation <{OWNER}>", "toEmail": OWNER,
+             "subject": "={{ '[ProofOS] ' + $json.subject }}", "emailFormat": "text", "text": "={{ $json.body }}", "options": {"appendAttribution": False}},
+             [x, 300], credentials=SMTP_CRED, retryOnFail=True, maxTries=3, waitBetweenTries=5000),
+        post("Log run", f"{PROOFOS}/v1/automation/runs",
+             '={{ JSON.stringify({workflow: "' + workflow + '", execution_id: String($execution.id), status: ' + status_js
+             + ', stage: "' + stage + '", summary: $("Compose email").first().json.subject.slice(0, 2000), action_taken: "owner emailed directly"}) }}',
+             [x + 220, 300], onError="continueRegularOutput"),
+    ]
+
+
+def notify_and_log(prefix, x, workflow, status="success", stage="notified"):
     """Email the owner, then record the run as a signed proof record."""
     return [
         post(f"{prefix}Email owner", f"{PROOFOS}/v1/automation/notify",
              '={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: "' + workflow + '"}) }}', [x, 300]),
         post(f"{prefix}Log run", f"{PROOFOS}/v1/automation/runs",
              '={{ JSON.stringify({workflow: "' + workflow + '", execution_id: String($execution.id), status: "' + status
-             + '", summary: $("' + prefix + 'Compose email").first().json.subject, action_taken: "owner emailed"}) }}', [x + 220, 300]),
+             + '", stage: "' + stage + '", summary: $("' + prefix + 'Compose email").first().json.subject, action_taken: "owner emailed"}) }}', [x + 220, 300]),
     ]
 
 
@@ -76,6 +102,11 @@ def workflow(key, name, nodes, connections, error_handler=True, tags=()):
     settings = {"executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all"}
     if error_handler:
         settings["errorWorkflow"] = IDS["99"]
+    if key in KEYS:
+        cid, cname, _ = KEYS[key]
+        for n in nodes:
+            if n.get("credentials", {}).get("httpHeaderAuth", {}).get("id") == "proofosApiCred01":
+                n["credentials"] = {"httpHeaderAuth": {"id": cid, "name": cname}}
     first = nodes[0]
     if first["type"] == "n8n-nodes-base.scheduleTrigger":
         # Also runnable by hand, from the CLI (n8n execute --id) or from another workflow.
@@ -90,10 +121,11 @@ def workflow(key, name, nodes, connections, error_handler=True, tags=()):
 # --------------------------------------------------------------------------------------------- 00
 ENGINE_VALIDATE = r"""
 // Validate the task and build one Nemotron request. Callers send {task, instructions, data}.
+// Bad requests are answered with 400, not raised as failures: rejecting them is the engine working correctly.
 const b = $json.body || {};
 const allowed = ['ceo_report', 'event_triage', 'onboarding_help', 'marketing_week', 'general'];
-if (!allowed.includes(b.task)) throw new Error(`unknown task: ${b.task}`);
-if (!b.data) throw new Error('data is required');
+if (!allowed.includes(b.task)) return [{ json: { valid: false, success: false, error: `unknown task: ${String(b.task).slice(0, 60)}`, allowed } }];
+if (!b.data) return [{ json: { valid: false, success: false, error: 'data is required' } }];
 const system = [
   'You are the ProofOS business and security intelligence engine for iTechSmart Inc.',
   'Analyse only the JSON data supplied. Never invent customers, numbers, capabilities, prices, certifications or testimonials.',
@@ -106,7 +138,7 @@ const system = [
 const user = `Task: ${b.task}\nInstructions: ${b.instructions || 'Analyse and recommend next steps.'}\nData:\n${JSON.stringify(b.data).slice(0, 60000)}`;
 // Nemotron reasons aloud unless told not to; its own switch goes first and alone, plus the /no_think marker.
 const long = ['marketing_week', 'ceo_report'].includes(b.task);
-return [{ json: { task: b.task, request: { model: '""" + MODEL + r"""', temperature: 0.2, max_tokens: long ? 8000 : 4000,
+return [{ json: { valid: true, task: b.task, request: { model: '""" + MODEL + r"""', temperature: 0.2, max_tokens: long ? 8000 : 4000,
   messages: [{ role: 'system', content: 'detailed thinking off' }, { role: 'system', content: system }, { role: 'user', content: user + '\n/no_think' }] } } }];
 """
 ENGINE_PARSE = r"""
@@ -137,6 +169,12 @@ wf00 = workflow("00", "00 - PROOFOS - NEMOTRON INTELLIGENCE ENGINE", [
     node("Task webhook", "n8n-nodes-base.webhook", 2, {"httpMethod": "POST", "path": "proofos-ai", "authentication": "headerAuth",
          "responseMode": "responseNode", "options": {}}, [0, 300], credentials=INTERNAL_CRED, webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, "proofos/webhook/proofos-ai"))),
     code("Validate task", ENGINE_VALIDATE, [220, 300]),
+    node("Valid request?", "n8n-nodes-base.if", 2, {"conditions": {
+        "options": {"caseSensitive": True, "leftValue": "", "typeValidation": "loose"},
+        "conditions": [{"id": "valid", "leftValue": "={{ $json.valid }}", "rightValue": True,
+                        "operator": {"type": "boolean", "operation": "true", "singleValue": True}}],
+        "combinator": "and"}, "options": {}}, [330, 300]),
+    node("Reject request", "n8n-nodes-base.respondToWebhook", 1.1, {"respondWith": "firstIncomingItem", "options": {"responseCode": 400}}, [440, 520]),
     post("Ask Nemotron", NEMOTRON, "={{ JSON.stringify($json.request) }}", [440, 300], cred=None, timeout=180000),
     code("Enforce output contract", ENGINE_PARSE, [660, 300]),
     node("Usable answer?", "n8n-nodes-base.if", 2, {"conditions": {
@@ -148,7 +186,9 @@ wf00 = workflow("00", "00 - PROOFOS - NEMOTRON INTELLIGENCE ENGINE", [
     post("Ask Nemotron again", NEMOTRON, "={{ JSON.stringify($('Validate task').first().json.request) }}", [1100, 420], cred=None, timeout=180000),
     code("Enforce output contract (retry)", ENGINE_PARSE, [1320, 420]),
     node("Respond after retry", "n8n-nodes-base.respondToWebhook", 1.1, {"respondWith": "firstIncomingItem", "options": {}}, [1540, 420]),
-], {**chain("Task webhook", "Validate task", "Ask Nemotron", "Enforce output contract", "Usable answer?"),
+], {**chain("Task webhook", "Validate task", "Valid request?"),
+    "Valid request?": {"main": [[{"node": "Ask Nemotron", "type": "main", "index": 0}], [{"node": "Reject request", "type": "main", "index": 0}]]},
+    **chain("Ask Nemotron", "Enforce output contract", "Usable answer?"),
     "Usable answer?": {"main": [[{"node": "Respond", "type": "main", "index": 0}], [{"node": "Ask Nemotron again", "type": "main", "index": 0}]]},
     **chain("Ask Nemotron again", "Enforce output contract (retry)", "Respond after retry")})
 
@@ -163,10 +203,8 @@ return [{ json: { subject: `Automation failed: ${w.name || 'unknown workflow'}`,
 wf99 = workflow("99", "99 - PROOFOS - AUTOMATION ERROR HANDLER", [
     node("When a workflow fails", "n8n-nodes-base.errorTrigger", 1, {}, [0, 300]),
     code("Compose email", ERROR_COMPOSE, [220, 300]),
-    post("Email owner", f"{PROOFOS}/v1/automation/notify",
-         '={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: "99 - error handler"}) }}', [440, 300]),
-    post("Log run", f"{PROOFOS}/v1/automation/runs",
-         '={{ JSON.stringify({workflow: $("Compose email").first().json.failed_workflow.slice(0,120), execution_id: $("Compose email").first().json.execution, status: "failed", summary: $("Compose email").first().json.subject.slice(0,2000), action_taken: "owner alerted"}) }}', [660, 300]),
+    *[dict(n, position=[n["position"][0] - 440, 300]) for n in direct_email_and_log(880, "99 - error handler", stage="notified",
+        status_expr='"failed"')],
 ], chain("When a workflow fails", "Compose email", "Email owner", "Log run"), error_handler=False)
 
 # --------------------------------------------------------------------------------------------- 10
@@ -192,7 +230,7 @@ wf10 = workflow("10", "10 - PROOFOS - INFRASTRUCTURE WATCHDOG", [
     get("Public site", "/health", [220, 300], public=True, onError="continueRegularOutput"),
     get("Internal health", "/v1/automation/health", [440, 300], onError="continueRegularOutput"),
     code("Compose email", WATCH, [660, 300]),
-    *notify_and_log("", 880, "10 - watchdog"),
+    *direct_email_and_log(880, "10 - watchdog"),
 ], chain("Every 5 minutes", "Public site", "Internal health", "Compose email", "Email owner", "Log run"))
 
 # --------------------------------------------------------------------------------------------- 11
@@ -225,7 +263,7 @@ wf11 = workflow("11", "11 - PROOFOS - CEO DAILY REPORT", [
     code("Build AI task", CEO_TASK, [880, 300]),
     post("Nemotron engine", ENGINE, "={{ JSON.stringify($json) }}", [1100, 300], cred=INTERNAL_CRED, timeout=200000, onError="continueRegularOutput"),
     code("Compose email", CEO_EMAIL, [1320, 300]),
-    *notify_and_log("", 1540, "11 - CEO daily report"),
+    *notify_and_log("", 1540, "11 - CEO daily report", stage="analysis_completed"),
 ], chain("Every day at 8:00", "Metrics", "Onboarding", "Health", "Build AI task", "Nemotron engine", "Compose email", "Email owner", "Log run"))
 
 # --------------------------------------------------------------------------------------------- 04
@@ -249,7 +287,7 @@ wf04 = workflow("04", "04 - PROOFOS - CUSTOMER ONBOARDING RECOVERY", [
     code("Pick stalled workspaces", ONB_SELECT, [440, 300]),
     post("Nemotron engine", ENGINE, "={{ JSON.stringify($json) }}", [660, 300], cred=INTERNAL_CRED, timeout=200000, onError="continueRegularOutput"),
     code("Compose email", ONB_EMAIL, [880, 300]),
-    *notify_and_log("", 1100, "04 - onboarding recovery", status="awaiting_approval"),
+    *notify_and_log("", 1100, "04 - onboarding recovery", status="awaiting_approval", stage="recommended"),
 ], chain("Every hour", "Onboarding", "Pick stalled workspaces", "Nemotron engine", "Compose email", "Email owner", "Log run"))
 
 # --------------------------------------------------------------------------------------------- 05
@@ -289,7 +327,7 @@ wf05 = workflow("05", "05 - PROOFOS - EVENTS, BILLING AND SECURITY OPS", [
     post("Nemotron engine", ENGINE, "={{ JSON.stringify({task: $json.task, instructions: $json.instructions, data: $json.data}) }}", [880, 300],
          cred=INTERNAL_CRED, timeout=200000, onError="continueRegularOutput"),
     code("Compose email", EV_EMAIL, [1100, 300]),
-    *notify_and_log("", 1320, "05 - events and security ops"),
+    *notify_and_log("", 1320, "05 - events and security ops", stage="recommended"),
     code("Commit cursor", EV_COMMIT, [1760, 300]),
 ], chain("Every minute", "Load cursor", "Event feed", "Select notable events", "Nemotron engine", "Compose email", "Email owner", "Log run", "Commit cursor"))
 
@@ -315,7 +353,7 @@ wf02 = workflow("02", "02 - PROOFOS - WEEKLY MARKETING DRAFTS", [
     code("Build AI task", MKT_TASK, [440, 300]),
     post("Nemotron engine", ENGINE, "={{ JSON.stringify($json) }}", [660, 300], cred=INTERNAL_CRED, timeout=200000, onError="continueRegularOutput"),
     code("Compose email", MKT_EMAIL, [880, 300]),
-    *notify_and_log("", 1100, "02 - weekly marketing drafts", status="awaiting_approval"),
+    *notify_and_log("", 1100, "02 - weekly marketing drafts", status="awaiting_approval", stage="recommended"),
 ], chain("Mondays at 9:00", "Plans and prices", "Build AI task", "Nemotron engine", "Compose email", "Email owner", "Log run"))
 
 ALL = {"00": wf00, "02": wf02, "04": wf04, "05": wf05, "10": wf10, "11": wf11, "99": wf99}

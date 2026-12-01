@@ -59,3 +59,24 @@ def test_health_notify_and_run_log(auto, monkeypatch):
                                                           "status": "success", "summary": "classified", "action_taken": "owner notified"})
     assert log.status_code == 201 and log.json()["proof_id"]
     assert c.post("/v1/automation/runs", headers=h, json={"workflow": "x1", "status": "deleted-everything"}).status_code == 422
+
+
+def test_scoped_keys_least_privilege_and_lifecycle(client, monkeypatch):
+    import hashlib
+
+    monkeypatch.delenv("PROOFOS_AUTOMATION_TOKEN", raising=False)
+    watch, events = "w" * 40, "e" * 40
+    h = lambda tok: hashlib.sha256(tok.encode()).hexdigest()  # noqa: E731
+    monkeypatch.setenv("PROOFOS_AUTOMATION_KEYS", f"watchdog|health+notify+runs|{h(watch)},events|events+runs|{h(events)}")
+    W, E = {"Authorization": f"Bearer {watch}"}, {"Authorization": f"Bearer {events}"}
+    assert client.get("/v1/automation/health", headers=W).status_code == 200
+    denied = client.get("/v1/automation/metrics", headers=W)
+    assert denied.status_code == 403 and "watchdog" in denied.json()["detail"] and "metrics" in denied.json()["detail"]
+    assert client.get("/v1/automation/events", headers=E).status_code == 200
+    assert client.post("/v1/automation/notify", headers=E, json={"subject": "hello", "body": "x"}).status_code == 403
+    assert client.get("/v1/automation/events", headers={"Authorization": "Bearer " + "z" * 40}).status_code == 401
+
+    ok = client.post("/v1/automation/runs", headers=E, json={"workflow": "05 - events", "status": "success", "stage": "recommended", "action_id": "act-1"})
+    assert ok.status_code == 201
+    for stage in ("approved", "executed", "verified"):  # only ProofOS's own records may say this
+        assert client.post("/v1/automation/runs", headers=E, json={"workflow": "05 - events", "status": "success", "stage": stage}).status_code == 422
