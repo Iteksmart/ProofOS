@@ -82,7 +82,7 @@ services:
       AI_PROVIDER: bridge
       AI_BRIDGE_URL: http://host.docker.internal:8089
       AI_BRIDGE_MODEL: nvidia/nemotron-3.5-super-vl-120b-a12b
-      TRUSTED_PROXY_IPS: ${PROOFOS_WEB_PROXY_IP:-172.31.240.2}
+      TRUSTED_PROXY_IPS: ${PROOFOS_WEB_PROXY_IP:-172.31.240.10}
       # Several API processes share agent connections, live events and one scheduler leader through Redis.
       REDIS_URL: redis://redis:6379/0
       PROOFOS_PUSH_BACKEND: ${PROOFOS_PUSH_BACKEND:-redis}
@@ -169,7 +169,9 @@ services:
   web:
     restart: unless-stopped
     networks:
-      web: {}
+      web:
+        # Fixed so the API's TRUSTED_PROXY_IPS always matches; otherwise visitors' real addresses are lost.
+        ipv4_address: ${PROOFOS_WEB_PROXY_IP:-172.31.240.10}
     build:
       context: ..
       dockerfile: apps/web/Dockerfile

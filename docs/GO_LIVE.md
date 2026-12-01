@@ -4,7 +4,7 @@ What is in place, what only the business owner can do, and the exact settings fo
 Tick items as they are done. Nothing here should be pasted into chat: secrets go into
 `D:/itechsmart-rebuild/secrets/env/proofos.env` (or your production secret store).
 
-Last checked: 30 November 2026.
+Last checked: 1 December 2026.
 
 ## Done
 
@@ -16,7 +16,9 @@ Last checked: 30 November 2026.
 - [x] **Stripe webhook created in the live account** (`we_1UhicWGLNGlMTrpjqd1YiEcJ`) for `https://proofos.itechsmart.dev/v1/plans/stripe/webhook`, events `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`. Its signing secret is in `proofos.env` as `STRIPE_WEBHOOK_SECRET` and loaded by the API.
 - [x] **DNS for `proofos.itechsmart.dev` points at the tunnel** (done by the owner). Verified over the internet: a Stripe event signed with the real secret is accepted, a forged one refused.
 - [x] **Agents reach this server from anywhere** at `https://proofos.itechsmart.dev`: agent download, check-in, inventory, jobs, results and the live push channel are public; nothing else is. Verified with a real agent through Cloudflare: enrolled, pinned the server key, live connection, ran a signed command. `PROOFOS_AGENT_URL` makes the console's install commands use this address.
-- [x] **Public webhook route**: `C:\rebuild\iTechSmart-Suite\nginx\conf.d\proofos.conf` serves `proofos.itechsmart.dev` and passes only `POST /v1/plans/stripe/webhook` to ProofOS; every other path returns 404. Verified on this PC: an event signed with the real secret is accepted, a forged one is refused.
+- [x] **ProofOS app is public** at `https://proofos.itechsmart.dev` (sign-up, sign-in, console, agents, Stripe webhook). `C:\rebuild\iTechSmart-Suite\nginx\conf.d\proofos.conf` proxies it; `/docs`, `/redoc` and `/openapi.json` return 404. The visitor address Cloudflare verified (`CF-Connecting-IP`) is passed on, and the web container has a fixed address (`PROOFOS_WEB_PROXY_IP`, default 172.31.240.10) that the API trusts, so login rate limits apply per visitor. `WEB_URL` and `CORS_ORIGINS` point at this address.
+- [x] **Value calculator** public at `https://proofos.itechsmart.dev/value.html`, linked from the sign-in page.
+- [x] **Stripe API key**: restricted key "ProofOS checkout" (Checkout Sessions write; Customers, Subscriptions, Products, Prices read) in `proofos.env` as `STRIPE_SECRET_KEY`. Verified: reads prices and creates a live Checkout session.
 - [x] Licenses: signed by the iTechSmart license server after payment; self-hosted customers paste one under Admin → Plan (verified offline; revocation checked online). Expired licenses drop to Community.
 - [x] License server secured: admin token, Ed25519-signed licenses, loopback-only port, persistent store.
 - [x] Connectors: ServiceNow, Jira, Slack, Teams, PagerDuty (both ways), Terraform, Ansible (proven with a real playbook), AWS, Azure, Google Cloud.
@@ -25,9 +27,9 @@ Last checked: 30 November 2026.
 ## Only you can do (in this order)
 
 1. ~~DNS for `proofos.itechsmart.dev`~~ Done.
-2. **Stripe API key.** Stripe → Developers → API keys → *Create restricted key*: write on Checkout Sessions; read on Customers, Subscriptions, Products, Prices. Add it to `proofos.env` yourself as `STRIPE_SECRET_KEY=rk_live_...`, then `docker compose up -d api` in `D:\proofos\infra`. Without it the upgrade window falls back to "Request upgrade".
-3. **Publish the ProofOS app** so customers can sign up, pay and come back. Add a second public site (for example `app.proofos.itechsmart.dev` or reuse `proofos.itechsmart.dev`) that serves the whole web app on port 5280, then set `WEB_URL=https://<that address>` in `proofos.env`. Until this is done, do not take live payments: Stripe would return customers to a page that does not exist.
-4. **Hosted defaults.** Set `PROOFOS_DEFAULT_PLAN=community` and `PROOFOS_PLATFORM_ADMINS=<your operator email>` in `proofos.env`.
+2. ~~Stripe API key~~ Done (restricted key "ProofOS checkout").
+3. ~~Publish the ProofOS app~~ Done (`https://proofos.itechsmart.dev`, `WEB_URL` set).
+4. ~~Hosted defaults~~ Done (`PROOFOS_DEFAULT_PLAN=community`, platform admin set).
 5. **Email.** Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` so password resets and customer portal sign-in links can be sent.
 6. **Stripe account details.** The legal entity reads as a sole proprietorship, "Insight Warehouse". Make sure it matches the company selling ProofOS. Consider turning on Stripe Tax (prices are set tax-exclusive) and the Customer Portal so customers can change cards and cancel themselves.
 7. **Passwords.** Replace development defaults: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `JWT_SECRET`, and the suite's `LICENSE_SERVER_SECRET_KEY` and Postgres fallback password.
@@ -47,7 +49,7 @@ Last checked: 30 November 2026.
 | Ansible | Set `PROOFOS_URL`, `PROOFOS_CONNECTOR_ID`, `PROOFOS_CONNECTOR_TOKEN` where Ansible runs |
 | AWS / Azure / GCP | A read-only key (see `integrations/README.md` for least privilege) |
 
-Connectors that call ProofOS (ServiceNow, Jira, PagerDuty, Terraform) need the same public address as step 3.
+Connectors that call ProofOS (ServiceNow, Jira, PagerDuty, Terraform) use `https://proofos.itechsmart.dev`.
 
 ## Before the first enterprise deal
 

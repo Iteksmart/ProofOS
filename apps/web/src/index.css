@@ -946,3 +946,5 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .connector-tile:hover { border-color: var(--acc); }
 .connector-tile strong { color: var(--w); }
 .connector-tile span { font-size: 12.5px; color: var(--tx-dim); }
+.auth-value-link { text-align: center; margin-top: 18px; font-size: 13px; color: var(--tx-dim); }
+.auth-value-link a { color: var(--acc-text); font-weight: 600; }

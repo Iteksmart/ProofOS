@@ -844,6 +844,7 @@ export default function App() {
               </form>
             </section>
           </div>}
+          <p className="auth-value-link"><a href="/value.html">See what ProofOS is worth to your business →</a> · Free for up to 25 endpoints</p>
         </div>
       </div>
     );
