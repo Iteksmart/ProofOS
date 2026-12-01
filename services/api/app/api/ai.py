@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Approval, Ticket
+from app.models.models import Approval, Device, Ticket
 from app.schemas.schemas import AiAsk, AiSummarise
 from app.services.ai import answer_query, propose_action, summarise, triage_ticket
 
@@ -89,3 +90,23 @@ def propose(payload: AiAsk, db: Session = Depends(get_db), user=Depends(get_curr
         {"reason": "AI remediation proposal (awaiting human approval)"},
     )
     return {"proposed": proposal, "approval_id": approval.id, "status": "pending", "requires_approval": True}
+
+
+class SecurityAssessIn(BaseModel):
+    device_id: int | None = Field(default=None, gt=0)
+
+
+@router.post("/security/assess")
+def security_assess(payload: SecurityAssessIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Nemotron reviews posture, vulnerabilities, alerts, patches, exposed services and AD hygiene. Read-only."""
+    from app.services import plans, security_ai
+
+    plans.require(db, user.org_id, "security")
+    if payload.device_id and not db.query(Device).filter(Device.id == payload.device_id, Device.org_id == user.org_id).first():
+        raise HTTPException(status_code=404, detail="device not found")
+    result = security_ai.assess(db, user.org_id, payload.device_id)
+    emit(db, "ai.security.assessed", {"scope": result["scope"], "engine": result["engine"], "model": result["model"],
+         "risk_level": result["risk_level"], "findings": len(result["findings"]), "facts_sha256": result["facts_sha256"]},
+         actor_of(user), {"org_id": user.org_id, "device_id": payload.device_id}, {"reason": "AI security review"})
+    return result
+

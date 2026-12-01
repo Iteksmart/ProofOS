@@ -21,11 +21,11 @@ the development host. They are not a benchmark or a customer survey.
 | Privileged access | **8** | — |
 | Remote access | **8** | 7.5 → 8 (desktop in the console) |
 | Logs, metrics and traces | **8** | 7 → 8 (dashboards, ClickHouse, real collector) |
-| Device posture / zero trust | **7** | — |
-| AI troubleshooting and remediation | **7** | — |
+| Device posture / zero trust | **8** | 7 → 8 (Nemotron security review, Active Directory hygiene) |
+| AI troubleshooting and remediation | **8** | 7 → 8 (Nemotron security review proven live, rule fallback) |
 | Ease of use | **8.5** | 7 → 8.5 (setup guide, shorter sidebar, honest device states, Tickets and Admin redesigned, user guide) |
 | Scale, maturity, certifications | **5** | 3 → 5 (multi-process, 10,000-device test, SBOM, locked builds, SOC 2 map) |
-| **Average** | **8.1** | 7.5 → 8.1 (twelve areas) |
+| **Average** | **8.3** | 7.5 → 8.3 (twelve areas) |
 
 ## Endpoint management and RMM
 
@@ -258,3 +258,14 @@ ServiceNow, Jira, Slack, Teams, PagerDuty, HCP Terraform, AWS, Azure, Google Clo
 | Terms, privacy policy, DPA, refund policy | You | Stripe and customers require them |
 | GitHub Actions blocked by billing | You | CI only runs locally |
 | SOC 2, design partners | You | The biggest remaining rating gap (maturity 5) |
+
+## Update — 1 December 2026
+
+Proven over the internet: Stripe webhook (signed accepted, forged refused) and a real ProofOS agent through
+Cloudflare (enroll, live push channel, signed command). Nemotron (`nvidia/nemotron-3.5-super-vl-120b-a12b`)
+answers ProofOS's copilot and the new AI security review (three of three live reviews, 12–14 s each).
+New: Active Directory and Group Policy through the agent on a domain controller (tested with a recorded
+collection; not yet run on a real domain controller). Average 8.3.
+
+Remaining gaps added: the agent install still needs Python on the endpoint (no signed MSI/pkg yet); the full
+ProofOS web app is not public yet (only agent routes and the Stripe webhook are); no real domain controller tested.

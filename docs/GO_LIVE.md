@@ -14,6 +14,8 @@ Last checked: 30 November 2026.
 - [x] Stripe handling in ProofOS: checkout sessions, signed webhooks (5-minute replay window), plan change on payment, past-due flag on a failed card, back to Community on cancellation. Every step is a signed proof record.
 - [x] Stripe products in the live itechsmart.dev account: Essentials `prod_Vj9VLcld6oRdvk`, Professional `prod_Vj9VodPJ1K3W5X`, Assured `prod_Vj9VT36wlhDtGx`, each with monthly and yearly per-endpoint prices.
 - [x] **Stripe webhook created in the live account** (`we_1UhicWGLNGlMTrpjqd1YiEcJ`) for `https://proofos.itechsmart.dev/v1/plans/stripe/webhook`, events `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.deleted`. Its signing secret is in `proofos.env` as `STRIPE_WEBHOOK_SECRET` and loaded by the API.
+- [x] **DNS for `proofos.itechsmart.dev` points at the tunnel** (done by the owner). Verified over the internet: a Stripe event signed with the real secret is accepted, a forged one refused.
+- [x] **Agents reach this server from anywhere** at `https://proofos.itechsmart.dev`: agent download, check-in, inventory, jobs, results and the live push channel are public; nothing else is. Verified with a real agent through Cloudflare: enrolled, pinned the server key, live connection, ran a signed command. `PROOFOS_AGENT_URL` makes the console's install commands use this address.
 - [x] **Public webhook route**: `C:\rebuild\iTechSmart-Suite\nginx\conf.d\proofos.conf` serves `proofos.itechsmart.dev` and passes only `POST /v1/plans/stripe/webhook` to ProofOS; every other path returns 404. Verified on this PC: an event signed with the real secret is accepted, a forged one is refused.
 - [x] Licenses: signed by the iTechSmart license server after payment; self-hosted customers paste one under Admin → Plan (verified offline; revocation checked online). Expired licenses drop to Community.
 - [x] License server secured: admin token, Ed25519-signed licenses, loopback-only port, persistent store.
@@ -22,13 +24,7 @@ Last checked: 30 November 2026.
 
 ## Only you can do (in this order)
 
-1. **Point `proofos.itechsmart.dev` at the tunnel** (the session's safety settings stopped me from changing DNS). In PowerShell on this PC:
-
-   ```
-   cloudflared tunnel route dns 3525b90f-9ea9-47c4-8405-152a565e6dc2 proofos.itechsmart.dev
-   ```
-
-   Then check: `curl -X POST https://proofos.itechsmart.dev/v1/plans/stripe/webhook` should answer `400 missing or malformed Stripe signature`. Until then Stripe retries deliveries for up to three days.
+1. ~~DNS for `proofos.itechsmart.dev`~~ Done.
 2. **Stripe API key.** Stripe → Developers → API keys → *Create restricted key*: write on Checkout Sessions; read on Customers, Subscriptions, Products, Prices. Add it to `proofos.env` yourself as `STRIPE_SECRET_KEY=rk_live_...`, then `docker compose up -d api` in `D:\proofos\infra`. Without it the upgrade window falls back to "Request upgrade".
 3. **Publish the ProofOS app** so customers can sign up, pay and come back. Add a second public site (for example `app.proofos.itechsmart.dev` or reuse `proofos.itechsmart.dev`) that serves the whole web app on port 5280, then set `WEB_URL=https://<that address>` in `proofos.env`. Until this is done, do not take live payments: Stripe would return customers to a page that does not exist.
 4. **Hosted defaults.** Set `PROOFOS_DEFAULT_PLAN=community` and `PROOFOS_PLATFORM_ADMINS=<your operator email>` in `proofos.env`.

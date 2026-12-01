@@ -168,3 +168,4 @@ A bad deployment breaks checkout. OTel detects it, the incident correlates the d
 - 2026-11-30 (twelfth round): connectors for ServiceNow (two-way), Terraform run tasks, Ansible (inventory + callback plugin), AWS/Azure/GCP instance import (migration d4f6b8c0e2a3); integrations/README.md setup guide.
 - 2026-11-30 (thirteenth round): Jira two-way, Slack, Teams and PagerDuty connectors; one shared outbound listener for tickets, comments and alerts; real Ansible playbook run verified.
 - 2026-11-30 (fourteenth round): PagerDuty acknowledgements back; live Stripe webhook created (secret stored, verified locally through the public route); proofos.itechsmart.dev nginx site exposing only the webhook; DNS record pending the owner; re-rating 8.1 and gap audit.
+- 2026-12-01: public agent + Stripe routes verified over the internet; Nemotron AI security review; Active Directory and Group Policy via the DC agent; PROOFOS_AGENT_URL for install commands. Average 8.3.

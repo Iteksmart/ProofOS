@@ -138,13 +138,15 @@ export function ThresholdsPanel({ api, canWrite }) {
 }
 
 export function AgentInstall({ apiBase, device }) {
-  const api = apiBase || window.location.origin;
+  const consoleApi = apiBase || window.location.origin;
+  const [agentUrl, setAgentUrl] = useState("");
+  const api = agentUrl || consoleApi;  // remote machines use the server's public agent address when one is set
   const [key, setKey] = useState("");
   const [keyError, setKeyError] = useState("");
   useEffect(() => {
-    fetch(`${api}/v1/agent/server-key`).then((r) => r.json()).then((j) => setKey(j.public_key))
+    fetch(`${consoleApi}/v1/agent/server-key`).then((r) => r.json()).then((j) => { setKey(j.public_key); setAgentUrl(j.agent_url || ""); })
       .catch(() => setKeyError("Could not read the server signing key; the agent will pin it on first contact instead."));
-  }, [api]);
+  }, [consoleApi]);
   const [os, setOs] = useState(/windows/i.test(device.os || "") ? "windows" : /mac/i.test(device.os || "") ? "macos" : "linux");
   const enroll = `enroll --api ${api} --device-id ${device.id} --token ${device.device_secret}${key ? ` --server-key ${key}` : ""}`;
   const deps = "httpx psutil websockets cryptography";

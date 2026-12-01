@@ -109,13 +109,15 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
         raise HTTPException(status_code=404, detail="run not found")
     verify_agent(request, db, r.device_id)
     if r.completed_at is not None:
-        if r.exit_code != payload.exit_code or r.output != (payload.output or "")[:20000]:
+        if r.exit_code != payload.exit_code or not (payload.output or "").startswith(r.output or ""):
             raise HTTPException(status_code=409, detail="run already completed with a different result")
         return {"ok": True, "run_id": r.id}
     if r.status in {"cancelled", "expired"} and r.started_at is None:
         raise HTTPException(status_code=409, detail=f"run {r.status}")
     r.status = "cancelled" if r.status == "cancelling" else "completed"
-    r.output = (payload.output or "")[:20000]
+    script_name = db.query(Script.name).filter(Script.id == r.script_id).scalar() or ""
+    limit = 1_500_000 if script_name == "ad-collect" else 20000  # the AD collection is a compressed snapshot
+    r.output = (payload.output or "")[:limit]
     r.exit_code = payload.exit_code
     r.completed_at = datetime.now(timezone.utc)
     script = db.query(Script).filter(Script.id == r.script_id).first()

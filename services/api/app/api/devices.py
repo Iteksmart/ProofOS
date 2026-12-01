@@ -134,7 +134,7 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
 
 
 class DiagnosticIn(BaseModel):
-    kind: Literal["events", "services"]
+    kind: Literal["events", "services", "gpo"]
     log: Literal["System", "Application", "Security"] = "System"
     level: Literal["critical", "error", "warning"] = "error"
     count: int = Field(default=50, ge=1, le=200)
@@ -149,7 +149,10 @@ def run_diagnostic(device_id: int, payload: DiagnosticIn, db: Session = Depends(
     _scope_check(db, user, dev.org_id)
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only: event logs can contain sensitive data")
-    body = diagnostics.command(dev.os, payload.kind, payload.log, payload.level, payload.count)
+    try:
+        body = diagnostics.command(dev.os, payload.kind, payload.log, payload.level, payload.count)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     run = queue_command(db, dev.org_id, device_id, body, actor_of(user))
     db.commit()
     return {"run_id": run.id, "kind": payload.kind}

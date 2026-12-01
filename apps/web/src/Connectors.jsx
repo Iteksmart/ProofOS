@@ -3,6 +3,8 @@ import { DataTable, Empty, Status } from "./Operations";
 import { relative, when } from "./shared";
 
 const KINDS = {
+  active_directory: { name: "Active Directory", blurb: "Computers, user hygiene, admin groups, password policy and Group Policy, read by the agent on a domain controller. No domain passwords stored.", fields: [
+    ["dc_device_id", "Domain controller (with the ProofOS agent)", "", "device"]] },
   servicenow: { name: "ServiceNow", blurb: "Tickets become incidents; incident updates come back.", fields: [
     ["instance_url", "Instance address", "https://acme.service-now.com"], ["username", "Integration user", "proofos.integration"],
     ["password", "Password", "", "password"]] },
@@ -33,6 +35,13 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
   const [created, setCreated] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(0);
+  const [devices, setDevices] = useState([]);
+  const [directory, setDirectory] = useState(null);
+  useEffect(() => { let org = ""; try { org = localStorage.getItem("proofos_org") || ""; } catch { /* private mode */ }
+    if (org) api(`/v1/devices?org_id=${org}`).then(setDevices).catch(() => setDevices([])); }, []);
+  async function viewDirectory(c) {
+    try { setDirectory({ name: c.name, ...(await api(`/v1/connectors/${c.id}/active-directory`)) }); } catch (err) { setNote(err.message); }
+  }
   async function load() { try { setRows(await api("/v1/connectors")); } catch (e) { setNote(e.message); } }
   useEffect(() => { load(); }, []);
   const base = apiBase || window.location.origin;
@@ -79,13 +88,28 @@ ${base}${c.endpoints.webhook}`);
       {kind && <form className="form-row grid md:grid-cols-2 gap-2" aria-label={`Connect ${KINDS[kind].name}`} onSubmit={create}>
         <h3 className="ops-section-title" style={{ gridColumn: "1 / -1" }}>Connect {KINDS[kind].name}</h3>
         <label className="field"><span>Name</span><input className="field-input" value={form.name || ""} placeholder={KINDS[kind].name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-        {KINDS[kind].fields.map(([key, label, placeholder, type]) => type === "checkbox"
+        {KINDS[kind].fields.map(([key, label, placeholder, type]) => type === "device"
+          ? <label key={key} className="field"><span>{label}</span><select className="field-input" required value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })}>
+              <option value="">Choose a Windows server…</option>{devices.filter((d) => (d.os || "").toLowerCase().startsWith("windows")).map((d) => <option key={d.id} value={d.id}>{d.hostname}{d.agent_version ? "" : " (no agent yet)"}</option>)}</select></label>
+          : type === "checkbox"
           ? <label key={key} className="check-inline"><input type="checkbox" checked={!!form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.checked })} />{label}</label>
           : type === "textarea"
             ? <label key={key} className="field" style={{ gridColumn: "1 / -1" }}><span>{label}</span><textarea className="field-input mono" rows={5} required placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
             : <label key={key} className="field"><span>{label}</span><input className="field-input" type={type || "text"} autoComplete="off" required={!["regions", "issue_type", "min_severity"].includes(key)} placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}
         <span className="ops-head-actions" style={{ gridColumn: "1 / -1" }}><button className="ops-button primary" type="submit">Connect</button><button className="ops-button" type="button" onClick={() => setKind("")}>Cancel</button></span>
       </form>}
+      {directory && <section className="card ops-section" aria-label="Active Directory">
+        <div className="ops-toolbar"><h3 className="ops-section-title">Active Directory · {directory.summary?.domain || directory.name}</h3><button className="ops-button" onClick={() => setDirectory(null)}>Close</button></div>
+        {!directory.collected ? <p className="ops-muted">{directory.pending ? "Collection is running on the domain controller. Check back in a minute." : directory.error ? `The last collection failed: ${directory.error}` : "Nothing collected yet. Choose Collect now."}</p> : <>
+          <p className="ops-muted">{directory.summary.enabled_computers} enabled computers · {directory.summary.enabled_users} enabled users · {directory.summary.privileged_accounts} privileged accounts · {directory.summary.linked_gpos} of {directory.summary.gpos} GPOs linked · collected {relative(directory.summary.collected)}{directory.imported ? ` · ${directory.imported.created} new endpoints imported` : ""}</p>
+          {directory.findings.length ? <DataTable columns={["Severity", "Finding", "What to do"]}>{directory.findings.map((f) => <tr key={f.title}>
+            <td><Status tone={f.severity === "critical" ? "bad" : f.severity === "warning" ? "warn" : "neutral"}>{f.severity}</Status></td>
+            <td><strong>{f.title}</strong>{f.items.length > 0 && <small>{f.items.slice(0, 12).join(", ")}{f.items.length > 12 ? ` and ${f.items.length - 12} more` : ""}</small>}</td>
+            <td><small>{f.detail}</small></td></tr>)}</DataTable> : <p className="ops-muted">No findings. The directory looks healthy.</p>}
+          <details><summary>Group Policy objects ({directory.summary.gpos})</summary><DataTable columns={["GPO", "Status", "Linked", "Modified"]}>
+            {directory.summary.gpo_list.map((g) => <tr key={g.name}><td>{g.name}</td><td>{g.status}</td><td>{g.linked ? "yes" : "no"}</td><td><small>{when(g.modified)}</small></td></tr>)}</DataTable></details>
+        </>}
+      </section>}
       {rows.length ? <DataTable columns={["Connector", "Status", "Last activity", ""]}>
         {rows.map((c) => <tr key={c.id}>
           <td><strong>{c.name}</strong><small>{KINDS[c.kind]?.name || c.kind}{c.config.instance_url ? ` · ${c.config.instance_url}` : ""}{c.config.regions ? ` · ${c.config.regions.join(", ")}` : ""}</small></td>
@@ -93,7 +117,8 @@ ${base}${c.endpoints.webhook}`);
           <td><small title={when(c.last_sync_at)}>{c.last_message || "—"}{c.last_sync_at ? ` · ${relative(c.last_sync_at)}` : ""}</small></td>
           <td className="row-actions">{canWrite && <>
             {["servicenow", "jira", "slack", "teams", "pagerduty", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "test")}>Test</button>}
-            {["servicenow", "jira", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : ["servicenow", "jira"].includes(c.kind) ? "Push open tickets" : "Import instances"}</button>}
+            {["servicenow", "jira", "aws", "azure", "gcp", "active_directory"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : ["servicenow", "jira"].includes(c.kind) ? "Push open tickets" : c.kind === "active_directory" ? "Collect now" : "Import instances"}</button>}
+            {c.kind === "active_directory" && <button className="ops-link" onClick={() => viewDirectory(c)}>View directory</button>}
             {c.kind === "pagerduty" && <button className="ops-link" onClick={() => addSecret(c)}>Add signing secret</button>}
             <button className="ops-link danger" onClick={() => remove(c)}>Remove</button></>}</td>
         </tr>)}

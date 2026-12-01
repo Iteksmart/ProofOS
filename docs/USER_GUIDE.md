@@ -78,7 +78,7 @@ themselves off as you complete them. Choose **Hide guide** to dismiss it.
 
 ### 3.1 Register an endpoint
 
-1. Open **Devices** and choose **Register an endpoint**.
+1. Open **Devices** and choose **Register an endpoint**. (Remote machines reach this server at its public agent address, for example `https://proofos.itechsmart.dev`; the install command already uses it.)
 2. Enter the hostname, operating system, type (workstation, server, switch…), and optionally the IP address and customer.
 3. Choose **Register**. ProofOS shows an **install command** containing a one-time secret. Copy it now; it is shown only once.
 
@@ -305,6 +305,20 @@ changes on the same endpoint.
 **Posture** shows, for every endpoint, disk encryption, firewall, antivirus, updates, reboot
 state and agent version, with a score. Endpoints failing a required check are
 **non-compliant**; their secure workspaces are suspended until they are fixed.
+
+### 11.1a AI security review
+
+**Posture → AI security review → Review my environment.** Nemotron reads posture failures, known vulnerabilities,
+open alerts, missing important patches, services found by network sweeps and Active Directory findings, then lists
+what to fix first with the endpoints affected. It changes nothing. The page shows which engine answered; if the AI
+is unavailable you get a rule-based review of the same facts.
+
+### 11.1b Active Directory and Group Policy
+
+See **Integrations → Connectors → Active Directory**. Pick a domain controller that has the agent, **Collect now**,
+then **View directory** for stale computers and accounts, privileged groups, the password policy and every GPO.
+Enabled computers are added as endpoints. For one computer's applied Group Policy, open it and choose
+**Operations → Event log and services → Group Policy applied**.
 
 ### 11.2 Access requests
 

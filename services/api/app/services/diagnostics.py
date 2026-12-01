@@ -23,6 +23,10 @@ def command(os_name: str, kind: str, log: str = "System", level: str = "error", 
                 'message = (([string]$_.Message) -split "`r?`n")[0] } })'
             )
         return f"#proofos:shell=sh\njournalctl -p {journal_level} -n {count} --no-pager -o short-iso"
+    if kind == "gpo":
+        if not windows:
+            raise ValueError("Group Policy results are only available on Windows")
+        return "#proofos:shell=powershell\ngpresult /r /scope computer"
     if kind == "services":
         if windows:
             return (

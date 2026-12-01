@@ -37,8 +37,11 @@ def _run_for_agent(db: Session, request: Request, run_id: int) -> ScriptRun:
 @router.get("/server-key")
 def server_key():
     """Public. Agents pin this key at enrollment and verify every job against it."""
+    import os
+
+    # The address agents on other machines use to reach this server (e.g. through a tunnel); empty = same as the console.
     return {"algorithm": "ed25519", "key_id": "ed25519:proofos-1", "public_key": public_key_hex(),
-            "job_purpose": agent_jobs.JOB_PURPOSE}
+            "job_purpose": agent_jobs.JOB_PURPOSE, "agent_url": os.getenv("PROOFOS_AGENT_URL", "").rstrip("/")}
 
 
 @router.get("/jobs")

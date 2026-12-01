@@ -24,19 +24,19 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Ticket
-from app.services import alert_channels, cloud_inventory, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
+from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Script, ScriptRun, Ticket
+from app.services import active_directory, alert_channels, cloud_inventory, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
 
 router = APIRouter()
 log = logging.getLogger("proofos.connectors")
-Kind = Literal["servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp"]
-SECRET_FIELDS = {"jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key", "webhook_secret"},
+Kind = Literal["active_directory", "servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp"]
+SECRET_FIELDS = {"active_directory": set(), "jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key", "webhook_secret"},
                  "servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
                  "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set()}
-CONFIG_FIELDS = {"jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
+CONFIG_FIELDS = {"active_directory": {"dc_device_id"}, "jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
                  "pagerduty": {"min_severity"}, "servicenow": {"instance_url", "push_tickets"}, "aws": {"regions"}, "azure": {"tenant_id", "client_id", "subscription_id"},
                  "gcp": {"project_id"}, "terraform": {"require_approved_change"}, "ansible": set()}
-REQUIRED = {"jira": ["site_url", "project_key", "email", "api_token"], "slack": ["webhook_url"], "teams": ["webhook_url"],
+REQUIRED = {"active_directory": ["dc_device_id"], "jira": ["site_url", "project_key", "email", "api_token"], "slack": ["webhook_url"], "teams": ["webhook_url"],
             "pagerduty": ["routing_key"], "servicenow": ["instance_url"], "aws": ["access_key_id", "secret_access_key"], "azure": ["tenant_id", "client_id", "subscription_id", "client_secret"],
             "gcp": ["service_account_json"], "terraform": [], "ansible": []}
 
@@ -85,6 +85,14 @@ def create(payload: ConnectorIn, db: Session = Depends(get_db), user=Depends(get
         raise HTTPException(status_code=422, detail=f"missing: {', '.join(missing)}")
     if payload.kind == "servicenow" and not servicenow.valid_instance(s["instance_url"]):
         raise HTTPException(status_code=422, detail="instance_url must be an https address such as https://acme.service-now.com")
+    if payload.kind == "active_directory":
+        try:
+            dc = db.query(Device).filter(Device.id == int(s["dc_device_id"]), Device.org_id == user.org_id).first()
+        except (TypeError, ValueError):
+            dc = None
+        if dc is None or not (dc.os or "").lower().startswith("windows"):
+            raise HTTPException(status_code=422, detail="choose a Windows domain controller that has the ProofOS agent")
+        s["dc_device_id"] = dc.id
     if payload.kind == "jira":
         if not jira.valid_site(s["site_url"]):
             raise HTTPException(status_code=422, detail="site_url must look like https://acme.atlassian.net")
@@ -228,6 +236,20 @@ def sync_now(connector_id: int, db: Session = Depends(get_db), user=Depends(get_
             result = cloud_inventory.sync(db, user.org_id, c.kind, instances)
             msg = f"{result['found']} found, {result['created']} added, {result['updated']} updated" + (
                 f", {result['skipped_over_limit']} over the plan's endpoint limit" if result["skipped_over_limit"] else "")
+        elif c.kind == "active_directory":
+            dc = db.get(Device, json.loads(c.config)["dc_device_id"])
+            if dc is None or not dc.agent_exec_enabled:
+                raise RuntimeError("the domain controller is missing or remote execution is blocked for it")
+            from app.services import kill_switch
+
+            kill_switch.require_disengaged(db)
+            script = Script(org_id=user.org_id, name=active_directory.SCRIPT_NAME, body=active_directory.COLLECT_SCRIPT, version="1.0.0")
+            db.add(script)
+            db.flush()
+            run = ScriptRun(org_id=user.org_id, device_id=dc.id, script_id=script.id, status="pending")
+            db.add(run)
+            db.flush()
+            result, msg = {"run_id": run.id}, f"Collection queued on {dc.hostname}; results appear when the agent reports back"
         elif c.kind in {"servicenow", "jira"}:
             tracker = servicenow if c.kind == "servicenow" else jira
             tickets = db.query(Ticket).filter(Ticket.org_id == user.org_id, Ticket.status.in_(["open", "in_progress", "pending"])).limit(500).all()
@@ -275,6 +297,27 @@ async def servicenow_webhook(connector_id: int, request: Request, db: Session = 
         emit(db, "servicenow.incident.updated", {"connector_id": c.id, **result}, {"actor_id": f"connector:{c.id}", "actor_type": "integration"},
              {"org_id": c.org_id, "ticket_id": result["ticket_id"]}, {"reason": "ServiceNow incident changed"})
     return result
+
+
+@router.get("/{connector_id}/active-directory")
+def active_directory_view(connector_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Latest collection from the domain controller: imports computers (idempotent) and returns findings."""
+    from app.services.security_ai import latest_ad_snapshot
+
+    c = _own(db, user, connector_id)
+    if c.kind != "active_directory":
+        raise HTTPException(status_code=404, detail="not an Active Directory connector")
+    snap = latest_ad_snapshot(db, c)
+    pending = db.query(ScriptRun).join(Script, Script.id == ScriptRun.script_id).filter(
+        ScriptRun.org_id == user.org_id, Script.name == active_directory.SCRIPT_NAME, ScriptRun.status.in_(["pending", "running"])).count()
+    if snap is None:
+        failed = db.query(ScriptRun).join(Script, Script.id == ScriptRun.script_id).filter(
+            ScriptRun.org_id == user.org_id, Script.name == active_directory.SCRIPT_NAME, ScriptRun.status == "completed").order_by(ScriptRun.id.desc()).first()
+        return {"collected": False, "pending": pending, "error": (failed.output or "")[-600:] if failed else None}
+    imported = active_directory.import_computers(db, user.org_id, snap) if user.role in {"admin", "manager"} else None
+    db.commit()
+    return {"collected": True, "pending": pending, "summary": active_directory.summary(snap), "findings": active_directory.findings(snap),
+            "imported": imported}
 
 
 @router.post("/{connector_id}/jira/webhook")

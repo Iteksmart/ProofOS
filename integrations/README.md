@@ -9,6 +9,7 @@ outside system uses it to call ProofOS. Keep it in that system's secret store.
 | Jira | Tickets become issues; status, assignee and new comments come back | Both |
 | Slack / Microsoft Teams | Alerts at or above a chosen severity and new urgent/high tickets, plus resolved notices | ProofOS → chat |
 | PagerDuty | Critical alerts trigger incidents (Events API v2) that resolve when the alert clears; acknowledging or resolving in PagerDuty acknowledges the ProofOS alert | Both |
+| Active Directory / Group Policy | Computers imported as endpoints; findings on stale and unsupported computers, stale and never-expiring accounts, admin group size, password policy, unlinked or disabled GPOs; Group Policy applied per computer | AD → ProofOS (read-only, via the agent on a domain controller) |
 | ServiceNow | Tickets become incidents; incident updates (state, priority, assignee, comments, work notes) come back | Both |
 | Terraform (HCP Terraform / Terraform Enterprise) | Run task: records every plan/apply in the proof ledger and can block applies without an approved ProofOS change | Terraform → ProofOS |
 | Ansible | Dynamic inventory from ProofOS endpoints; callback plugin records each playbook run and alerts on failed hosts | Both |
@@ -41,6 +42,17 @@ outside system uses it to call ProofOS. Keep it in that system's secret store.
 ```
 
 ProofOS ignores text it wrote itself (marked `[ProofOS]`), so updates never bounce back and forth.
+
+## Active Directory and Group Policy
+
+1. Install the ProofOS agent on a domain controller (or a server with RSAT and the `ActiveDirectory` and `GroupPolicy`
+   PowerShell modules) running as an account that can read the directory. No domain passwords are stored in ProofOS.
+2. In ProofOS add an **Active Directory** connector and choose that server. **Collect now** queues a signed, read-only
+   PowerShell job; **View directory** shows the domain summary, findings and every GPO, and imports enabled computers as endpoints
+   (matched to existing endpoints by name).
+3. On any Windows endpoint: **Operations → Event log and services → Group Policy applied** shows `gpresult` for the computer.
+
+The AI security review (Posture page) includes the Active Directory findings.
 
 ## Jira
 

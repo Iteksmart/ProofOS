@@ -207,7 +207,36 @@ export function PosturePage({ api, canWrite, onOpenDevice }) {
           {open === d.device_id && <tr><td colSpan={5}><ul className="check-list">{d.checks.map((c) => <li key={c.check}><Status tone={toneOf(c.status)}>{c.status.replace("_", " ")}</Status> {c.label}{c.required ? "" : " (advisory)"}{c.detail ? <small> — {c.detail}</small> : null}</li>)}</ul></td></tr>}
         </React.Fragment>)}
       </DataTable> : <Empty title="No endpoints yet">Posture appears once an agent reports its inventory.</Empty>}
+      <SecurityReview api={api} />
     </div>
+  );
+}
+
+const RISK_TONE = { critical: "bad", high: "bad", medium: "warn", low: "good" };
+
+function SecurityReview({ api }) {
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run() {
+    setBusy(true); setError("");
+    try { setResult(await api("/v1/ai/security/assess", { method: "POST", body: JSON.stringify({}) })); } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <section className="card ops-section security-review" aria-label="AI security review">
+      <div className="ops-toolbar"><div><h2 className="ops-section-title">AI security review</h2>
+        <p className="ops-muted">Nemotron reads posture, vulnerabilities, open alerts, missing patches, exposed services and Active Directory hygiene, then ranks what to fix first. It changes nothing.</p></div>
+        <button className="ops-button primary" disabled={busy} onClick={run}>{busy ? "Reviewing…" : result ? "Run again" : "Review my environment"}</button></div>
+      {error && <p role="alert">{error}</p>}
+      {result && <>
+        <p><Status tone={RISK_TONE[result.risk_level]}>{result.risk_level} risk</Status> {result.summary}</p>
+        <small className="ops-muted">Engine: {result.engine}{result.model ? ` (${result.model})` : ""} · {result.counts.endpoints} endpoints, {result.counts.vulnerabilities} vulnerabilities, {result.counts.posture_failures} posture failures, {result.counts.open_alerts} open alerts</small>
+        {result.findings.length ? <DataTable columns={["Severity", "Finding", "Evidence", "Recommendation"]}>{result.findings.map((f, i) => <tr key={i}>
+          <td><Status tone={RISK_TONE[f.severity]}>{f.severity}</Status></td>
+          <td><strong>{f.title}</strong>{f.endpoints.length > 0 && <small>{f.endpoints.join(", ")}</small>}</td>
+          <td><small>{f.evidence}</small></td><td><small>{f.recommendation}</small></td></tr>)}</DataTable> : <Empty title="Nothing to fix">No open security issues in the data ProofOS holds.</Empty>}
+      </>}
+    </section>
   );
 }
 
@@ -355,7 +384,7 @@ export function Diagnostics({ api, device, canWrite }) {
       <p className="ops-muted">Read through a signed, recorded job. Event logs can hold sensitive data, so only admins and managers can read them.</p>
       {error && <p role="alert">{error}</p>}
       {canWrite && <form className="inline-fields" onSubmit={fetchNow}>
-        <label>View<select value={query.kind} onChange={(e) => { setQuery({ ...query, kind: e.target.value }); setRun(null); }}><option value="events">Event log</option><option value="services">Services</option></select></label>
+        <label>View<select value={query.kind} onChange={(e) => { setQuery({ ...query, kind: e.target.value }); setRun(null); }}><option value="events">Event log</option><option value="services">Services</option>{(device.os || "").toLowerCase().startsWith("windows") && <option value="gpo">Group Policy applied</option>}</select></label>
         {isEvents && <><label>Log<select value={query.log} onChange={(e) => setQuery({ ...query, log: e.target.value })}>{["System", "Application", "Security"].map((v) => <option key={v}>{v}</option>)}</select></label>
           <label>Level<select value={query.level} onChange={(e) => setQuery({ ...query, level: e.target.value })}><option value="critical">Critical only</option><option value="error">Errors and worse</option><option value="warning">Warnings and worse</option></select></label>
           <label>Entries<input type="number" min="1" max="200" value={query.count} onChange={(e) => setQuery({ ...query, count: e.target.value })} /></label></>}
