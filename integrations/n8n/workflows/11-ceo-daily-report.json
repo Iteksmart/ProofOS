@@ -1,0 +1,340 @@
+{
+  "id": "pfos11CeoReport1",
+  "name": "11 - PROOFOS - CEO DAILY REPORT",
+  "nodes": [
+    {
+      "id": "96337cfb-d6ad-531a-af0a-1bcae78c163c",
+      "name": "Every day at 8:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f6266c95-533f-5bb9-9b42-c127ab4e2750",
+      "name": "Metrics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "url": "http://host.docker.internal:5280/v1/automation/metrics",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "96218762-7658-5366-9457-8ccb290c760d",
+      "name": "Onboarding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "url": "http://host.docker.internal:5280/v1/automation/onboarding",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "bf6c22f3-1a59-57f0-9603-92908f1bf188",
+      "name": "Health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "url": "http://host.docker.internal:5280/v1/automation/health",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "bfc56efa-cf4d-5cca-91c7-3a02cb6d663f",
+      "name": "Build AI task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const m = $('Metrics').first().json; const ob = $('Onboarding').first().json; const h = $('Health').first().json;\nconst stalled = (ob.workspaces || []).filter(w => w.stalled).slice(0, 10).map(w => ({ workspace: w.workspace, age_hours: w.age_hours, next_step: w.next_step }));\nreturn [{ json: { task: 'ceo_report', instructions: 'Write the owner\\'s daily briefing. summary: 3 sentences on the state of the business using the exact numbers given. proposed_actions: the five most important things to do today, most important first, each tied to a number in the data. details: {\"risks\": [strings]}. If a number is zero, say so plainly.',\n  data: { metrics: m, stalled_onboarding: stalled, stalled_count: ob.stalled || 0, health: { ok: h.ok, failing: Object.entries(h.checks || {}).filter(([k, v]) => !v.ok).map(([k]) => k) } } } }];"
+      }
+    },
+    {
+      "id": "f08656cb-d886-5f4f-9ee2-a5d8382046ca",
+      "name": "Nemotron engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/proofos-ai",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosInternal01",
+          "name": "PROOFOS_N8N_INTERNAL"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "71421463-5924-5e69-87bc-e165ea52db12",
+      "name": "Compose email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const m = $('Metrics').first().json; const ai = $json; const money = n => '$' + Number(n || 0).toLocaleString('en-US');\nconst lines = [\n  `PROOFOS DAILY BUSINESS REPORT  ${new Date().toDateString()}`, '',\n  `New sign-ups (24 h):      ${m.new_workspaces_24h}`, `Workspaces:               ${m.workspaces}`,\n  `Paying customers:         ${m.paying_customers}${m.past_due ? ` (${m.past_due} past due)` : ''}`,\n  `MRR / ARR:                ${money(m.mrr)} / ${money(m.arr)}`, `Endpoints (paid / all):   ${m.endpoints_paid} / ${m.endpoints_total}`,\n  `Endpoints online:         ${m.endpoints_online}`, `Agent install rate:       ${m.agent_install_rate === null ? 'n/a' : Math.round(m.agent_install_rate * 100) + '%'}`,\n  `Open alerts (security):   ${m.open_alerts} (${m.open_security_alerts})`, `Open tickets:             ${m.open_tickets}`, '',\n  'AI EXECUTIVE SUMMARY (Nemotron)', ai.success ? ai.summary : 'Nemotron was unavailable; numbers above are complete.', '',\n  ...(ai.proposed_actions || []).map((a, i) => `${i + 1}. ${a}`), '',\n  ...((ai.details && ai.details.risks) || []).map(r => `Risk: ${r}`), '',\n  'Numbers come straight from the ProofOS database (test workspaces excluded). The summary and actions are AI suggestions.'];\nreturn [{ json: { subject: `Daily report: ${m.paying_customers} paying, ${money(m.mrr)} MRR, ${m.new_workspaces_24h} new sign-ups`, body: lines.join('\\n') } }];"
+      }
+    },
+    {
+      "id": "9c16a7b8-b91b-543b-a5ad-74973a802f6c",
+      "name": "Email owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"11 - CEO daily report\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "f774a1c3-d9b6-5696-9962-21377adcd56c",
+      "name": "Log run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({workflow: \"11 - CEO daily report\", execution_id: String($execution.id), status: \"success\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "6159bcbd-8b7b-5f60-a177-6b7a0d038c9b",
+      "name": "Run now",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    }
+  ],
+  "connections": {
+    "Every day at 8:00": {
+      "main": [
+        [
+          {
+            "node": "Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metrics": {
+      "main": [
+        [
+          {
+            "node": "Onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Onboarding": {
+      "main": [
+        [
+          {
+            "node": "Health",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health": {
+      "main": [
+        [
+          {
+            "node": "Build AI task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build AI task": {
+      "main": [
+        [
+          {
+            "node": "Nemotron engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nemotron engine": {
+      "main": [
+        [
+          {
+            "node": "Compose email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose email": {
+      "main": [
+        [
+          {
+            "node": "Email owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email owner": {
+      "main": [
+        [
+          {
+            "node": "Log run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "pfos99ErrorHndl1"
+  },
+  "active": false,
+  "pinData": {},
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "63751f4a-40ce-5e5a-88e9-1390e5f69c00"
+}

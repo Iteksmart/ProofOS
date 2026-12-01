@@ -184,6 +184,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             org.license_expires_at = dt.datetime.fromtimestamp(int(period_end) + 7 * 86400, tz=dt.timezone.utc)  # a week's grace
     elif kind == "invoice.payment_failed":
         org.billing_status = "past_due"  # features stay on until the license expires; Stripe retries the card
+        emit(db, "plan.payment_failed", {"subscription": sub_id, "plan": org.plan}, who, {"org_id": org.id}, {"reason": "card payment failed"})
     elif kind == "customer.subscription.deleted":
         before = org.plan
         org.plan, org.billing_status, org.licensed_endpoints = "community", "cancelled", None

@@ -1,0 +1,269 @@
+{
+  "id": "pfos04Onboardng1",
+  "name": "04 - PROOFOS - CUSTOMER ONBOARDING RECOVERY",
+  "nodes": [
+    {
+      "id": "091c473b-995e-5b6a-a47e-952a512af4ce",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 60
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "96218762-7658-5366-9457-8ccb290c760d",
+      "name": "Onboarding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "url": "http://host.docker.internal:5280/v1/automation/onboarding",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "8bedcdbf-d06b-5f35-b259-913bf7635c35",
+      "name": "Pick stalled workspaces",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Stalled workspaces (a day old, no agent) not raised in the last 72 hours; at most 5 per run.\nconst s = $getWorkflowStaticData('global'); s.seen = s.seen || {}; const now = Date.now();\nconst pick = ($json.workspaces || []).filter(w => w.stalled && w.admin_email && (!s.seen[w.tenant_id] || now - s.seen[w.tenant_id] > 72 * 3600 * 1000)).slice(0, 5);\nfor (const w of pick) s.seen[w.tenant_id] = now;\nreturn pick.map(w => ({ json: { task: 'onboarding_help', instructions: 'Draft a short, friendly email from the ProofOS team to this customer\\'s admin, helping them install their first agent. Mention the Agents page, the install command, and that bulk deployment exists. No promises, no discounts. details: {\"email_subject\": string, \"email_body\": string}.',\n  data: w } }));"
+      }
+    },
+    {
+      "id": "f08656cb-d886-5f4f-9ee2-a5d8382046ca",
+      "name": "Nemotron engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/proofos-ai",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosInternal01",
+          "name": "PROOFOS_N8N_INTERNAL"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "71421463-5924-5e69-87bc-e165ea52db12",
+      "name": "Compose email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const drafts = $input.all().map((it, i) => { const src = $('Pick stalled workspaces').all()[i].json.data; const d = it.json.details || {};\n  return `--- ${src.workspace} (${src.admin_email}), ${src.age_hours} h old, next step: ${src.next_step}\\nSubject: ${d.email_subject || '(none)'}\\n\\n${d.email_body || it.json.summary || '(Nemotron unavailable)'}\\n`; });\nreturn [{ json: { subject: `Onboarding: ${drafts.length} workspace(s) need help installing agents`,\n  body: 'These customers signed up over a day ago and have not installed an agent. Nemotron drafted a help email for each. Nothing was sent to them: review, edit and send from your own inbox.\\n\\n' + drafts.join('\\n') } }];"
+      }
+    },
+    {
+      "id": "9c16a7b8-b91b-543b-a5ad-74973a802f6c",
+      "name": "Email owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"04 - onboarding recovery\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "f774a1c3-d9b6-5696-9962-21377adcd56c",
+      "name": "Log run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({workflow: \"04 - onboarding recovery\", execution_id: String($execution.id), status: \"awaiting_approval\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "6159bcbd-8b7b-5f60-a177-6b7a0d038c9b",
+      "name": "Run now",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    }
+  ],
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Onboarding": {
+      "main": [
+        [
+          {
+            "node": "Pick stalled workspaces",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick stalled workspaces": {
+      "main": [
+        [
+          {
+            "node": "Nemotron engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nemotron engine": {
+      "main": [
+        [
+          {
+            "node": "Compose email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose email": {
+      "main": [
+        [
+          {
+            "node": "Email owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email owner": {
+      "main": [
+        [
+          {
+            "node": "Log run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "pfos99ErrorHndl1"
+  },
+  "active": false,
+  "pinData": {},
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "32c0a64f-2983-52cb-b6cb-f8f477ca8761"
+}

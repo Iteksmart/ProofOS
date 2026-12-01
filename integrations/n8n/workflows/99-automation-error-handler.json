@@ -1,0 +1,135 @@
+{
+  "id": "pfos99ErrorHndl1",
+  "name": "99 - PROOFOS - AUTOMATION ERROR HANDLER",
+  "nodes": [
+    {
+      "id": "c36c092a-cdad-5721-a834-7ef254a174df",
+      "name": "When a workflow fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "71421463-5924-5e69-87bc-e165ea52db12",
+      "name": "Compose email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $json.execution || {}; const w = $json.workflow || {};\nconst msg = (e.error && (e.error.message || e.error.description)) || 'unknown error';\nreturn [{ json: { subject: `Automation failed: ${w.name || 'unknown workflow'}`,\n  body: `Workflow: ${w.name}\\nExecution: ${e.id || '?'} (${e.url || 'no link'})\\nFailed node: ${e.lastNodeExecuted || '?'}\\nError: ${msg}\\n\\nNothing was retried automatically. Safe read-only workflows run again on their next schedule.`,\n  failed_workflow: w.name || 'unknown', execution: String(e.id || '') } }];"
+      }
+    },
+    {
+      "id": "9c16a7b8-b91b-543b-a5ad-74973a802f6c",
+      "name": "Email owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"99 - error handler\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    },
+    {
+      "id": "f774a1c3-d9b6-5696-9962-21377adcd56c",
+      "name": "Log run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({workflow: $(\"Compose email\").first().json.failed_workflow.slice(0,120), execution_id: $(\"Compose email\").first().json.execution, status: \"failed\", summary: $(\"Compose email\").first().json.subject.slice(0,2000), action_taken: \"owner alerted\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosApiCred01",
+          "name": "PROOFOS_API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When a workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Compose email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose email": {
+      "main": [
+        [
+          {
+            "node": "Email owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email owner": {
+      "main": [
+        [
+          {
+            "node": "Log run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "active": false,
+  "pinData": {},
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "2df1aba0-105f-58db-8a7a-25d2ba63f047"
+}
