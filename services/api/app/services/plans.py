@@ -40,6 +40,7 @@ FEATURES = {
     "psa": ("professional", "Customers, contracts, billing, time, customer portal and change management"),
     "rollouts": ("professional", "Staged rollouts with rings and automatic pause"),
     "remote": ("professional", "Recorded remote terminal and desktop"),
+    "integrations": ("professional", "ServiceNow, Terraform, Ansible, AWS, Azure and Google Cloud connectors"),
     "security": ("professional", "Device posture, secure workspaces and just-in-time access"),
     "telemetry": ("assured", "Logs, metrics, traces and custom dashboards"),
     "compliance": ("assured", "Compliance audits, reports and independent timestamps"),

@@ -18,6 +18,7 @@ from app.core.security import decode_token
 from app.api import reports, search
 from app.api import investigations
 from app.api import plans as plans_api
+from app.api import connectors
 from app.services import plans as plans_svc
 from app.api import access, dashboards, software, fleet, recovery, telemetry, topology
 from app.api import billing, customers, patching, thresholds
@@ -418,5 +419,6 @@ app.include_router(telemetry.router, prefix="/v1/telemetry", tags=["telemetry"],
 app.include_router(dashboards.router, prefix="/v1/dashboards", tags=["dashboards"], dependencies=[Depends(plans_svc.gate("telemetry"))])
 app.include_router(software.router, prefix="/v1/software", tags=["software"])
 app.include_router(plans_api.router, prefix="/v1/plans", tags=["plans"])
+app.include_router(connectors.router, prefix="/v1/connectors", tags=["connectors"], dependencies=[Depends(plans_svc.gate("integrations"))])
 app.include_router(itechsmart.router, prefix="/v1/itechsmart", tags=["itechsmart"])
 app.include_router(mcp_registry.router, prefix="/v1/mcp", tags=["mcp"])

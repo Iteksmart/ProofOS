@@ -1,0 +1,90 @@
+# ProofOS integrations
+
+Create each connector in ProofOS under **Integrations → Connectors** (Professional plan or above).
+Credentials you enter are encrypted at rest. Each connector shows an **inbound token** once; the
+outside system uses it to call ProofOS. Keep it in that system's secret store.
+
+| System | What it does | Direction |
+| --- | --- | --- |
+| ServiceNow | Tickets become incidents; incident updates (state, priority, assignee, comments, work notes) come back | Both |
+| Terraform (HCP Terraform / Terraform Enterprise) | Run task: records every plan/apply in the proof ledger and can block applies without an approved ProofOS change | Terraform → ProofOS |
+| Ansible | Dynamic inventory from ProofOS endpoints; callback plugin records each playbook run and alerts on failed hosts | Both |
+| AWS | Imports EC2 instances as endpoints (read-only) | ProofOS → AWS |
+| Azure | Imports virtual machines as endpoints (read-only) | ProofOS → Azure |
+| Google Cloud | Imports Compute Engine instances as endpoints (read-only) | ProofOS → GCP |
+
+## ServiceNow
+
+1. In ServiceNow, create an integration user with the `itil` role (or an OAuth client).
+2. In ProofOS, add a ServiceNow connector with the instance address (`https://<name>.service-now.com`) and that user's credentials. Choose **Test**, then **Sync** to push open tickets.
+3. To send incident changes back, add an **async business rule** on the Incident table (after update) with this script, storing the inbound token in a system property:
+
+```javascript
+(function executeRule(current, previous) {
+    if (!current.correlation_id.toString().startsWith('proofos:')) return;
+    var r = new sn_ws.RESTMessageV2();
+    r.setEndpoint('https://<your-proofos>/v1/connectors/<connector-id>/servicenow/webhook');
+    r.setHttpMethod('POST');
+    r.setRequestHeader('Content-Type', 'application/json');
+    r.setRequestHeader('X-Integration-Token', gs.getProperty('proofos.inbound_token'));
+    r.setRequestBody(JSON.stringify({
+        sys_id: current.sys_id.toString(), number: current.number.toString(),
+        state: current.state.toString(), priority: current.priority.toString(),
+        assigned_to: current.assigned_to.getDisplayValue(),
+        comments: current.comments.getJournalEntry(1), work_notes: current.work_notes.getJournalEntry(1)
+    }));
+    r.executeAsync();
+})(current, previous);
+```
+
+ProofOS ignores text it wrote itself (marked `[ProofOS]`), so updates never bounce back and forth.
+
+## Terraform
+
+In HCP Terraform: **Organization settings → Run tasks → Create**. URL:
+`https://<your-proofos>/v1/connectors/<connector-id>/terraform/run-task`, HMAC key: the connector's
+inbound token. Attach it to workspaces at the *pre-apply* stage, enforcement *mandatory* if you want
+ProofOS to block. Or with Terraform:
+
+```hcl
+resource "tfe_organization_run_task" "proofos" {
+  organization = "acme"
+  name         = "proofos"
+  url          = "https://app.example.com/v1/connectors/12/terraform/run-task"
+  hmac_key     = var.proofos_inbound_token
+  enabled      = true
+}
+
+resource "tfe_workspace_run_task" "payments_prod" {
+  workspace_id      = tfe_workspace.payments_prod.id
+  task_id           = tfe_organization_run_task.proofos.id
+  enforcement_level = "mandatory"
+  stages            = ["pre_apply"]
+}
+```
+
+With **Require an approved change** switched on, a real (not speculative) run passes only while an
+approved ProofOS change whose title or description names the workspace is inside its window. The kill
+switch fails every run. Every check is a signed record.
+
+## Ansible
+
+```bash
+export PROOFOS_URL=https://app.example.com PROOFOS_CONNECTOR_ID=12 PROOFOS_CONNECTOR_TOKEN=...
+ansible-inventory -i integrations/ansible/proofos_inventory.py --graph
+```
+
+Add `callback_plugins = integrations/ansible/callback_plugins` and `callbacks_enabled = proofos` to
+`ansible.cfg` to record runs.
+
+## Cloud accounts (read-only)
+
+| Cloud | Give ProofOS | Least privilege |
+| --- | --- | --- |
+| AWS | Access key id and secret of an IAM user or role, and the regions | `ec2:DescribeInstances` only |
+| Azure | Tenant id, app (client) id, client secret, subscription id | **Reader** on the subscription |
+| Google Cloud | A service-account key file (JSON) | **Compute Viewer** on the project |
+
+Choose **Sync** to import instances. Each becomes an endpoint (type *server*); running instances
+show online, stopped ones offline. Install the ProofOS agent on an instance to manage it fully.
+Imports count toward the plan's endpoint limit; instances over the limit are skipped and reported.

@@ -13,6 +13,7 @@ import { ChangesPage, DashboardsPage, SetupGuide, Diagnostics, KnowledgeSuggesti
 import { ProofPage } from "./ProofPage";
 import { AdminPage, TicketsPage, UpgradeDialog, UsageBanner } from "./Service";
 import { SoftwarePage } from "./Software";
+import { ConnectorsPanel } from "./Connectors";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -987,7 +988,7 @@ export default function App() {
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
         {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
-        {view === "integrations" && <IntegrationsPage api={api} orgId={orgId} apiBase={API} />}
+        {view === "integrations" && <><IntegrationsPage api={api} orgId={orgId} apiBase={API} /><ConnectorsPanel api={api} apiBase={API} canWrite={canWrite} /></>}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "dashboards" && <DashboardsPage api={api} canWrite={canWrite} />}

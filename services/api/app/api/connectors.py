@@ -1,0 +1,344 @@
+"""Connectors: ServiceNow, Terraform (HCP/Enterprise run tasks), Ansible, AWS, Azure and Google Cloud.
+
+Each connector stores its non-secret settings as JSON and its credentials vault-encrypted. Every
+connector also gets an inbound token (shown once) that the outside system uses to call ProofOS:
+the ServiceNow business rule, the Terraform run task (as its HMAC key) and the Ansible plugins.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import hmac
+import json
+import logging
+import re
+import secrets
+import threading
+from typing import Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.db import SessionLocal, get_db
+from app.core.proof import emit
+from app.core.security import actor_of, get_current_user
+from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Ticket
+from app.services import cloud_inventory, servicenow, vault
+
+router = APIRouter()
+log = logging.getLogger("proofos.connectors")
+Kind = Literal["servicenow", "terraform", "ansible", "aws", "azure", "gcp"]
+SECRET_FIELDS = {"servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
+                 "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set()}
+CONFIG_FIELDS = {"servicenow": {"instance_url", "push_tickets"}, "aws": {"regions"}, "azure": {"tenant_id", "client_id", "subscription_id"},
+                 "gcp": {"project_id"}, "terraform": {"require_approved_change"}, "ansible": set()}
+REQUIRED = {"servicenow": ["instance_url"], "aws": ["access_key_id", "secret_access_key"], "azure": ["tenant_id", "client_id", "subscription_id", "client_secret"],
+            "gcp": ["service_account_json"], "terraform": [], "ansible": []}
+
+
+def _admin(user) -> None:
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+
+
+def _own(db: Session, user, connector_id: int) -> Connector:
+    c = db.query(Connector).filter(Connector.id == connector_id, Connector.org_id == user.org_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="connector not found")
+    return c
+
+
+def _out(c: Connector) -> dict:
+    cfg = {k: v for k, v in json.loads(c.config or "{}").items() if k != "inbound_token_sha256"}
+    base = f"/v1/connectors/{c.id}"
+    endpoints = {"servicenow": {"webhook": f"{base}/servicenow/webhook"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
+                 "ansible": {"inventory": f"{base}/ansible/inventory", "results": f"{base}/ansible/results"}}.get(c.kind, {})
+    return {"id": c.id, "kind": c.kind, "name": c.name, "config": cfg, "has_credentials": bool(c.secret_enc), "enabled": c.enabled,
+            "last_status": c.last_status, "last_message": c.last_message, "last_sync_at": c.last_sync_at, "endpoints": endpoints,
+            "created_at": c.created_at}
+
+
+class ConnectorIn(BaseModel):
+    kind: Kind
+    name: str = Field(min_length=2, max_length=100)
+    settings: dict = Field(default_factory=dict)
+
+
+@router.get("")
+def listing(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return [_out(c) for c in db.query(Connector).filter(Connector.org_id == user.org_id).order_by(Connector.id).all()]
+
+
+@router.post("", status_code=201)
+def create(payload: ConnectorIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _admin(user)
+    s = {k: v for k, v in payload.settings.items() if v not in (None, "")}
+    missing = [f for f in REQUIRED[payload.kind] if f not in s]
+    if payload.kind == "servicenow" and not ({"username", "password"} <= s.keys() or "oauth_token" in s):
+        missing.append("username and password, or oauth_token")
+    if missing:
+        raise HTTPException(status_code=422, detail=f"missing: {', '.join(missing)}")
+    if payload.kind == "servicenow" and not servicenow.valid_instance(s["instance_url"]):
+        raise HTTPException(status_code=422, detail="instance_url must be an https address such as https://acme.service-now.com")
+    if payload.kind == "aws":
+        regions = s.get("regions") or ["us-east-1"]
+        if isinstance(regions, str):
+            regions = [r.strip() for r in regions.split(",") if r.strip()]
+        if not all(re.fullmatch(r"[a-z]{2}(-gov)?-[a-z]+-\d", r) for r in regions):
+            raise HTTPException(status_code=422, detail="regions must look like us-east-1, eu-west-2")
+        s["regions"] = regions
+    if payload.kind == "gcp":
+        try:
+            key = json.loads(s["service_account_json"])
+            assert key.get("type") == "service_account" and key.get("private_key") and key.get("client_email")
+        except (ValueError, AssertionError) as exc:
+            raise HTTPException(status_code=422, detail="service_account_json must be a Google service-account key file") from exc
+    for f in ("tenant_id", "client_id", "subscription_id"):
+        if f in s and not re.fullmatch(r"[0-9a-fA-F-]{36}", str(s[f])):
+            raise HTTPException(status_code=422, detail=f"{f} must be a GUID")
+    inbound = secrets.token_urlsafe(32)
+    config = {k: s[k] for k in CONFIG_FIELDS[payload.kind] if k in s}
+    config["inbound_token_sha256"] = hashlib.sha256(inbound.encode()).hexdigest()
+    secret = {k: s[k] for k in SECRET_FIELDS[payload.kind] if k in s}
+    if payload.kind == "terraform":
+        secret["hmac_key"] = inbound  # HCP Terraform signs each request with this key (HMAC-SHA512)
+    c = Connector(org_id=user.org_id, kind=payload.kind, name=payload.name, config=json.dumps(config),
+                  secret_enc=vault.encrypt(json.dumps(secret)) if secret else "")
+    db.add(c)
+    db.commit()
+    emit(db, "connector.created", {"id": c.id, "kind": c.kind, "name": c.name}, actor_of(user), {"org_id": user.org_id},
+         {"reason": "connect an outside system"})
+    return {**_out(c), "inbound_token": inbound}
+
+
+@router.delete("/{connector_id}", status_code=204)
+def remove(connector_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _admin(user)
+    c = _own(db, user, connector_id)
+    db.query(ExternalLink).filter(ExternalLink.connector_id == c.id).delete()
+    db.delete(c)
+    db.commit()
+    emit(db, "connector.deleted", {"id": connector_id, "kind": c.kind}, actor_of(user), {"org_id": user.org_id}, {"reason": "disconnect"})
+
+
+def _record(db: Session, c: Connector, ok: bool, message: str) -> None:
+    c.last_status, c.last_message, c.last_sync_at = ("ok" if ok else "error"), message[:500], dt.datetime.now(dt.timezone.utc)
+    db.commit()
+
+
+TRANSPORT = None  # tests inject an httpx.MockTransport here
+
+
+@router.post("/{connector_id}/test")
+def test(connector_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _admin(user)
+    c = _own(db, user, connector_id)
+    try:
+        if c.kind == "servicenow":
+            msg = servicenow.test_connection(c, TRANSPORT)
+        elif c.kind in cloud_inventory.LISTERS:
+            found = cloud_inventory.LISTERS[c.kind](json.loads(c.config), json.loads(vault.decrypt(c.secret_enc)), TRANSPORT)
+            msg = f"Connected: {len(found)} virtual machine{'s' if len(found) != 1 else ''} visible."
+        else:
+            msg = "Nothing to test: this connector waits for calls from the outside system."
+    except (RuntimeError, httpx.HTTPError, KeyError, ValueError) as exc:
+        _record(db, c, False, str(exc))
+        raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}"[:400]) from exc
+    _record(db, c, True, msg)
+    return _out(c)
+
+
+@router.post("/{connector_id}/sync")
+def sync_now(connector_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Cloud connectors: import instances as endpoints. ServiceNow: push every open ticket."""
+    _admin(user)
+    c = _own(db, user, connector_id)
+    try:
+        if c.kind in cloud_inventory.LISTERS:
+            instances = cloud_inventory.LISTERS[c.kind](json.loads(c.config), json.loads(vault.decrypt(c.secret_enc)), TRANSPORT)
+            result = cloud_inventory.sync(db, user.org_id, c.kind, instances)
+            msg = f"{result['found']} found, {result['created']} added, {result['updated']} updated" + (
+                f", {result['skipped_over_limit']} over the plan's endpoint limit" if result["skipped_over_limit"] else "")
+        elif c.kind == "servicenow":
+            tickets = db.query(Ticket).filter(Ticket.org_id == user.org_id, Ticket.status.in_(["open", "in_progress", "pending"])).limit(500).all()
+            for t in tickets:
+                servicenow.push_ticket(db, c, t, TRANSPORT)
+            result, msg = {"pushed": len(tickets)}, f"{len(tickets)} open tickets pushed to ServiceNow"
+        else:
+            raise HTTPException(status_code=409, detail="this connector has nothing to sync")
+    except (RuntimeError, httpx.HTTPError, KeyError, ValueError) as exc:
+        db.rollback()
+        _record(db, c, False, str(exc))
+        raise HTTPException(status_code=502, detail=f"{type(exc).__name__}: {exc}"[:400]) from exc
+    _record(db, c, True, msg)
+    emit(db, "connector.synced", {"id": c.id, "kind": c.kind, **{k: v for k, v in result.items() if k != "missing_from_cloud"}},
+         actor_of(user), {"org_id": user.org_id}, {"reason": msg})
+    return {**_out(c), "result": result}
+
+
+# ----------------------------------------------------------------------------- inbound calls
+
+def _inbound(db: Session, connector_id: int, kind: str, token: str) -> Connector:
+    c = db.query(Connector).filter(Connector.id == connector_id, Connector.kind == kind, Connector.enabled.is_(True)).first()
+    expected = json.loads(c.config or "{}").get("inbound_token_sha256", "") if c else ""
+    if not c or not token or not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), expected):
+        raise HTTPException(status_code=401, detail="invalid connector token")
+    return c
+
+
+def _token(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    return request.headers.get("x-integration-token", "") or (auth[7:] if auth.lower().startswith("bearer ") else "")
+
+
+@router.post("/{connector_id}/servicenow/webhook")
+async def servicenow_webhook(connector_id: int, request: Request, db: Session = Depends(get_db)):
+    c = _inbound(db, connector_id, "servicenow", _token(request))
+    try:
+        payload = json.loads(await request.body())
+        assert isinstance(payload, dict)
+    except (ValueError, AssertionError) as exc:
+        raise HTTPException(status_code=422, detail="JSON object expected") from exc
+    result = servicenow.apply_inbound(db, c, payload)
+    db.commit()
+    if result.get("changed"):
+        emit(db, "servicenow.incident.updated", {"connector_id": c.id, **result}, {"actor_id": f"connector:{c.id}", "actor_type": "integration"},
+             {"org_id": c.org_id, "ticket_id": result["ticket_id"]}, {"reason": "ServiceNow incident changed"})
+    return result
+
+
+# --- Terraform: HCP Terraform / Terraform Enterprise run task ----------------------------------
+
+def _approved_change(db: Session, org_id: int, workspace: str) -> ChangeRequest | None:
+    now = dt.datetime.now(dt.timezone.utc)
+    for ch in db.query(ChangeRequest).filter(ChangeRequest.org_id == org_id, ChangeRequest.status == "approved").all():
+        start = ch.window_start if not ch.window_start or ch.window_start.tzinfo else ch.window_start.replace(tzinfo=dt.timezone.utc)
+        end = ch.window_end if not ch.window_end or ch.window_end.tzinfo else ch.window_end.replace(tzinfo=dt.timezone.utc)
+        in_window = (start is None or start <= now) and (end is None or now <= end)
+        if in_window and workspace.lower() in f"{ch.title} {ch.description}".lower():
+            return ch
+    return None
+
+
+def _send_result(callback: str, access_token: str, status: str, message: str) -> None:
+    try:
+        with httpx.Client(timeout=15, transport=TRANSPORT) as client:
+            client.patch(callback, headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/vnd.api+json"},
+                         json={"data": {"type": "task-results", "attributes": {"status": status, "message": message[:2000]}}}).raise_for_status()
+    except httpx.HTTPError as exc:
+        log.warning("Terraform callback failed: %s", exc)
+
+
+@router.post("/{connector_id}/terraform/run-task")
+async def terraform_run_task(connector_id: int, request: Request, db: Session = Depends(get_db)):
+    """Called by HCP Terraform before plan/apply. Signed with HMAC-SHA512 using this connector's token as the HMAC key."""
+    raw = await request.body()
+    c = db.query(Connector).filter(Connector.id == connector_id, Connector.kind == "terraform", Connector.enabled.is_(True)).first()
+    if c is None:
+        raise HTTPException(status_code=404, detail="connector not found")
+    key = _load_hmac_key(c)
+    sig = request.headers.get("x-tfc-task-signature", "")
+    if not key or not hmac.compare_digest(hmac.new(key.encode(), raw, hashlib.sha512).hexdigest(), sig):
+        raise HTTPException(status_code=401, detail="invalid run task signature")
+    p = json.loads(raw)
+    if p.get("access_token") == "test-token" or p.get("stage") == "test":  # HCP Terraform's verification ping
+        return {"ok": True}
+    callback = str(p.get("task_result_callback_url") or "")
+    if not callback.startswith("https://"):
+        raise HTTPException(status_code=422, detail="callback must be https")
+    workspace = str(p.get("workspace_name") or "")
+    from app.services import kill_switch
+
+    if kill_switch.engaged(db):
+        status, message = "failed", "ProofOS kill switch is engaged: all automated changes are frozen."
+    elif json.loads(c.config).get("require_approved_change") and not p.get("is_speculative"):
+        ch = _approved_change(db, c.org_id, workspace)
+        status, message = ("passed", f"Approved change CHG-{ch.id} covers this run.") if ch else \
+            ("failed", f"No approved ProofOS change for workspace '{workspace}' is open now. Create and approve one in Changes.")
+    else:
+        status, message = "passed", "Recorded in ProofOS."
+    emit(db, "terraform.run.checked", {"connector_id": c.id, "run_id": p.get("run_id"), "workspace": workspace, "stage": p.get("stage"),
+         "organization": p.get("organization_name"), "speculative": bool(p.get("is_speculative")), "result": status, "message": message},
+         {"actor_id": f"terraform:{p.get('run_created_by', 'unknown')}", "actor_type": "integration"}, {"org_id": c.org_id},
+         {"reason": "Terraform run task"})
+    threading.Thread(target=_send_result, args=(callback, str(p.get("access_token") or ""), status, message), daemon=True).start()
+    return {"ok": True, "result": status}
+
+
+def _load_hmac_key(c: Connector) -> str:
+    secret = json.loads(vault.decrypt(c.secret_enc)) if c.secret_enc else {}
+    return secret.get("hmac_key", "")
+
+
+# --- Ansible: dynamic inventory and playbook results -------------------------------------------
+
+def _family(os_name: str) -> str:
+    n = (os_name or "").lower()
+    return "windows" if "windows" in n else "macos" if "mac" in n or "darwin" in n else "linux"
+
+
+def _group(name: str) -> str:
+    return re.sub(r"[^a-z0-9_]", "_", name.lower()).strip("_") or "other"
+
+
+@router.get("/{connector_id}/ansible/inventory")
+def ansible_inventory(connector_id: int, request: Request, db: Session = Depends(get_db)):
+    """Ansible dynamic inventory (the --list format): groups by OS, type, customer and cloud."""
+    c = _inbound(db, connector_id, "ansible", _token(request))
+    customers = {x.id: x.name for x in db.query(Customer).filter(Customer.org_id == c.org_id).all()}
+    groups: dict[str, list[str]] = {}
+    hostvars = {}
+    for d in db.query(Device).filter(Device.org_id == c.org_id).order_by(Device.hostname).all():
+        family = _family(d.os)
+        hostvars[d.hostname] = {"ansible_host": d.ip or d.hostname, "proofos_id": d.id, "proofos_status": d.status, "proofos_os": d.os,
+                                "proofos_type": d.device_type, **({"ansible_connection": "winrm"} if family == "windows" else {})}
+        for g in (family, d.device_type, f"customer_{customers[d.customer_id]}" if d.customer_id in customers else "",
+                  f"cloud_{d.cloud_provider}" if d.cloud_provider else "", "status_" + d.status):
+            if g:
+                groups.setdefault(_group(g), []).append(d.hostname)
+    inventory = {name: {"hosts": hosts} for name, hosts in groups.items()}
+    inventory["all"] = {"children": sorted(groups)}
+    inventory["_meta"] = {"hostvars": hostvars}
+    return inventory
+
+
+class HostStats(BaseModel):
+    ok: int = 0
+    changed: int = 0
+    failures: int = 0
+    unreachable: int = 0
+    skipped: int = 0
+
+
+class PlaybookResult(BaseModel):
+    playbook: str = Field(min_length=1, max_length=255)
+    user: str = Field(default="", max_length=100)
+    check_mode: bool = False
+    started: str = Field(default="", max_length=40)
+    finished: str = Field(default="", max_length=40)
+    stats: dict[str, HostStats] = Field(default_factory=dict, max_length=5000)
+
+
+@router.post("/{connector_id}/ansible/results", status_code=202)
+def ansible_results(connector_id: int, payload: PlaybookResult, request: Request, db: Session = Depends(get_db)):
+    """Sent by the ProofOS callback plugin when a playbook ends: signed record, and alerts for failed hosts."""
+    c = _inbound(db, connector_id, "ansible", _token(request))
+    from app.services.monitoring import raise_alert
+
+    devices = {d.hostname.lower(): d for d in db.query(Device).filter(Device.org_id == c.org_id).all()}
+    failed = {h: s for h, s in payload.stats.items() if s.failures or s.unreachable}
+    for host, s in failed.items():
+        d = devices.get(host.lower())
+        raise_alert(db, c.org_id, d.id if d else None, "ansible", "critical" if s.unreachable else "warning",
+                    f"Ansible '{payload.playbook}' on {host}: {s.failures} failed, {s.unreachable} unreachable", key=f"{payload.playbook}:{host}")
+    db.commit()
+    totals = {k: sum(getattr(s, k) for s in payload.stats.values()) for k in ("ok", "changed", "failures", "unreachable", "skipped")}
+    rec = emit(db, "ansible.playbook.completed", {"connector_id": c.id, "playbook": payload.playbook, "user": payload.user, "check_mode": payload.check_mode,
+               "hosts": len(payload.stats), "failed_hosts": sorted(failed), "totals": totals, "started": payload.started, "finished": payload.finished},
+               {"actor_id": f"ansible:{payload.user or 'unknown'}", "actor_type": "integration"}, {"org_id": c.org_id},
+               {"reason": "Ansible playbook run"})
+    c.last_status, c.last_message, c.last_sync_at = ("error" if failed else "ok"), f"{payload.playbook}: {len(payload.stats)} hosts, {len(failed)} failed", dt.datetime.now(dt.timezone.utc)
+    db.commit()
+    return {"accepted": True, "hosts": len(payload.stats), "failed_hosts": sorted(failed), "proof_id": rec.id}

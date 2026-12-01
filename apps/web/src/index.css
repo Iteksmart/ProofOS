@@ -938,3 +938,11 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .usage-banner.full { border-color: color-mix(in oklch, var(--bad) 50%, transparent); background: color-mix(in oklch, var(--bad) 9%, transparent); }
 .license-form { display: grid; gap: 8px; }
 .license-form button { justify-self: start; }
+
+/* Connectors */
+.connectors { padding: 18px 20px; display: grid; gap: 12px; }
+.connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.connector-tile { text-align: left; display: grid; gap: 6px; padding: 14px; cursor: pointer; }
+.connector-tile:hover { border-color: var(--acc); }
+.connector-tile strong { color: var(--w); }
+.connector-tile span { font-size: 12.5px; color: var(--tx-dim); }

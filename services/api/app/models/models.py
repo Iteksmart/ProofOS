@@ -57,6 +57,9 @@ class Device(Base):
     agent_exec_enabled: Mapped[bool] = mapped_column(Boolean, default=True)  # server-side remote execution policy
     reboot_required: Mapped[bool] = mapped_column(Boolean, default=False)
     remote_node_id: Mapped[str] = mapped_column(String(200), default="", server_default="")  # MeshCentral node id
+    cloud_provider: Mapped[str] = mapped_column(String(10), default="", server_default="")  # aws | azure | gcp (imported)
+    cloud_id: Mapped[str] = mapped_column(String(300), default="", server_default="", index=True)
+    cloud_region: Mapped[str] = mapped_column(String(80), default="", server_default="")
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
@@ -772,6 +775,38 @@ class Rollout(Base):
     ring_started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Connector(Base):
+    """An outbound integration that ProofOS calls: ServiceNow, AWS, Azure or GCP. Secrets are vault-encrypted."""
+
+    __tablename__ = "connectors"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_connectors_org"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # servicenow | aws | azure | gcp
+    name: Mapped[str] = mapped_column(String(100))
+    config: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")  # non-secret settings (JSON)
+    secret_enc: Mapped[str] = mapped_column(Text, default="", server_default="")  # vault-encrypted JSON
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    last_sync_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str] = mapped_column(String(20), default="never", server_default="never")  # ok | error | never
+    last_message: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ExternalLink(Base):
+    """A ProofOS record mirrored in another system (e.g. a ticket as a ServiceNow incident)."""
+
+    __tablename__ = "external_links"
+    __table_args__ = (UniqueConstraint("connector_id", "local_kind", "local_id", name="uq_external_link_local"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_external_links_org"), index=True)
+    connector_id: Mapped[int] = mapped_column(ForeignKey("connectors.id", name="fk_external_links_connector"), index=True)
+    local_kind: Mapped[str] = mapped_column(String(20))  # ticket
+    local_id: Mapped[int] = mapped_column(Integer)
+    external_id: Mapped[str] = mapped_column(String(100), index=True)  # e.g. ServiceNow sys_id
+    external_number: Mapped[str] = mapped_column(String(60), default="", server_default="")  # e.g. INC0010023
+    synced_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AccessGrant(Base):
