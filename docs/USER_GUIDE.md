@@ -1,0 +1,429 @@
+# ProofOS User Guide
+
+How to run your IT with ProofOS, step by step. This guide is for the people
+who use ProofOS every day: technicians, service managers and administrators.
+For installing and operating the server itself, see the Operations Manual
+(`docs/MANUAL.md`).
+
+Version: December 2026 · ProofOS agent 2.3
+
+---
+
+## 1. What ProofOS does
+
+ProofOS manages endpoints (servers, laptops, network devices), the service work
+around them (tickets, changes, customers, billing), and the signals they send
+(monitors, logs, metrics, traces). Everything you do is recorded as a
+**signed, tamper-evident proof record**, so you can later show exactly who did
+what, when, and who approved it.
+
+The everyday loop is: **Detect → Decide → Do → Prove.**
+
+### Roles
+
+| Role | Can do |
+| --- | --- |
+| Admin | Everything, including people, roles and the kill switch |
+| Manager | Run operations, approve requests and changes, manage people |
+| Engineer | Day-to-day work; privileged actions (terminal, secrets) need a manager's approval |
+| Auditor | Read everything, including evidence and session recordings; change nothing |
+| Viewer | Read dashboards and lists |
+
+> **Two-person rule.** Opening a terminal or remote desktop, approving a change, and
+> approving access all need a second admin or manager. Add one early (section 14).
+
+---
+
+## 2. Getting started
+
+### 2.1 Sign in
+
+1. Open your ProofOS address (for a local install, `http://127.0.0.1:5280`).
+2. Sign in with your email and password, or with Google or your company's single sign-on if your admin set it up.
+3. Forgot your password? Choose **Forgot password** on the sign-in page; the link in the email works for 20 minutes.
+
+### 2.2 The setup guide
+
+A new workspace opens on **Overview** with a **Get started** checklist:
+
+1. Register your first endpoint
+2. Install the agent
+3. Add a monitor
+4. Connect alerts and data
+5. Invite a teammate
+6. Add your first customer
+
+Each step has a **Start** or **Go** button that takes you to the right page. Steps tick
+themselves off as you complete them. Choose **Hide guide** to dismiss it.
+
+### 2.3 Finding your way around
+
+- **Sidebar:** the everyday tools. Choose **All tools** at the bottom to see everything (inventory, topology, vault, CMDB and more); ProofOS remembers your choice.
+- **Search:** press **Ctrl+K** (Cmd+K on a Mac) anywhere to jump to any page, device or ticket.
+- **Theme:** the moon/sun icon at the top switches between dark and light.
+- **Refresh:** reloads the current data without leaving the page.
+
+### 2.4 Status words you will see
+
+| Status | Meaning |
+| --- | --- |
+| awaiting agent | Registered, but the agent has never checked in; no health data yet |
+| online | Agent checked in within the last 3 minutes |
+| stale | No check-in for 3–10 minutes |
+| offline | No check-in for more than 10 minutes; an alert is raised |
+
+---
+
+## 3. Endpoints (Devices)
+
+### 3.1 Register an endpoint
+
+1. Open **Devices** and choose **Register an endpoint**.
+2. Enter the hostname, operating system, type (workstation, server, switch…), and optionally the IP address and customer.
+3. Choose **Register**. ProofOS shows an **install command** containing a one-time secret. Copy it now; it is shown only once.
+
+### 3.2 Install the agent
+
+Run the install command on the endpoint as an administrator.
+
+**Windows (PowerShell as Administrator):**
+
+```
+Invoke-WebRequest <your-proofos>/v1/agent/download -OutFile proofos-agent.pyz
+py -m pip install httpx psutil websockets cryptography
+py proofos-agent.pyz enroll --api <your-proofos> --device-id <id> --token <secret>
+py proofos-agent.pyz install-service
+```
+
+**Linux or macOS:**
+
+```
+curl -fsSL <your-proofos>/v1/agent/download -o proofos-agent.pyz
+sudo python3 -m pip install httpx psutil websockets cryptography
+sudo python3 proofos-agent.pyz enroll --api <your-proofos> --device-id <id> --token <secret>
+sudo python3 proofos-agent.pyz install-service
+```
+
+Copy the exact command from ProofOS rather than typing it; it already contains your
+address, device id and secret. Within a minute the endpoint shows **online**.
+
+> Lost the command? Open the endpoint and choose **Get install command**. This creates a
+> new secret and stops any agent still using the old one.
+
+### 3.3 The endpoint page
+
+Click an endpoint's name to open it. The header shows status, open alerts, last
+check-in, pending patches, agent version, reboot state and customer. Tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| Overview | Type, OS, IP, status, CPU/disk/memory history |
+| Monitoring | Recent checks and alerts for this endpoint |
+| Inventory | Hardware, disks, network interfaces and installed software |
+| Patches | Missing updates, with **Deploy** per patch |
+| Operations | Command console, terminal, event logs, remote desktop |
+| Activity | The signed history of everything done to this endpoint |
+
+### 3.4 Run a command
+
+1. Open the endpoint → **Operations** → **Command console**.
+2. Choose the shell (PowerShell, bash, Python…), type the command, press **Enter** (Shift+Enter adds a line).
+3. Output streams live. **Cancel** stops a long-running command.
+
+Every command is signed by the server and checked by the agent before it runs.
+
+### 3.5 Open a terminal
+
+1. **Request access:** on **Operations → Interactive terminal**, choose **Open terminal**. If you need approval, ProofOS asks why; enter a reason and choose **Request 30-minute access**.
+2. **Get approval:** a second admin or manager approves it on the **Access** page.
+3. **Open terminal** again. You get a live shell on the endpoint.
+4. **End session** when done. Revoking the approval or letting it expire also ends the session.
+
+Every keystroke and output is recorded. Under **Recent sessions**, choose **View recording**
+to replay it; "complete, hash matches" confirms nothing was altered.
+
+> In a workspace with only one admin or manager, the terminal opens without a second
+> approval, and the record is marked **single operator**.
+
+### 3.6 Remote desktop
+
+1. An admin links the endpoint to its MeshCentral node once: **Operations → Remote desktop → MeshCentral node id** (looks like `node//…`) → **Link node**.
+2. Choose **Open desktop** (the same approval as the terminal applies). The screen appears inside ProofOS; **Larger** expands it.
+3. **End session** when finished. MeshCentral records the session.
+
+### 3.7 Event logs and services
+
+**Operations → Event log and services**: pick **Event log** (System, Application or Security;
+critical, errors or warnings) or **Services**, then **Read from endpoint**. Use **Filter results**
+to search what comes back. Admins and managers only, because logs can contain sensitive data.
+
+### 3.8 Lock down an endpoint locally
+
+Someone at the endpoint can block all remote execution, whatever the server asks:
+
+```
+proofos-agent lockdown on      # block
+proofos-agent lockdown off     # allow again
+```
+
+---
+
+## 4. Agents page (the whole fleet)
+
+**Agents** lists every agent with its health, version and connection.
+
+- **Filters:** All, Outdated, Offline, Restricted.
+- **Run on many:** tick endpoints, type a command under **Bulk agent actions**, choose **Run on N**. Each result appears under **Multi-node results**.
+- **Update:** outdated agents can be told to update; they verify the signed release first.
+- **Block remote execution:** stops ProofOS from sending commands to the selected endpoints.
+
+---
+
+## 5. Monitoring and alerts
+
+### 5.1 Add a monitor
+
+1. Open **Monitor** → **Monitors**.
+2. Enter a **Name** and choose the **Type**:
+   - **Ping**: is the host reachable?
+   - **TCP port**: is a port open (for example 443)?
+   - **HTTP**: does a URL answer, and with the expected status code?
+   - **SNMP GET**: read one value from a switch or printer (OID and community).
+   - **Service running**: is a Windows service or Linux unit running on an endpoint?
+3. Choose **Run from**: the ProofOS server, or **an endpoint's agent** for targets only reachable from inside a customer's network.
+4. Set how often it runs, an optional latency limit, and after how many failures to alert.
+5. Choose **Add monitor**. **Run now** tests it immediately.
+
+### 5.2 How alerts behave
+
+- Repeated failures update one alert with a count, instead of flooding you.
+- When the target recovers, the alert closes by itself.
+- Endpoints going stale or offline raise alerts automatically.
+- CPU, memory and disk **thresholds** (Monitor page) raise alerts after the number of samples you choose.
+
+### 5.3 Maintenance windows
+
+Planned work? Under **Maintenance windows**, choose the endpoint (or all), a reason and
+minutes, then **Start maintenance window**. Alerts in that window are counted but not sent.
+**End now** finishes it early.
+
+---
+
+## 6. Patching
+
+1. **Scan:** on an endpoint's **Patches** tab, or for many endpoints on **Patches**, run a scan. Windows uses Windows Update and winget; Linux uses apt or dnf; macOS uses Software Update.
+2. **Review:** missing updates are listed with severity.
+3. **Deploy:** choose **Deploy** on a patch. It is marked installed only after the agent reports success.
+4. **Policies:** on **Patches → Policies**, set which severities are approved automatically, a maintenance window, and the reboot rule (never, if required, always). Policies run on schedule.
+
+Only the exact approved updates are installed; ProofOS never runs a blanket "upgrade everything".
+
+---
+
+## 7. Discovering devices on a network
+
+**Devices → Network discovery**:
+
+1. **Scan from…**: choose an endpoint with an agent on that network.
+2. Leave **Subnet** blank to read what that endpoint already sees, or enter a private subnet such as `192.168.1.0/24` (up to 1,024 addresses) to actively check common ports.
+3. Choose **Scan network**. Results show address, MAC, hostname, open services and a type guess (printer, Windows, web device…).
+4. Unmanaged devices have **Register →** to add them.
+
+Only private network ranges can be swept. Only sweep networks you are responsible for.
+
+---
+
+## 8. Tickets
+
+### 8.1 Create a ticket
+
+**Tickets → New ticket**: enter a title, details, the endpoint, customer and priority, then
+**Create ticket**. Tickets also arrive from the customer portal and, if set up, by email.
+
+### 8.2 Work a ticket
+
+1. Click the ticket's title to open it.
+2. Set **Status**, **Priority**, **Owner** (press Enter to save), endpoint and customer.
+3. **Response target** shows when it is due and turns red when breached.
+4. **AI assistant → Summarise and suggest** reads the endpoint's alerts, patches and knowledge base and drafts a reply. **Use as comment** puts it in the reply box for you to edit. Nothing is sent automatically.
+5. **Suggested articles** shows matching knowledge-base articles; link the ones that helped.
+
+### 8.3 Reply or add a note
+
+Type in the reply box and choose **Post** (or press Ctrl+Enter).
+
+- With **Reply to customer** ticked, the customer sees it in their portal.
+- Without it, it is an **internal note** only your team sees.
+
+### 8.4 Filters and search
+
+Use **Active**, **Past SLA**, **Resolved and closed** or **All**, and the search box (title,
+requester, owner or `#id`). **Start** and **Close** in each row are shortcuts.
+
+---
+
+## 9. Customers, contracts, billing and the portal
+
+### 9.1 Customers and contracts
+
+**Customers**: add a customer, its contacts and its endpoints. Add a **contract**: hourly,
+monthly retainer with included hours, or fixed fee, plus an optional per-endpoint fee.
+
+### 9.2 Time and invoices
+
+1. Log time on tickets (**Time**), marking it billable.
+2. **Billing**: pick a month to preview each customer's invoice.
+3. **Issue invoice**: the lines and total are frozen and signed. Download it as CSV.
+4. **Accounting export**: download QuickBooks Online or Xero CSV files for import.
+
+### 9.3 Customer portal
+
+1. Open a customer → **Customer portal** → enter the contact's email → **Create link**.
+2. Send the link to the contact (shown once). It lasts the number of days you choose; **Revoke** ends it.
+3. Contacts can also request their own link: on the portal page they choose **Email me a sign-in link** (needs email sending set up by your admin).
+
+In the portal, customers see their tickets and invoices, open new tickets, and reply.
+They never see internal notes.
+
+---
+
+## 10. Changes
+
+1. **Changes → New change**: title, description, risk, impact, plan, **rollback plan** (required for high risk), endpoints, the change window, and an optional linked ticket.
+2. **Submit**. A different admin or manager **Approves** or **Rejects** (you cannot approve your own change).
+3. During the window, **Implement**, then record the outcome. If it went wrong: **Failed** → **Rolled back**.
+
+The **Change calendar** at the top lists upcoming windows by day and flags overlapping
+changes on the same endpoint.
+
+---
+
+## 11. Security
+
+### 11.1 Posture
+
+**Posture** shows, for every endpoint, disk encryption, firewall, antivirus, updates, reboot
+state and agent version, with a score. Endpoints failing a required check are
+**non-compliant**; their secure workspaces are suspended until they are fixed.
+
+### 11.2 Access requests
+
+Engineers ask for time-limited access on **Access**: run one exact command, reveal one vault
+secret, or open a terminal on one endpoint. A different admin or manager approves it; it
+expires automatically, and revoking it ends any open session.
+
+### 11.3 Vault
+
+**Vault** stores credentials. Revealing one is recorded, and engineers need an approved access request.
+
+### 11.4 Vulnerabilities
+
+**Vulnerabilities** matches installed software against public vulnerability data and lists
+affected endpoints, most severe first.
+
+---
+
+## 12. Logs, metrics, traces and dashboards
+
+### 12.1 Send telemetry
+
+1. **Integrations → New connection → OpenTelemetry**. Copy the connection id and token (shown once).
+2. Your admin puts them in the OpenTelemetry Collector settings (Operations Manual).
+3. Applications send OpenTelemetry data to the collector; it appears under **Telemetry**.
+
+### 12.2 Search
+
+Type in the **Telemetry** search box. Combine terms; all must match.
+
+| Search | Finds |
+| --- | --- |
+| `service:checkout` | One service |
+| `severity:error` | Errors (also fatal and critical) |
+| `kind:span` or `kind:log` | Only spans or only logs |
+| `duration>500` | Spans slower than 500 ms (also `>=`, `<`, `<=`) |
+| `trace:4bf92f…` | Everything in one trace |
+| `attr.http.route:/pay` | An attribute value |
+| `"card declined"` | An exact phrase |
+| `-service:health` | Exclude (minus sign) |
+
+Pick the time range next to the search box. **View trace** shows a request's path across services.
+
+### 12.3 Dashboards
+
+1. **Dashboards → New dashboard name → Create dashboard**.
+2. **Add panel**: a fleet count (online, offline, alerts, non-compliant…), a search count, a metric chart, or monitor status.
+3. Panels refresh every 30 seconds. **Remove** deletes a panel.
+
+---
+
+## 13. Evidence, audits and reports
+
+- **Proof**: every action as a signed record. **Verify** checks signatures and the chain; independent timestamps show the records existed at a given time.
+- **Audit**: run a security, compliance, governance or full audit; download the PDF report.
+- **Reports**: workspace summaries and CSV exports of devices, software, tickets, patches and integrations.
+
+When someone asks "who did this, and who approved it?", open the endpoint's **Activity**
+tab or search **Proof**.
+
+---
+
+## 14. Admin
+
+### 14.1 People and roles
+
+**Admin → People and roles → Add a person**: email, a temporary password (they should change
+it), and a role (section 1). Add a second admin or manager so approvals work.
+
+### 14.2 Approvals
+
+Actions proposed by the AI copilot or automations wait under **Approvals** until someone
+chooses **Approve** or **Deny**.
+
+### 14.3 Kill switch (emergency stop)
+
+If automation is doing harm, choose **Engage kill switch**. All scripts, automations and
+remediations stop until you choose **Release kill switch**. Both are recorded.
+
+### 14.4 Your password
+
+**Admin → My sign-in password**: current password (if you have one), new password (12+ characters), confirm, **Update password**.
+
+---
+
+## 15. Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| Endpoint stays "awaiting agent" | Check the endpoint can reach your ProofOS address; re-run the install command; check the agent service is running |
+| Endpoint went offline | Check power and network; on the endpoint, restart the ProofOS agent service |
+| "terminal access needs a time-limited grant…" | Request access (3.5) and ask a second admin or manager to approve it on **Access** |
+| "the agent on this device is not connected" | The agent is offline or its live connection is down; wait a minute or restart the agent |
+| A command never starts | The endpoint may be locked down (3.8), blocked on the **Agents** page, or the kill switch is engaged |
+| Patch stuck on "deploying" | The agent has not reported back; check the run on the endpoint's **Operations** tab |
+| No telemetry arriving | Check the collector's connection id and token; the connection's **Last received** time on **Integrations** |
+| Remote desktop shows MeshCentral's device list | The endpoint is not linked to its node yet (3.6) |
+| Portal contact did not get an email | Email sending is not set up; create a link for them instead (9.3) |
+
+---
+
+## 16. Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+K / Cmd+K | Search and jump anywhere |
+| Enter | Run a command in the console |
+| Shift+Enter | New line in the console |
+| Ctrl+Enter | Post a ticket reply |
+
+## 17. Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Agent | The small program on an endpoint that reports health and runs signed jobs |
+| Endpoint | A server, laptop or other managed device |
+| Proof record | A signed, chained record of an action that cannot be altered unnoticed |
+| SLA / response target | When a ticket must be answered by, from its priority |
+| Grant | Time-limited permission approved by a second person |
+| Maintenance window | A period when alerts are held back for planned work |
+| Posture | Whether an endpoint meets your security baseline |
+| Kill switch | Emergency stop for all automation |

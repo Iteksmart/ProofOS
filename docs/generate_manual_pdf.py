@@ -1,4 +1,8 @@
-"""Render docs/MANUAL.md to a PDF using reportlab (no external tools needed)."""
+"""Render the ProofOS manuals to PDF with reportlab (no external tools needed).
+
+    python docs/generate_manual_pdf.py           # both: Operations Manual and User Guide
+    python docs/generate_manual_pdf.py user      # only the User Guide
+"""
 import re
 import sys
 from pathlib import Path
@@ -18,8 +22,11 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-SRC = Path(__file__).resolve().parent / "MANUAL.md"
-OUT = Path(__file__).resolve().parent / "ProofOS-Manual.pdf"
+HERE = Path(__file__).resolve().parent
+DOCS = {
+    "ops": (HERE / "MANUAL.md", HERE / "ProofOS-Manual.pdf", "Production Operations Manual — iTechSmart ProofOS", "ProofOS Operations Manual"),
+    "user": (HERE / "USER_GUIDE.md", HERE / "ProofOS-User-Guide.pdf", "User Guide — how to run your IT with ProofOS", "ProofOS User Guide"),
+}
 
 styles = getSampleStyleSheet()
 title_s = ParagraphStyle("TitleS", parent=styles["Title"], fontSize=26, spaceAfter=6, textColor=colors.HexColor("#0f172a"))
@@ -35,19 +42,29 @@ INLINE_CODE_RE = re.compile(r"`([^`]+)`")
 
 
 def inline(text: str) -> str:
+    # Escape first, then add markup; escaping afterwards would print the tags literally.
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     text = BOLD_RE.sub(r"<b>\1</b>", text)
-    text = INLINE_CODE_RE.sub(r'<font face="Courier">\1</font>', text)
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return INLINE_CODE_RE.sub(r'<font face="Courier" color="#0f3d6e">\1</font>', text)
 
 
-def build():
-    lines = SRC.read_text(encoding="utf-8").splitlines()
-    story = [Paragraph("ProofOS", title_s), Paragraph("Production Operations Manual — iTechSmart ProofOS", subtitle_s), Spacer(1, 6)]
+def build(src: Path, out: Path, subtitle: str, doc_title: str):
+    lines = src.read_text(encoding="utf-8").splitlines()
+    story = [Paragraph("ProofOS", title_s), Paragraph(subtitle, subtitle_s), Spacer(1, 6)]
 
     i = 0
     in_code = False
     code_buf: list[str] = []
     table_buf: list[list[str]] = []
+    para: list[str] = []
+    para_kind = ""
+    note_s = ParagraphStyle("note", parent=body, textColor=colors.HexColor("#334155"), leftIndent=10, borderPadding=6, backColor=colors.HexColor("#ecfdf5"))
+
+    def flush_para():
+        nonlocal para, para_kind
+        if para:
+            story.append(Paragraph(inline(" ".join(para)), note_s if para_kind == "note" else body))
+        para, para_kind = [], ""
 
     def flush_table():
         nonlocal table_buf
@@ -74,6 +91,9 @@ def build():
         line = lines[i]
         s = line.strip()
 
+        if not in_code and (not s or not (s.startswith("> ") or (s and s[0].isalnum() or s.startswith(("(", "\"", "*", "`")))
+                                             ) or re.match(r"^\d+\.\s", s) or s.startswith(("|", "#", "- ", "```"))):
+            flush_para()
         if s.startswith("```"):
             if in_code:
                 story.append(Preformatted("\n".join(code_buf), code))
@@ -112,21 +132,40 @@ def build():
             story.append(PageBreak())
             story.append(Paragraph(inline(s[2:]), h1))
         elif re.match(r"^\d+\.\s", s):
-            story.append(Paragraph(inline(re.sub(r"^\d+\.\s", "• ", s)), bullet))
+            number = s.split(".", 1)[0]
+            story.append(Paragraph(inline(s[len(number) + 1:].strip()), bullet, bulletText=f"{number}."))
+        elif line.startswith("   - ") or line.startswith("  - "):
+            story.append(Paragraph(inline("◦ " + s[2:]), ParagraphStyle("sub", parent=bullet, leftIndent=28)))
         elif s.startswith("- "):
             story.append(Paragraph(inline("• " + s[2:]), bullet))
         elif s.startswith("> "):
-            story.append(Paragraph(inline(s[2:]), ParagraphStyle("note", parent=body, textColor=colors.HexColor("#334155"), leftIndent=10, borderPadding=4, backColor=colors.HexColor("#ecfdf5"))))
+            if para_kind != "note":
+                flush_para()
+            para_kind = "note"
+            para.append(s[2:])
         else:
-            story.append(Paragraph(inline(s), body))
+            if para_kind == "note":
+                flush_para()
+            para_kind = "text"
+            para.append(s)
         i += 1
 
+    flush_para()
     flush_table()
 
-    doc = SimpleDocTemplate(str(OUT), pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title="ProofOS Operations Manual")
-    doc.build(story)
-    print(f"Wrote {OUT} ({OUT.stat().st_size // 1024} KB)")
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(colors.HexColor("#64748b"))
+        canvas.drawString(18 * mm, 9 * mm, doc_title)
+        canvas.drawRightString(A4[0] - 18 * mm, 9 * mm, f"Page {doc.page}")
+        canvas.restoreState()
+
+    doc = SimpleDocTemplate(str(out), pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=doc_title)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    print(f"Wrote {out} ({out.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":
-    build()
+    for key in (sys.argv[1:] or list(DOCS)):
+        build(*DOCS[key])

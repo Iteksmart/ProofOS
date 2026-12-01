@@ -32,6 +32,14 @@ D:\proofos\
 └── README.md
 ```
 
+## Documentation
+
+- **User Guide** — how to use ProofOS day to day: [docs/USER_GUIDE.md](docs/USER_GUIDE.md) ([PDF](docs/ProofOS-User-Guide.pdf))
+- **Operations Manual** — installing and running the server: [docs/MANUAL.md](docs/MANUAL.md) ([PDF](docs/ProofOS-Manual.pdf))
+- **Security** — [SECURITY.md](SECURITY.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/SOC2_READINESS.md](docs/SOC2_READINESS.md)
+
+Rebuild the PDFs after editing either manual: `python docs/generate_manual_pdf.py`.
+
 ## Design principles
 
 1. **Every /product /service /node is a first-class API citizen** — can talk to siblings or be sold alone (REST + MCP).

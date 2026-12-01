@@ -11,6 +11,7 @@ import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
 import { ChangesPage, DashboardsPage, SetupGuide, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
+import { AdminPage, TicketsPage } from "./Service";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -970,7 +971,7 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "integrations" && <IntegrationsPage api={api} orgId={orgId} apiBase={API} />}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
@@ -1317,103 +1318,10 @@ export default function App() {
           </>
         )}
 
-        {view === "tickets" && (
-          <>
-            <div className="grid md:grid-cols-4 gap-2">
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="Title e.g. printer offline" value={newTicket.title} onChange={(e) => setNewTicket({ ...newTicket, title: e.target.value })} />
-              <input className="bg-slate-900 border border-slate-800 rounded px-3 py-2 text-sm" placeholder="Details" value={newTicket.body} onChange={(e) => setNewTicket({ ...newTicket, body: e.target.value })} />
-              <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" aria-label="Linked device" value={newTicket.device_id} onChange={(e) => setNewTicket({ ...newTicket, device_id: e.target.value })}>
-                <option value="">No linked device</option>
-                {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname} · {d.status}</option>)}
-              </select>
-              {customers.length > 0 && <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" aria-label="Ticket customer" value={newTicket.customer_id} onChange={(e) => setNewTicket({ ...newTicket, customer_id: e.target.value })}><option value="">Customer from device</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
-              <div className="flex gap-2">
-                <select className="bg-slate-900 border border-slate-800 rounded px-2 py-2 text-sm" value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}>
-                  <option value="low">low</option><option value="normal">normal</option><option value="high">high</option><option value="urgent">urgent</option>
-                </select>
-                <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
-                  await api(`/v1/tickets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newTicket, device_id: newTicket.device_id ? Number(newTicket.device_id) : null, customer_id: newTicket.customer_id ? Number(newTicket.customer_id) : null }) });
-                  setNewTicket({ title: "", body: "", priority: "normal", device_id: "", customer_id: "" });
-                  load();
-                }, "Ticket created.")}>Create ticket</button>
-              </div>
-            </div>
-            {selTicket && (
-              <Panel title={`#${selTicket.id} · ${selTicket.title}`} onClose={() => setSelTicket(null)}>
-                <p className="text-sm text-slate-300 mb-3">{selTicket.body || "(no description)"}</p>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm mb-3">
-                  <Field label="Status">
-                    <select className={inputCls} value={selTicket.status} onChange={(e) => updateTicket({ status: e.target.value })}>
-                      {["open", "in_progress", "pending", "resolved", "closed", "cancelled"].map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="Priority">
-                    <select className={inputCls} value={selTicket.priority} onChange={(e) => updateTicket({ priority: e.target.value })}>
-                      {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="Assignee">
-                    <input className={inputCls} value={selTicket.assignee || ""} onChange={(e) => setSelTicket({ ...selTicket, assignee: e.target.value })} onBlur={(e) => updateTicket({ assignee: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); updateTicket({ assignee: selTicket.assignee || "" }); } }} />
-                  </Field>
-                  <Field label="Linked device">
-                    <select className={inputCls} value={selTicket.device_id || ""} onChange={(e) => updateTicket({ device_id: e.target.value ? Number(e.target.value) : null })}>
-                      <option value="">No linked device</option>
-                      {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}
-                    </select>
-                  </Field>
-                  {customers.length > 0 && <Field label="Customer">
-                    <select className={inputCls} value={selTicket.customer_id || ""} onChange={(e) => updateTicket({ customer_id: e.target.value ? Number(e.target.value) : null })}>
-                      <option value="">No customer</option>
-                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </Field>}
-                  <div><span className="text-slate-500">SLA due</span><div className="text-sm">{isBreached(selTicket) ? <span className="text-red-400">breached {relative(selTicket.due_at)}</span> : selTicket.due_at ? `${fmtWhen(selTicket.due_at)} (${relative(selTicket.due_at)})` : "—"}</div></div>
-                </div>
-                <TicketAssist api={api} ticketId={selTicket.id} onUseReply={(text) => setCommentText(text)} />
-                <KnowledgeSuggestions api={api} ticketId={selTicket.id} canEdit={!["viewer", "auditor"].includes(claims.role)} />
-                <div className="mb-3">
-                  <h3 className="text-xs text-slate-400 mb-1">Comments</h3>
-                  <div className="space-y-2 max-h-48 overflow-auto">
-                    {comments.length === 0 && <p className="text-xs text-slate-500">No comments.</p>}
-                    {comments.map((c) => (
-                      <div key={c.id} className="text-sm bg-slate-950 border border-slate-800 rounded p-2">
-                        <div className="text-xs text-slate-500">{c.author || "unknown"} · {fmtWhen(c.created_at)} · {c.public ? <span className="text-emerald-400">visible to customer</span> : "internal note"}</div>
-                        <div>{c.body}</div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2 mt-2">
-                    <input className={inputCls} placeholder="Add a comment…" value={commentText} onChange={(e) => setCommentText(e.target.value)} />
-                    <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={addComment}>Post</button>
-                  </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-400 mt-1"><input type="checkbox" checked={commentPublic} onChange={(e) => setCommentPublic(e.target.checked)} />Reply to customer (shown in their portal{selTicket.requester_email ? ` · requested by ${selTicket.requester_email}` : ""})</label>
-                </div>
-                {["open", "in_progress", "pending"].includes(selTicket.status) && (
-                  <button className="text-xs text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${selTicket.id}/close`, { method: "POST", body: "{}" }); openTicket(selTicket.id); load(); }, "Ticket closed.")}>Close ticket</button>
-                )}
-              </Panel>
-            )}
-            <Table head={["ID", "Title", "Status", "Sev", "Priority", "SLA due", "Actions"]}>
-              {tickets.map((t) => (
-                <tr key={t.id}>
-                  <td className="px-4 py-3 text-slate-500">#{t.id}</td>
-                  <td className="px-4 py-3">
-                    <button type="button" className="font-medium text-left hover:text-violet-300" onClick={() => openTicket(t.id)}>{t.title}</button>
-                    <div className="text-xs text-slate-500">{t.requester_email ? `${t.requester_email} · ` : ""}{t.body}</div>
-                  </td>
-                  <td className="px-4 py-3">{t.status}</td>
-                  <td className="px-4 py-3"><HealthPill status={t.severity} /></td>
-                  <td className="px-4 py-3">{t.priority}</td>
-                  <td className="px-4 py-3 text-xs">{t.due_at ? (isBreached(t) ? <span className="text-red-400">breached {relative(t.due_at)}</span> : <span className="text-slate-500" title={fmtWhen(t.due_at)}>due {relative(t.due_at)}</span>) : "—"}</td>
-                  <td className="px-4 py-3 flex gap-2 text-xs">
-                    {t.status === "open" && <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${t.id}`, { method: "PATCH", body: JSON.stringify({ status: "in_progress" }) }); load(); })}>Start</button>}
-                    {["open", "in_progress", "pending"].includes(t.status) && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${t.id}/close`, { method: "POST", body: "{}" }); load(); })}>Close</button>}
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          </>
-        )}
+        {view === "tickets" && <TicketsPage api={api} orgId={orgId} tickets={tickets} devices={devices} customers={customers} claims={claims} canWrite={canWrite}
+          runAction={runAction} load={load} isBreached={isBreached} newTicket={newTicket} setNewTicket={setNewTicket} selTicket={selTicket} setSelTicket={setSelTicket}
+          openTicket={openTicket} updateTicket={updateTicket} comments={comments} commentText={commentText} setCommentText={setCommentText}
+          commentPublic={commentPublic} setCommentPublic={setCommentPublic} addComment={addComment} />}
 
         {view === "monitor" && <MonitorsPanel api={api} devices={devices} canWrite={canWrite} />}
         {view === "monitor" && (
@@ -1614,105 +1522,10 @@ export default function App() {
           </div></>
         )}
 
-        {view === "admin" && (
-          <>
-            <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <Stat label="Devices" value={devices.length} sub={`${devices.filter((d) => d.status !== "online").length} offline`} />
-              <Stat label="Pending approvals" value={approvals.filter((a) => a.status === "pending").length} sub="human-gated" />
-              <Stat label="Users" value={users.length} sub="org members" />
-              <Stat label="Tickets" value={tickets.length} sub="total" />
-              <Stat label="Kill switch" value={killSwitch ? (killSwitch.engaged ? "ENGAGED" : "off") : "—"} sub={killSwitch?.engaged ? "all automations frozen" : "normal ops"} />
-            </section>
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="card p-4">
-                <h2 className="font-semibold mb-2">Kill switch (global automation freeze)</h2>
-                <p className="text-xs text-slate-500 mb-3">When engaged, all script runs and automation remediations are blocked. Engagement is proof-logged.</p>
-                <button
-                  onClick={() => runAction(async () => {
-                    await api("/v1/ops/kill-switch", { method: "POST", body: JSON.stringify({ engaged: !killSwitch?.engaged, reason: "operator console toggle" }) });
-                    const ks = await api("/v1/ops/kill-switch");
-                    setKillSwitch(ks);
-                    return ks;
-                  }, (ks) => (ks.engaged ? "Kill switch ENGAGED — all automations frozen." : "Kill switch disengaged."))}
-                  className={`w-full px-4 py-2 rounded-lg text-sm font-semibold ${killSwitch?.engaged ? "btn-danger solid" : "btn-danger"}`}
-                >
-                  {killSwitch?.engaged ? "Disengage kill switch" : "Engage kill switch"}
-                </button>
-                {killSwitch?.reason && <p className="text-xs text-slate-400 mt-2">Reason: {killSwitch.reason}</p>}
-              </div>
-              <div className="card p-4">
-                <h2 className="font-semibold mb-2">Approvals (human-gated)</h2>
-                {approvals.length === 0 && <p className="text-sm text-slate-500">No approvals yet — AI/automation proposals appear here.</p>}
-                {approvals.map((a) => (
-                  <div key={a.id} className="text-xs py-2 border-b border-slate-800 flex justify-between items-center gap-2">
-                    <div>
-                      <div className="font-medium">#{a.id} · {a.kind} · by {a.requester_kind}</div>
-                      <div className="text-slate-500">{a.description}</div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`text-xs ${a.status === "pending" ? "text-amber-400" : a.status === "approved" ? "text-violet-400" : "text-red-400"}`}>{a.status}</span>
-                      {a.status === "pending" && (<>
-                        <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/approvals/${a.id}/approve`, { method: "POST", body: "{}" }); load(); }, `Approval #${a.id} approved.`)}>Approve</button>
-                        <button className="text-red-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/approvals/${a.id}/deny`, { method: "POST", body: "{}" }); load(); }, `Approval #${a.id} denied.`)}>Deny</button>
-                      </>)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="card p-4">
-                <h2 className="font-semibold mb-2">Users</h2>
-                <div className="flex flex-wrap gap-2 mb-3">
-                  <input className={inputCls} placeholder="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
-                  <input type="password" className={inputCls} placeholder="password (min 8)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
-                  <select className={inputCls} value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-                    {["admin", "manager", "engineer", "auditor", "viewer"].map((r) => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                  <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => { await api(`/v1/auth/users`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newUser }) }); setNewUser({ email: "", password: "", role: "engineer" }); load(); }, "User added.")}>Add user</button>
-                </div>
-                {users.map((u) => <div key={u.id} className="text-xs py-1 flex justify-between"><span>{u.email}</span><span className="text-slate-500">{u.role}</span></div>)}
-                {users.length === 0 && <p className="text-sm text-slate-500">No users.</p>}
-              </div>
-            </div>
-            <div className="card p-4">
-              <h2 className="font-semibold mb-2">My sign-in password</h2>
-              <p className="text-xs text-slate-500 mb-3">Set a local password after Google sign-in or workspace setup. Password sign-ins must provide the current password.</p>
-              <div className="grid md:grid-cols-3 gap-2">
-                <input type="password" autoComplete="current-password" className={inputCls} placeholder="Current password (if signing in with password)" value={passwordForm.current_password} onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })} />
-                <input type="password" autoComplete="new-password" className={inputCls} placeholder="New password (12+ characters)" value={passwordForm.new_password} onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })} />
-                <input type="password" autoComplete="new-password" className={inputCls} placeholder="Confirm new password" value={passwordForm.confirm_password} onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })} />
-              </div>
-              <button onClick={changePassword} className="mt-3 bg-violet-600 px-4 py-2 rounded-lg text-sm font-semibold">Update password</button>
-              {passwordNotice && <p role="status" className="text-sm text-emerald-400 mt-2">{passwordNotice}</p>}
-            </div>
-            <div className="card p-4">
-              <h2 className="font-semibold mb-2">Inventory by device type</h2>
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-                {DEVICE_TYPES.map((t) => (
-                  <div key={t} className="bg-slate-950 border border-slate-800 rounded-lg p-3 text-center">
-                    <div className="text-2xl font-bold">{devices.filter((d) => d.device_type === t).length}</div>
-                    <div className="text-xs text-slate-500">{t.replace("_", " ")}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="card p-4">
-              <h2 className="font-semibold mb-2">Push notifications (Firebase FCM)</h2>
-              <div className="flex flex-wrap gap-2 mb-3">
-                <input className={inputCls} placeholder="FCM device token" value={pushToken} onChange={(e) => setPushToken(e.target.value)} />
-                <button className="bg-violet-600 px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
-                  if (!pushToken.trim()) return;
-                  await api(`/v1/push/register`, { method: "POST", body: JSON.stringify({ org_id: orgId, user_id: Number(claims.sub) || users[0]?.id, fcm_token: pushToken.trim(), platform: "web" }) });
-                  setPushToken("");
-                  loadPush();
-                }, "Push token registered.")}>Register token</button>
-                <button className="bg-slate-700 px-3 py-2 rounded text-sm" onClick={async () => { try { setPushResult(await api(`/v1/push/test?org_id=${orgId}`, { method: "POST", body: "{}" })); } catch (e) { setPushResult({ error: e.message }); } }}>Send test push</button>
-              </div>
-              {pushTokens.map((t) => <div key={t.id} className="text-xs py-1 flex justify-between"><span className="break-all">{t.fcm_token.slice(0, 60)}…</span><span className="text-slate-500">{t.platform}</span></div>)}
-              {pushTokens.length === 0 && <p className="text-sm text-slate-500">No device tokens registered. Register an FCM token to receive push alerts.</p>}
-              {pushResult && <pre className="text-xs text-slate-400 mt-2 break-all">{JSON.stringify(pushResult, null, 2)}</pre>}
-            </div>
-          </>
-        )}
+        {view === "admin" && <AdminPage api={api} orgId={orgId} claims={claims} devices={devices} tickets={tickets} users={users} approvals={approvals}
+          killSwitch={killSwitch} setKillSwitch={setKillSwitch} runAction={runAction} load={load} newUser={newUser} setNewUser={setNewUser}
+          passwordForm={passwordForm} setPasswordForm={setPasswordForm} changePassword={changePassword} passwordNotice={passwordNotice}
+          pushToken={pushToken} setPushToken={setPushToken} pushTokens={pushTokens} pushResult={pushResult} setPushResult={setPushResult} loadPush={loadPush} />}
         {view === "audit" && (
           <>
             <div className="flex flex-wrap gap-2 items-end">
