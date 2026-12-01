@@ -1,0 +1,9 @@
+# Never convert line endings in binary files.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pyz binary
+*.woff binary
+*.woff2 binary
