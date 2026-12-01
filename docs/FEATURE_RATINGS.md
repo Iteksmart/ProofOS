@@ -290,3 +290,34 @@ collection; not yet run on a real domain controller). Average 8.3.
 
 Remaining gaps added: the agent install still needs Python on the endpoint (no signed MSI/pkg yet); the full
 ProofOS web app is not public yet (only agent routes and the Stripe webhook are); no real domain controller tested.
+
+## Re-rating — 1 December 2026 (evening)
+
+Everything built since the morning rating is included, plus two areas that were not rated before because they
+did not exist: backups for tenants' machines, and storage management. Scores use the same scale (8 = on par with
+the leaders, 7 = solid with minor gaps, 5-6 = works with clear gaps, 1-2 = placeholder).
+
+| Area | Score | Change | Evidence and what is missing |
+| --- | :-: | --- | --- |
+| Verifiable evidence (proof ledger) | **10** | — | Every action signed and chained; automation runs and sales emails recorded too; AI can never record "approved/executed/verified" |
+| Active monitoring | **9** | — | Ping, port, web, SNMP, service checks, agent-run checks, dedup and auto-clear |
+| Endpoint management / RMM | **9** | — | Inventory, commands, scripts, terminal, desktop, bulk actions |
+| Agent deployment | **8.5** | new | One-line installers (Windows, Linux, macOS) with a private Python, verified on Windows 11 and 5 Linux distributions; bulk enrollment key; self-update with restart. For 9: a single Go binary with signed MSI/pkg (no Python at all) |
+| Network devices (agentless) | **7.5** | new | Collector agent, SNMP v2c and v3 (SHA/SHA-256, AES), 40 vendors recognised, every port, alerts for down / SNMP failure / port down, verified live. Missing: SSH config backups, SNMP traps, LLDP topology, custom port in the form |
+| Patch management | **9** | rollback added | Staged rollouts, auto-pause, one-click rollback (Windows KB uninstall, version downgrade) |
+| PSA / ITSM | **9** | — | Tickets, SLAs, billing, portal, ServiceNow and Jira two-way |
+| Privileged access and governance | **8.5** | 8 → 8.5 | Just-in-time grants, vault with rotation, two-person approvals, Access map (people → access → resources) |
+| Remote access | **8** | — | Recorded terminal and desktop with approval |
+| Logs, metrics and traces | **8** | — | OpenTelemetry into ClickHouse, dashboards |
+| Security posture and vulnerabilities | **8.5** | 8 → 8.5 | 24/7 Nemotron monitoring with fact-based alerts, CISA KEV first, AD and GPO review |
+| AI | **8.5** | 8 → 8.5 | Reliable Nemotron answers (reasoning off, retries), change-aware investigations, security, sales and report automation |
+| Business automation (n8n) | **8** | new | 8 workflows, scoped keys, event feed with cursor, direct-email alerts when ProofOS is down, 12 failure scenarios tested |
+| Sales and onboarding | **7.5** | new | Demo form, AI lead scoring, owner-approved outreach with CAN-SPAM footer, onboarding emails once each with opt-out. Blocked on: postal address for sales email |
+| Plans, billing and licences | **8** | — | Stripe checkout and webhooks, growth with endpoints, licences. Not yet rehearsed with a real card |
+| Ease of use | **8.5** | — | Installers removed the worst friction; guides and setup guide |
+| **Backup and disaster recovery for tenants** | **1** | new | Not built: only a checklist item. No backup jobs, schedules, storage targets, restore tests or backup monitoring for customers' machines |
+| **Storage management** | **4** | new | Agent reports every partition (size, free, file system); alert only on the system drive. No per-volume alerts, growth forecast, cleanup actions, disk health (SMART) or storage overview |
+| Scale, maturity, certifications | **5** | — | One server; 10,000-device simulation; no SOC 2 yet |
+
+**Average: 7.7** across 19 areas (8.3 without the two new, unbuilt areas). Backup is the one gap a buyer will
+notice first: MSPs are judged on recovery, and most competitors bundle or integrate it.
