@@ -22,6 +22,7 @@ from app.api import access_map as access_map_api
 from app.api import network_devices as network_devices_api
 from app.api import storage as storage_api
 from app.api import backups as backups_api
+from app.api import autofix as autofix_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
@@ -208,6 +209,9 @@ async def _monitor_loop() -> None:
                 from app.services import backups as backup_svc
 
                 backup_svc.sweep(db)  # missed backups, runs that never reported back
+                from app.services import autofix as autofix_svc
+
+                autofix_svc.sweep(db)  # Nemotron fixes from the approved list; tickets opened and closed by themselves
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
                 log.warning("rollout sweep failed: %s", exc)
@@ -462,3 +466,4 @@ app.include_router(access_map_api.router, prefix="/v1/access-map", tags=["access
 app.include_router(network_devices_api.router, prefix="/v1/network-devices", tags=["network devices"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(storage_api.router, prefix="/v1/storage", tags=["storage"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(backups_api.router, prefix="/v1/backups", tags=["backups"], dependencies=[Depends(plans_svc.gate("rmm"))])
+app.include_router(autofix_api.router, prefix="/v1/autofix", tags=["autofix"], dependencies=[Depends(plans_svc.gate("rmm"))])

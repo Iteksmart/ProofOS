@@ -1,0 +1,356 @@
+"""Nemotron auto-fix: an alert opens, Nemotron picks a fix from a fixed list, ProofOS opens a ticket, runs it,
+checks the result by measuring again, writes everything into the ticket and closes it.
+
+Safety rules (they are in code, not in the model's hands):
+- Nemotron only chooses a playbook key from the list offered for that alert; it never writes commands.
+- Each workspace switches auto-fix on, and chooses which playbooks may run without a person.
+- Risky changes (firewall rules) are never applied automatically: they become an approval request.
+- At most one fix per endpoint per hour and 30 per workspace per day; the kill switch stops all of them.
+- If Nemotron cannot be reached, nothing runs.
+- A fix that did not work, or a problem that returns within 24 hours, leaves the ticket open for a person.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import re
+
+from sqlalchemy.orm import Session
+
+from app.core.proof import emit
+from app.models.models import (Alert, Approval, AutoFix, AutoFixSetting, BackupAssignment, BackupRun, Device, ScriptRun,
+                               StorageSample, Ticket, TicketComment)
+from app.services import kill_switch, storage
+from app.services.execution import queue_command
+
+log = logging.getLogger("proofos.autofix")
+AUTHOR = "Nemotron (ProofOS auto-fix)"
+WHO = {"actor_id": "nemotron-autofix", "actor_type": "ai"}
+DEVICE_GAP = dt.timedelta(hours=1)
+DAILY_CAP = 30
+LOOKBACK = dt.timedelta(hours=24)
+RUN_TIMEOUT = dt.timedelta(minutes=30)
+
+# key: (label, alert kinds, mode, description shown to Nemotron and in the console)
+PLAYBOOKS = {
+    "disk_temp": ("Delete temporary files older than 7 days", {"storage.full", "storage.forecast", "threshold_disk"}, "auto",
+                  "Frees space by deleting temp files older than 7 days (Windows temp folders, or /tmp on Linux and macOS)."),
+    "disk_recycle": ("Empty recycle bins (Windows) / old journal (Linux)", {"storage.full", "storage.forecast", "threshold_disk"}, "auto",
+                     "Frees more space: empties recycle bins on Windows, trims the system journal to 14 days on Linux."),
+    "disk_update_cache": ("Clear Windows Update download cache", {"storage.full", "threshold_disk"}, "auto",
+                          "Windows only. Deletes already-downloaded update files; Windows downloads them again if needed."),
+    "backup_retry": ("Retry the failed backup once", {"backup.failed", "backup.missed"}, "auto",
+                     "Starts the endpoint's backup again. Many failures are a network blip or a busy file."),
+    "firewall_block": ("Block the exposed port in the endpoint's firewall", {"security"}, "approval",
+                       "Adds an inbound block rule for RDP, SMB or VNC. Could lock out admins who use it, so a person approves it."),
+}
+DEFAULT_ON = ["disk_temp", "backup_retry", "firewall_block"]  # recycle bins hold files people may want back: opt in
+EXPOSED = {"rdp": 3389, "smb": 445, "vnc": 5900}
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _aware(t):
+    return t.replace(tzinfo=dt.timezone.utc) if t is not None and t.tzinfo is None else t
+
+
+def settings_for(db: Session, org_id: int) -> AutoFixSetting:
+    s = db.get(AutoFixSetting, org_id)
+    if s is None:
+        s = AutoFixSetting(org_id=org_id, enabled=False, playbooks=json.dumps(DEFAULT_ON), updated_by="")
+        db.add(s)
+        db.flush()
+    return s
+
+
+def candidates(alert: Alert, device: Device | None, enabled: list[str]) -> list[str]:
+    out = []
+    for key, (_, kinds, _, _) in PLAYBOOKS.items():
+        if key not in enabled or alert.kind not in kinds or device is None:
+            continue
+        win = storage.is_windows(device.os)
+        if key == "disk_update_cache" and not win:
+            continue
+        if key == "firewall_block" and not _exposed_service(alert.message):
+            continue
+        out.append(key)
+    return out
+
+
+def _exposed_service(message: str) -> str | None:
+    m = re.search(r"\b(RDP|SMB|VNC) is reachable", message or "")
+    return m.group(1).lower() if m else None
+
+
+def choose(alert: Alert, device: Device, options: list[str]) -> tuple[str | None, str]:
+    """Nemotron picks one key from `options`, or none. Without Nemotron nothing is chosen."""
+    from app.services import llm
+
+    client = llm.get_llm_client()
+    if client is None:
+        return None, "Nemotron is not reachable"
+    menu = "\n".join(f"- {k}: {PLAYBOOKS[k][3]}" for k in options)
+    prompt = (f"An alert opened on endpoint {device.hostname} ({device.os}).\nAlert kind: {alert.kind}\nSeverity: {alert.severity}\n"
+              f"Message: {alert.message[:600]}\n\nYou may choose ONE of these fixes, or none if none fits:\n{menu}\n\n"
+              'Answer with JSON only: {"fix": "<key or none>", "reason": "<one sentence>"}')
+    try:
+        text = client.chat([{"role": "user", "content": prompt}], max_tokens=200)
+    except Exception as exc:  # noqa: BLE001
+        return None, f"Nemotron did not answer: {exc}"[:300]
+    m = re.search(r"\{.*\}", text or "", re.S)
+    try:
+        data = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        data = {}
+    fix = str(data.get("fix", "")).strip()
+    reason = str(data.get("reason", "")).strip()[:500]
+    if fix not in options:  # anything else, including "none" or an invented key, means: do nothing
+        return None, reason or "Nemotron chose no fix"
+    return fix, reason or "chosen by Nemotron"
+
+
+def _free_bytes(db: Session, device: Device) -> int | None:
+    s = (db.query(StorageSample).filter(StorageSample.device_id == device.id)
+         .order_by(StorageSample.at.desc()).first())
+    return None if s is None else s.total_bytes - s.used_bytes
+
+
+def _command(key: str, device: Device, alert: Alert) -> str:
+    opts = storage.cleanup_options(device.os)
+    win = storage.is_windows(device.os)
+    if key == "disk_temp":
+        return opts["temp"][1]
+    if key == "disk_recycle":
+        return opts["recycle_bin" if win else "journal"][1]
+    if key == "disk_update_cache":
+        return opts["update_cache"][1]
+    if key == "firewall_block":
+        svc = _exposed_service(alert.message)
+        port = EXPOSED[svc]
+        if win:
+            return (storage.PS + f"New-NetFirewallRule -DisplayName 'ProofOS: block {svc.upper()} (approved auto-fix)' -Direction Inbound "
+                    f"-Protocol TCP -LocalPort {port} -Action Block | Out-Null; 'BLOCKED|{port}'")
+        return f"iptables -I INPUT -p tcp --dport {port} -j DROP && echo 'BLOCKED|{port}'"
+    raise ValueError(key)
+
+
+def _ticket(db: Session, alert: Alert, device: Device, key: str, reason: str) -> Ticket:
+    t = Ticket(org_id=alert.org_id, title=f"Auto-fix: {alert.message[:150]}",
+               body=(f"Alert #{alert.id} ({alert.kind}, {alert.severity}) on {device.hostname}.\n\n"
+                     f"Nemotron chose: {PLAYBOOKS[key][0]}.\nWhy: {reason}"),
+               status="in_progress", priority="high" if alert.severity == "critical" else "normal",
+               severity="P2" if alert.severity == "critical" else "P3", assignee=AUTHOR, device_id=device.id)
+    db.add(t)
+    db.flush()
+    return t
+
+
+def note(db: Session, ticket_id: int | None, org_id: int, body: str) -> None:
+    if ticket_id:
+        db.add(TicketComment(ticket_id=ticket_id, org_id=org_id, author=AUTHOR, body=body[:8000], public=False))
+
+
+def _close(db: Session, fix: AutoFix, status: str, text: str, close_ticket: bool) -> None:
+    fix.status = status
+    fix.finished_at = _now()
+    note(db, fix.ticket_id, fix.org_id, text)
+    t = db.get(Ticket, fix.ticket_id) if fix.ticket_id else None
+    if t is not None:
+        t.status = "closed" if close_ticket else "open"
+        if not close_ticket:
+            t.assignee = ""  # back to the queue for a person
+    emit(db, f"autofix.{status}", {"autofix_id": fix.id, "playbook": fix.playbook, "alert_id": fix.alert_id, "ticket_id": fix.ticket_id,
+                                    "detail": json.loads(fix.detail or "{}")}, WHO, {"org_id": fix.org_id, "device_id": fix.device_id},
+         {"reason": text[:300]})
+
+
+def _recently_failed_here(db: Session, alert: Alert) -> bool:
+    """Same problem on the same endpoint fixed in the last 24 h and back again: a person should look."""
+    since = _now() - LOOKBACK
+    return db.query(AutoFix.id).join(Alert, Alert.id == AutoFix.alert_id).filter(
+        AutoFix.org_id == alert.org_id, AutoFix.device_id == alert.device_id, Alert.kind == alert.kind,
+        AutoFix.created_at >= since, AutoFix.alert_id != alert.id).first() is not None
+
+
+def start(db: Session, alert: Alert, s: AutoFixSetting) -> AutoFix | None:
+    device = db.get(Device, alert.device_id) if alert.device_id else None
+    options = candidates(alert, device, json.loads(s.playbooks or "[]"))
+    if not options:
+        return None
+    now = _now()
+    if _recently_failed_here(db, alert):
+        fix = AutoFix(org_id=alert.org_id, alert_id=alert.id, device_id=device.id, playbook=options[0], mode="auto", status="skipped",
+                      reason="The same problem came back within 24 hours of an automatic fix; left for a person.", finished_at=now)
+        db.add(fix)
+        db.commit()
+        return fix
+    if db.query(AutoFix.id).filter(AutoFix.device_id == device.id, AutoFix.mode == "auto",
+                                   AutoFix.created_at >= now - DEVICE_GAP).first():
+        return None  # one per endpoint per hour; tried again on a later sweep
+    if db.query(AutoFix).filter(AutoFix.org_id == alert.org_id, AutoFix.created_at >= now - dt.timedelta(days=1)).count() >= DAILY_CAP:
+        return None
+    key, reason = choose(alert, device, options)
+    if key is None:
+        if reason == "Nemotron is not reachable" or reason.startswith("Nemotron did not answer"):
+            return None  # never guess; try again later
+        fix = AutoFix(org_id=alert.org_id, alert_id=alert.id, device_id=device.id, playbook="none", mode="auto", status="skipped",
+                      reason=reason, finished_at=now)
+        db.add(fix)
+        db.commit()
+        return fix
+    mode = PLAYBOOKS[key][2]
+    ticket = _ticket(db, alert, device, key, reason)
+    fix = AutoFix(org_id=alert.org_id, alert_id=alert.id, device_id=device.id, playbook=key, mode=mode, reason=reason, ticket_id=ticket.id)
+    db.add(fix)
+    db.flush()
+    detail: dict = {}
+    if key.startswith("disk_"):
+        detail["free_before"] = _free_bytes(db, device)
+    if mode == "approval":
+        body = _command(key, device, alert)
+        ap = Approval(org_id=alert.org_id, requester_id="nemotron-autofix", requester_kind="ai", kind="command",
+                      description=f"{PLAYBOOKS[key][0]} on {device.hostname}: {reason}", target_type="device", target_id=device.id,
+                      payload=json.dumps({"device_id": device.id, "body": body, "autofix_id": fix.id}))
+        db.add(ap)
+        db.flush()
+        fix.approval_id = ap.id
+        fix.status = "awaiting_approval"
+        note(db, ticket.id, alert.org_id, f"This change needs a person's approval (approval #{ap.id}). Proposed command:\n{body}")
+    elif key == "backup_retry":
+        a = db.query(BackupAssignment).filter(BackupAssignment.device_id == device.id, BackupAssignment.org_id == alert.org_id).first()
+        if a is None:
+            fix.status = "skipped"
+            fix.finished_at = now
+            fix.reason = "no backup policy covers this endpoint"
+        else:
+            a.next_due_at = None
+            detail["assignment_id"] = a.id
+            note(db, ticket.id, alert.org_id, "Backup started again; ProofOS will check the result.")
+    else:
+        try:
+            run = queue_command(db, alert.org_id, device.id, _command(key, device, alert), WHO)
+        except Exception as exc:  # noqa: BLE001 - remote execution off, kill switch, ...
+            fix.detail = json.dumps(detail)
+            db.flush()
+            _close(db, fix, "failed", f"Could not start the fix: {getattr(exc, 'detail', exc)}", close_ticket=False)
+            db.commit()
+            return fix
+        fix.run_id = run.id
+        note(db, ticket.id, alert.org_id, f"Running on {device.hostname}: {PLAYBOOKS[key][0]} (run #{run.id}).")
+    fix.detail = json.dumps(detail)
+    db.commit()
+    emit(db, "autofix.started", {"autofix_id": fix.id, "playbook": key, "mode": mode, "alert_id": alert.id, "ticket_id": ticket.id},
+         WHO, {"org_id": alert.org_id, "device_id": device.id}, {"reason": reason[:300]})
+    return fix
+
+
+def _size(n) -> str:
+    return "unknown" if n is None else f"{n / 1024 ** 2:,.0f} MB" if abs(n) < 1024 ** 3 else f"{n / 1024 ** 3:,.2f} GB"
+
+
+def follow(db: Session, fix: AutoFix) -> None:
+    """Check a running fix and finish it."""
+    detail = json.loads(fix.detail or "{}")
+    alert = db.get(Alert, fix.alert_id)
+    if fix.mode == "approval":
+        ap = db.get(Approval, fix.approval_id) if fix.approval_id else None
+        if ap is None or ap.status == "pending":
+            return
+        if ap.status == "denied":
+            _close(db, fix, "declined", f"Not applied: {ap.decided_by or 'a person'} declined the change.", close_ticket=True)
+        else:
+            _close(db, fix, "fixed", f"Approved by {ap.decided_by or 'a person'}; the change was sent to the endpoint and recorded.", close_ticket=True)
+        db.commit()
+        return
+    if fix.playbook == "backup_retry":
+        run = (db.query(BackupRun).filter(BackupRun.assignment_id == detail.get("assignment_id"), BackupRun.kind == "backup",
+                                          BackupRun.created_at >= fix.created_at).order_by(BackupRun.id.desc()).first())
+        if run is None or run.status in ("queued", "running"):
+            if _now() - _aware(fix.created_at) > dt.timedelta(hours=6):
+                _close(db, fix, "failed", "The retried backup did not run within 6 hours.", close_ticket=False)
+                db.commit()
+            return
+        ok = run.status == "success"
+        _close(db, fix, "fixed" if ok else "failed",
+               "Backup retried and succeeded; the failure alert is cleared." if ok else f"The retried backup failed too: {run.error[:500]}",
+               close_ticket=ok)
+        db.commit()
+        return
+    run = db.get(ScriptRun, fix.run_id) if fix.run_id else None
+    if run is None:
+        return
+    if run.status not in ("completed", "failed", "cancelled", "expired"):
+        if _now() - _aware(fix.created_at) > RUN_TIMEOUT:
+            _close(db, fix, "failed", "The endpoint did not run the fix within 30 minutes.", close_ticket=False)
+            db.commit()
+        return
+    freed = next((int(x.split("|")[1]) for x in (run.output or "").splitlines()
+                  if x.startswith("FREED|") and x.split("|")[1].strip().lstrip("-").isdigit()), None)
+    detail.update({"exit_code": run.exit_code, "freed_bytes": freed})
+    fix.detail = json.dumps(detail)
+    if run.exit_code != 0 or freed is None:
+        _close(db, fix, "failed", f"The fix did not complete (exit code {run.exit_code}). Output:\n{(run.output or '')[-1500:]}", close_ticket=False)
+    elif freed <= 0:
+        _close(db, fix, "failed", "The cleanup ran but freed no space; a person should look at what is filling the disk "
+                                  "(Storage → Investigate → Largest folders).", close_ticket=False)
+    else:
+        before = detail.get("free_before")
+        after = None if before is None else before + freed
+        detail["free_after"] = after
+        fix.detail = json.dumps(detail)
+        still = alert is not None and not alert.acked
+        _close(db, fix, "fixed",
+               f"Done. Freed {_size(freed)} (free space {_size(before)} → {_size(after)})."
+               + (" The alert closes when the next inventory confirms the volume is below the threshold; if it does not, "
+                  "a new alert opens and a person takes over." if still else " The alert is cleared."), close_ticket=True)
+    db.commit()
+
+
+def sweep(db: Session) -> dict:
+    out = {"started": 0, "finished": 0}
+    for fix in db.query(AutoFix).filter(AutoFix.status.in_(("running", "awaiting_approval"))).all():
+        try:
+            follow(db, fix)
+            if fix.status not in ("running", "awaiting_approval"):
+                out["finished"] += 1
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("auto-fix %s follow-up failed", fix.id)
+    if kill_switch.engaged(db):
+        return out
+    enabled = {s.org_id: s for s in db.query(AutoFixSetting).filter(AutoFixSetting.enabled.is_(True)).all()}
+    if not enabled:
+        return out
+    since = _now() - LOOKBACK
+    done = db.query(AutoFix.alert_id).filter(AutoFix.created_at >= since - LOOKBACK)
+    alerts = (db.query(Alert).filter(Alert.org_id.in_(list(enabled)), Alert.acked.is_(False), Alert.device_id.isnot(None),
+                                     Alert.kind.in_(sorted({k for v in PLAYBOOKS.values() for k in v[1]})), Alert.created_at >= since, ~Alert.id.in_(done)).order_by(Alert.id).limit(50).all())
+    for alert in alerts:
+        try:
+            if start(db, alert, enabled[alert.org_id]) is not None:
+                out["started"] += 1
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("auto-fix for alert %s failed", alert.id)
+    return out
+
+
+def overview(db: Session, org_id: int) -> dict:
+    s = settings_for(db, org_id)
+    db.commit()
+    rows = db.query(AutoFix).filter(AutoFix.org_id == org_id).order_by(AutoFix.id.desc()).limit(100).all()
+    names = {d.id: d.hostname for d in db.query(Device.id, Device.hostname).filter(Device.id.in_({r.device_id for r in rows if r.device_id}))}
+    on = json.loads(s.playbooks or "[]")
+    return {
+        "enabled": s.enabled, "updated_by": s.updated_by,
+        "playbooks": [{"key": k, "label": v[0], "alerts": sorted(v[1]), "mode": v[2], "description": v[3], "enabled": k in on}
+                      for k, v in PLAYBOOKS.items()],
+        "limits": {"per_endpoint": "1 per hour", "per_day": DAILY_CAP},
+        "fixes": [{"id": r.id, "hostname": names.get(r.device_id, ""), "playbook": r.playbook,
+                   "label": PLAYBOOKS.get(r.playbook, ("No fix",))[0], "mode": r.mode, "status": r.status, "reason": r.reason,
+                   "detail": json.loads(r.detail or "{}"), "ticket_id": r.ticket_id, "approval_id": r.approval_id,
+                   "created_at": _aware(r.created_at), "finished_at": _aware(r.finished_at)} for r in rows],
+    }

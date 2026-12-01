@@ -1202,3 +1202,34 @@ class BackupRun(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AutoFixSetting(Base):
+    """Per-workspace switch for Nemotron's automatic fixes, and which playbooks may run without a person."""
+
+    __tablename__ = "autofix_settings"
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_autofix_settings_org"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    playbooks: Mapped[str] = mapped_column(Text, default="[]")  # JSON list of enabled playbook keys
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class AutoFix(Base):
+    """One alert Nemotron acted on: the ticket it opened, what ran, how it was checked, how it ended."""
+
+    __tablename__ = "autofixes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_autofixes_org"), index=True)
+    alert_id: Mapped[int] = mapped_column(ForeignKey("alerts.id", name="fk_autofixes_alert"), index=True)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", name="fk_autofixes_device"), nullable=True, index=True)
+    playbook: Mapped[str] = mapped_column(String(40))
+    mode: Mapped[str] = mapped_column(String(10), default="auto")  # auto | approval
+    status: Mapped[str] = mapped_column(String(20), default="running", index=True)  # running | awaiting_approval | fixed | failed | declined | skipped
+    reason: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[str] = mapped_column(Text, default="{}")
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id", name="fk_autofixes_ticket"), nullable=True)
+    run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

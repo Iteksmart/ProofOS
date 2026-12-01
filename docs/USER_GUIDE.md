@@ -219,6 +219,26 @@ backup in twice the interval), **restore test failed** (critical).
 **Back up now**, **Test restore** and **Restore…** are on each endpoint. A restore always goes into a new folder
 (C:\ProofOS-Restores or /var/lib/proofos-restores), never over the original files.
 
+### 3.12 Nemotron auto-fix
+
+**Nemotron auto-fix** lets Nemotron handle common alerts by itself. It is off until an admin turns it on.
+
+When a matching alert opens, Nemotron picks one fix from a fixed list (it never writes its own commands). ProofOS
+opens a ticket assigned to Nemotron, runs the fix, measures again to check it worked, writes what it did and the
+before and after numbers into the ticket, and closes it. Every step is in the proof record.
+
+| Fix | For alerts | How |
+| --- | --- | --- |
+| Delete temporary files older than 7 days | disk full, disk filling, disk threshold | automatic |
+| Empty recycle bins (Windows) / trim journal (Linux) | disk full, disk filling, disk threshold | automatic, off by default |
+| Clear the Windows Update download cache | disk full, disk threshold | automatic, off by default |
+| Retry a failed or missed backup once | backup failed, backup missed | automatic |
+| Block RDP, SMB or VNC in the endpoint's firewall | security: port reachable on the network | **asks for approval** |
+
+Safety limits: one fix per endpoint per hour, 30 per workspace per day, nothing while the kill switch is on, and
+nothing when Nemotron cannot be reached. If a fix fails, frees no space, or the same problem returns within 24
+hours, the ticket stays open and goes back to the queue for a person.
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

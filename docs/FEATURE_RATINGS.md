@@ -311,6 +311,7 @@ the leaders, 7 = solid with minor gaps, 5-6 = works with clear gaps, 1-2 = place
 | Logs, metrics and traces | **8** | — | OpenTelemetry into ClickHouse, dashboards |
 | Security posture and vulnerabilities | **8.5** | 8 → 8.5 | 24/7 Nemotron monitoring with fact-based alerts, CISA KEV first, AD and GPO review |
 | AI | **8.5** | 8 → 8.5 | Reliable Nemotron answers (reasoning off, retries), change-aware investigations, security, sales and report automation |
+| Nemotron auto-fix | **7.5** | new | Fixes chosen by Nemotron from a fixed list, ticket opened and closed by itself, result measured, firewall changes behind approval, rate limits and kill switch. Verified live on Windows 11 (correctly escalated when the cleanup freed nothing). Next: service restarts, more playbooks |
 | Business automation (n8n) | **8** | new | 8 workflows, scoped keys, event feed with cursor, direct-email alerts when ProofOS is down, 12 failure scenarios tested |
 | Sales and onboarding | **7.5** | new | Demo form, AI lead scoring, owner-approved outreach with CAN-SPAM footer, onboarding emails once each with opt-out. Blocked on: postal address for sales email |
 | Plans, billing and licences | **8** | — | Stripe checkout and webhooks, growth with endpoints, licences. Not yet rehearsed with a real card |
