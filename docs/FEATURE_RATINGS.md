@@ -315,9 +315,9 @@ the leaders, 7 = solid with minor gaps, 5-6 = works with clear gaps, 1-2 = place
 | Sales and onboarding | **7.5** | new | Demo form, AI lead scoring, owner-approved outreach with CAN-SPAM footer, onboarding emails once each with opt-out. Blocked on: postal address for sales email |
 | Plans, billing and licences | **8** | — | Stripe checkout and webhooks, growth with endpoints, licences. Not yet rehearsed with a real card |
 | Ease of use | **8.5** | — | Installers removed the worst friction; guides and setup guide |
-| **Backup and disaster recovery for tenants** | **1** | new | Not built: only a checklist item. No backup jobs, schedules, storage targets, restore tests or backup monitoring for customers' machines |
-| **Storage management** | **4** | new | Agent reports every partition (size, free, file system); alert only on the system drive. No per-volume alerts, growth forecast, cleanup actions, disk health (SMART) or storage overview |
+| **Backup and disaster recovery for tenants** | **7.5** | 1 → 7.5 | restic on the agent (checksum-pinned), S3 / B2 / Azure / NAS, encrypted keys, password shown once, schedules and retention, VSS when SYSTEM, automatic restore tests, restore to a new folder, alerts for failed, missed and failed restore test. Verified locally. Missing: bare-metal / image backup, Microsoft 365, live S3 run at a customer |
+| **Storage management** | **8** | 4 → 8 | Every volume with history, growth forecast and alerts (85/95%, full within 14 days), disk health, largest folders, fixed cleanups. Cleanup verified on Windows 11 (132 MB freed). Missing: per-folder quotas, file-type reports |
 | Scale, maturity, certifications | **5** | — | One server; 10,000-device simulation; no SOC 2 yet |
 
-**Average: 7.7** across 19 areas (8.3 without the two new, unbuilt areas). Backup is the one gap a buyer will
-notice first: MSPs are judged on recovery, and most competitors bundle or integrate it.
+**Average: 8.2** across 19 areas, after backups and storage were built (they were 1 and 4). Backup is no longer
+missing; image-level backup and Microsoft 365 are the next gaps a buyer may ask about.

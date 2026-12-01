@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import os
 import platform
+import shutil
 import socket
 import subprocess
 import sys
@@ -153,6 +154,11 @@ def detailed_inventory() -> dict:
             data["networks"].append({"name": name[:255], "address": address.address[:255], "family": str(address.family)[:40]})
     data["networks"] = data["networks"][:1024]
     try:
+        data["disk_health"] = disk_health()
+    except Exception as exc:  # noqa: BLE001 - health is optional
+        data["disk_health"] = []
+        data["errors"].append(f"Disk health unavailable: {type(exc).__name__}")
+    try:
         software = software_inventory()
         data["software"] = software[:5000]
         data["software_status"] = "partial" if len(software) > 5000 else "complete"
@@ -207,3 +213,39 @@ def reboot_required() -> bool | None:
     except Exception:  # noqa: BLE001 - never let detection break the heartbeat
         return None
     return None
+
+
+def disk_health() -> list[dict]:
+    """Physical disks and the health the operating system or the drive itself reports. Never guesses."""
+    if platform.system() == "Windows":
+        cmd = ("Get-PhysicalDisk | Select-Object FriendlyName, MediaType, Size, HealthStatus, "
+               "@{n='Op';e={($_.OperationalStatus -join ', ')}} | ConvertTo-Json -Compress")
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, text=True, timeout=60)
+        rows = json.loads(out.stdout or "[]") if out.returncode == 0 and out.stdout.strip() else []
+        rows = [rows] if isinstance(rows, dict) else rows
+        result = []
+        for r in rows[:32]:
+            h = str(r.get("HealthStatus") or "Unknown").lower()
+            result.append({"name": str(r.get("FriendlyName") or "")[:255], "model": str(r.get("FriendlyName") or "")[:255],
+                           "media": str(r.get("MediaType") or "")[:40], "size_bytes": int(r.get("Size") or 0) or None,
+                           "health": h if h in ("healthy", "warning", "unhealthy") else "unknown", "detail": str(r.get("Op") or "")[:300]})
+        return result
+    smart = shutil.which("smartctl")
+    if not smart:
+        return []
+    scan = subprocess.run([smart, "--scan-open", "-j"], capture_output=True, text=True, timeout=60)
+    devices = (json.loads(scan.stdout or "{}").get("devices") or [])[:32]
+    result = []
+    for d in devices:
+        info = subprocess.run([smart, "-H", "-i", "-j", d["name"]], capture_output=True, text=True, timeout=60)
+        try:
+            j = json.loads(info.stdout or "{}")
+        except ValueError:
+            continue
+        passed = (j.get("smart_status") or {}).get("passed")
+        result.append({"name": d["name"][:255], "model": str(j.get("model_name") or j.get("model_family") or "")[:255],
+                       "media": "SSD" if j.get("rotation_rate") == 0 else "HDD" if j.get("rotation_rate") else "",
+                       "size_bytes": (j.get("user_capacity") or {}).get("bytes"),
+                       "health": "healthy" if passed is True else "unhealthy" if passed is False else "unknown",
+                       "detail": "SMART overall-health self-assessment " + ("passed" if passed else "FAILED" if passed is False else "not available")})
+    return result

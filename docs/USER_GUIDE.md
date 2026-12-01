@@ -185,6 +185,40 @@ the device still answers (warning), and **a port in use went down** (warning; po
 administrator never alert). ProofOS only reads; it never changes a device's settings. Credentials are stored
 encrypted and are sent only to the collector. Each network device counts as one endpoint.
 
+### 3.10 Storage
+
+**Storage** shows every volume on every endpoint: size, how full it is, how fast it is growing and when it will be
+full. Alerts open at 85% full (warning) and 95% (critical), and when a volume will be full within 14 days at its
+current growth (the forecast needs about six hours of history). **Disk health** lists each physical disk as the
+drive or operating system reports it (Windows Storage, or `smartctl` on Linux when installed); a failing disk
+raises a critical alert.
+
+**Investigate** on a volume offers:
+
+- **Largest folders:** the 20 biggest folders, measured on the endpoint.
+- **Clean up** (admins and managers): fixed, reviewed actions only. Windows: temporary files older than 7 days,
+  the Windows Update download cache, recycle bins. Linux and macOS: old files in /tmp, journal older than 14 days,
+  the package cache. Each one reports the space it freed and is recorded.
+
+### 3.11 Backups
+
+ProofOS backs up endpoints with **restic**: encrypted on the endpoint, deduplicated, and stored where you choose.
+
+1. **Add storage:** S3-compatible (Amazon S3, Wasabi, Backblaze S3, MinIO), Backblaze B2, Azure Blob, or a folder or
+   NAS share. Keys are stored encrypted and sent only to the endpoint doing the backup. ProofOS creates a strong
+   encryption password unless you give one. **It is shown once: save it in a password manager.** Without it nobody
+   can read the backups. Admins can reveal it later; each reveal is recorded.
+2. **New backup policy:** folders to back up, patterns to leave out, how often (hours), how many daily, weekly and
+   monthly copies to keep, how often to run a restore test, and which endpoints.
+
+The agent downloads restic (checksum verified) the first time. On Windows, when the agent runs as SYSTEM, open files
+are copied through a Volume Shadow Copy. Alerts: **backup failed** (critical), **backup missed** (no successful
+backup in twice the interval), **restore test failed** (critical).
+
+**Restore tests** restore 20 random files from the latest backup, check them, and check a sample of the stored data.
+**Back up now**, **Test restore** and **Restore…** are on each endpoint. A restore always goes into a new folder
+(C:\ProofOS-Restores or /var/lib/proofos-restores), never over the original files.
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

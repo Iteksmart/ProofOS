@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets as _secrets
 from datetime import datetime, timezone
 from typing import Literal
@@ -117,6 +118,13 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
     snap.payload = payload.model_dump_json()
     snap.collected_at = datetime.now(timezone.utc)
     db.commit()
+    try:  # after the inventory is saved: storage tracking can never lose it
+        from app.services import storage
+
+        storage.record(db, dev, [x.model_dump() for x in payload.disks], [x.model_dump() for x in payload.disk_health])
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logging.getLogger("proofos.storage").warning("storage tracking failed for device %s: %s", device_id, exc)
     emit(db, "device.inventory.updated", {"device_id": device_id, "software_count": len(payload.software),
         "software_status": payload.software_status, "software_changes": drift}, agent_actor(device_id),
         {"org_id": dev.org_id, "device_id": device_id}, {"reason": "agent inventory collection"})

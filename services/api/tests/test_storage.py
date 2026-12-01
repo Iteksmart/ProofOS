@@ -1,0 +1,111 @@
+"""Storage management: per-volume alerts, growth forecast, disk health, largest folders and cleanups."""
+from __future__ import annotations
+
+import datetime as dt
+
+GB = 1 << 30
+
+
+def _dev(c, org_id, name="file-srv-01", os_name="Windows Server 2022"):
+    d = c.post("/v1/devices", json={"org_id": org_id, "hostname": name, "os": os_name, "device_type": "server"}).json()
+    agent = {"X-Agent-Token": d["device_secret"]}
+    c.post(f"/v1/devices/{d['id']}/heartbeat", headers=agent, json={"status": "online", "agent_version": "2.6.0"})
+    return d, agent
+
+
+def _inv(c, d, agent, disks, health=None):
+    r = c.post(f"/v1/devices/{d['id']}/inventory", headers=agent, json={"hostname": d["hostname"], "os": "Windows", "disks": disks,
+                                                                        "disk_health": health or [], "software_status": "unavailable"})
+    assert r.status_code == 200, r.text
+
+
+def _alerts(c, org_id, kind):
+    return [a for a in c.get(f"/v1/monitor/alerts?org_id={org_id}").json() if a["kind"] == kind and not a.get("acked")]
+
+
+def test_volume_thresholds_health_and_overview(auth_client):
+    c, org_id, _ = auth_client
+    d, agent = _dev(c, org_id)
+    disks = [{"device": "C:", "mountpoint": "C:\\", "filesystem": "NTFS", "total_bytes": 100 * GB, "free_bytes": 50 * GB},
+             {"device": "D:", "mountpoint": "D:\\", "filesystem": "NTFS", "total_bytes": 1000 * GB, "free_bytes": 80 * GB},
+             {"device": "E:", "mountpoint": "E:\\", "filesystem": "FAT32", "total_bytes": 100 * (1 << 20), "free_bytes": 1 << 20}]  # tiny: ignored
+    _inv(c, d, agent, disks, [{"name": "Disk 0", "model": "Samsung 870", "health": "warning", "detail": "Predictive failure"}])
+    full = _alerts(c, org_id, "storage.full")
+    assert len(full) == 1 and full[0]["severity"] == "warning" and "D:\\ is 92.0% full" in full[0]["message"]
+    health = _alerts(c, org_id, "storage.health")
+    assert len(health) == 1 and "Samsung 870 reports warning" in health[0]["message"]
+
+    disks[1]["free_bytes"] = 30 * GB  # 97%: critical, same alert, not a second one
+    _inv(c, d, agent, disks, [{"name": "Disk 0", "model": "Samsung 870", "health": "healthy"}])
+    full = _alerts(c, org_id, "storage.full")
+    assert len(full) == 1 and full[0]["severity"] == "critical"
+    assert _alerts(c, org_id, "storage.health") == []  # cleared
+
+    over = c.get("/v1/storage").json()
+    assert [v["mountpoint"] for v in over["volumes"]] == ["D:\\", "C:\\"]  # worst first; the tiny E: is ignored
+    assert over["volumes"][0]["status"] == "critical" and over["totals"]["critical"] == 1
+
+    disks[1]["free_bytes"] = 500 * GB
+    _inv(c, d, agent, disks)
+    assert _alerts(c, org_id, "storage.full") == []
+
+
+def test_growth_forecast(auth_client):
+    c, org_id, _ = auth_client
+    d, agent = _dev(c, org_id, "db-srv-01")
+    from app.core.db import SessionLocal
+    from app.models.models import StorageSample
+
+    t = dt.datetime.now(dt.timezone.utc)
+    with SessionLocal() as db:  # 7 days of history growing 10 GB a day on a 1 TB volume
+        for i in range(8):
+            db.add(StorageSample(org_id=org_id, device_id=d["id"], mountpoint="/data", total_bytes=1000 * GB,
+                                 used_bytes=(600 + 10 * i) * GB, at=t - dt.timedelta(days=7 - i, hours=1)))
+        db.commit()
+    _inv(c, d, agent, [{"device": "/dev/sdb1", "mountpoint": "/data", "filesystem": "xfs", "total_bytes": 1000 * GB, "free_bytes": 330 * GB}])
+    vol = next(v for v in c.get("/v1/storage").json()["volumes"] if v["mountpoint"] == "/data")
+    assert 9.5 * GB < vol["growth_bytes_per_day"] < 10.5 * GB and 30 < vol["days_to_full"] < 36
+    assert _alerts(c, org_id, "storage.forecast") == []  # over a month away: no alert
+
+    _inv(c, d, agent, [{"device": "/dev/sdb1", "mountpoint": "/data", "filesystem": "xfs", "total_bytes": 1000 * GB, "free_bytes": 100 * GB}])
+    from app.services import storage
+
+    with SessionLocal() as db:  # same rate, 100 GB free: about 10 days left
+        db.query(StorageSample).filter(StorageSample.device_id == d["id"]).order_by(StorageSample.id.desc()).first().at = t - dt.timedelta(hours=3)
+        db.commit()
+    _inv(c, d, agent, [{"device": "/dev/sdb1", "mountpoint": "/data", "filesystem": "xfs", "total_bytes": 1000 * GB, "free_bytes": 100 * GB}])
+    fc = _alerts(c, org_id, "storage.forecast")
+    assert len(fc) == 1 and "will be full in about" in fc[0]["message"]
+    assert storage.growth([]) is None
+
+
+def test_largest_folders_and_cleanups(auth_client):
+    c, org_id, _ = auth_client
+    d, agent = _dev(c, org_id)
+    assert c.post(f"/v1/storage/devices/{d['id']}/largest-folders", json={"path": "C:\\; Remove-Item x"}).status_code == 422
+    r = c.post(f"/v1/storage/devices/{d['id']}/largest-folders", json={"path": "C:\\Users"})
+    assert r.status_code == 202
+    job = c.get(f"/v1/agent/jobs?device_id={d['id']}", headers=agent).json()["jobs"][0]["envelope"]
+    assert "Get-ChildItem -LiteralPath 'C:\\Users'" in job["body"]
+    c.post(f"/v1/agent/runs/{job['run_id']}/start", headers=agent)
+    c.post(f"/v1/scripts/runs/{job['run_id']}/complete", headers=agent, json={"exit_code": 0,
+           "output": "FOLDER|52000000000|C:\\Users\\dana\nFOLDER|1200|C:\\Users\\Public\nnoise"})
+    res = c.get(f"/v1/storage/runs/{r.json()['run_id']}").json()
+    assert res["folders"] == [{"bytes": 52000000000, "path": "C:\\Users\\dana"}, {"bytes": 1200, "path": "C:\\Users\\Public"}]
+
+    opts = {o["key"] for o in c.get(f"/v1/storage/devices/{d['id']}/cleanups").json()["options"]}
+    assert opts == {"temp", "update_cache", "recycle_bin"}
+    assert c.post(f"/v1/storage/devices/{d['id']}/cleanup", json={"action": "journal"}).status_code == 422  # Linux-only
+    run = c.post(f"/v1/storage/devices/{d['id']}/cleanup", json={"action": "temp"}).json()
+    job = c.get(f"/v1/agent/jobs?device_id={d['id']}", headers=agent).json()["jobs"][0]["envelope"]
+    c.post(f"/v1/agent/runs/{job['run_id']}/start", headers=agent)
+    c.post(f"/v1/scripts/runs/{job['run_id']}/complete", headers=agent, json={"exit_code": 0, "output": "FREED|4294967296"})
+    assert c.get(f"/v1/storage/runs/{run['run_id']}").json()["freed_bytes"] == 4294967296
+
+
+def test_windows_commands_run_in_powershell():
+    from app.services import storage
+    for os_name in ("Win 11", "Windows Server 2022"):
+        assert storage.largest_folders_command(os_name, "C:\\").startswith("#proofos:shell=powershell\n")
+        assert all(v[1].startswith("#proofos:shell=powershell\n") for v in storage.cleanup_options(os_name).values())
+    assert "du -x" in storage.largest_folders_command("Ubuntu 24.04", "/")

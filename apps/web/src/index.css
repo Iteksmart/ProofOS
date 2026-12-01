@@ -1000,3 +1000,6 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .am-list-item { padding: 10px 0; border-bottom: 1px solid var(--line, rgba(148,163,184,.2)); }
 .am-list-item ul { margin: 8px 0 0 18px; }
 @media (max-width: 900px) { .am-body { flex-direction: column; } .am-panel { width: auto; border-left: 0; border-top: 1px solid var(--line, rgba(148,163,184,.25)); } }
+
+.bar { height: 5px; background: rgba(148,163,184,.25); border-radius: 99px; margin-top: 4px; overflow: hidden; max-width: 140px; }
+.bar i { display: block; height: 100%; background: var(--acc-text, #6366f1); }

@@ -35,11 +35,21 @@ class Software(BaseModel):
     source_version: str = Field(default="", max_length=255)
 
 
+class PhysicalDisk(BaseModel):
+    name: str = Field(default="", max_length=255)
+    model: str = Field(default="", max_length=255)
+    media: str = Field(default="", max_length=40)
+    size_bytes: int | None = Field(default=None, ge=0)
+    health: str = Field(default="unknown", max_length=20)  # healthy | warning | unhealthy | unknown
+    detail: str = Field(default="", max_length=300)
+
+
 class InventoryIn(BaseModel):
     hostname: str = Field(default="", max_length=255)
     os: str = Field(default="", max_length=255)
     hardware: Hardware = Field(default_factory=Hardware)
     disks: list[Disk] = Field(default_factory=list, max_length=256)
+    disk_health: list[PhysicalDisk] = Field(default_factory=list, max_length=64)
     networks: list[Network] = Field(default_factory=list, max_length=1024)
     software: list[Software] = Field(default_factory=list, max_length=5000)
     software_status: Literal["complete", "partial", "unavailable"] = "unavailable"

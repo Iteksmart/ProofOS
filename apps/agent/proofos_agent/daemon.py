@@ -9,12 +9,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, executor, inventory, jobs, monitors, netdev, updater
+from proofos_agent import __version__, backups, executor, inventory, jobs, monitors, netdev, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -28,6 +28,7 @@ class Agent:
         self.update_now = threading.Event()
         self.stop = threading.Event()
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, cfg.max_concurrency), thread_name_prefix="job")
+        self.backup_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="backup")  # never competes with jobs
         self.running: dict[int, executor.Running] = {}
         self.terminals: dict = {}
         self._ws = None
@@ -227,6 +228,26 @@ class Agent:
                 "value": None if result.value is None else str(result.value)[:300]})
         self.run_netpolls()
 
+    # ---------------------------------------------------------------- backups
+    def run_backups(self) -> None:
+        r = self.http.get("/v1/agent/backup-tasks", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            tasks = jobs.check_backups(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("backup task list rejected: %s", exc)
+            return
+        for task in tasks:
+            self.backup_busy = True
+            try:
+                log.info("backup task run=%s kind=%s", task["run_id"], task.get("kind"))
+                result = backups.run_task(task, self.cfg.state / "backup")
+                self.http.post(f"/v1/agent/backup-tasks/{task['run_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
+            finally:
+                self.backup_busy = False
+
     # ---------------------------------------------------------------- network devices (collector)
     def run_netpolls(self) -> None:
         r = self.http.get("/v1/agent/netpolls", params={"device_id": self.cfg.device_id})
@@ -256,8 +277,8 @@ class Agent:
     def run_forever(self) -> int:
         log.info("ProofOS agent %s device=%s api=%s", __version__, self.cfg.device_id, self.cfg.api)
         threading.Thread(target=self.push_loop, name="push", daemon=True).start()
-        next_beat = next_inventory = next_poll = next_monitors = 0.0
-        monitor_run = None
+        next_beat = next_inventory = next_poll = next_monitors = next_backups = 0.0
+        monitor_run = backup_run = None
         next_update = time.monotonic() + 300
         backoff = self.cfg.interval
         while not self.stop.is_set():
@@ -269,6 +290,9 @@ class Agent:
                 if now >= next_monitors and (monitor_run is None or monitor_run.done()):
                     monitor_run = self.pool.submit(self.run_monitors)  # off the loop: probes can take seconds
                     next_monitors = now + 30
+                if now >= next_backups and (backup_run is None or backup_run.done()):
+                    backup_run = self.backup_pool.submit(self.run_backups)  # its own track: a long backup never delays monitoring
+                    next_backups = now + 60
                 if now >= next_inventory:
                     try:
                         self.http.post(f"/v1/devices/{self.cfg.device_id}/inventory", json=inventory.detailed_inventory(), timeout=60).raise_for_status()
@@ -285,7 +309,7 @@ class Agent:
                 if (self.cfg.auto_update and now >= next_update) or self.update_now.is_set():
                     self.update_now.clear()
                     next_update = now + 6 * 3600
-                    if updater.apply_if_newer(self.http, self.cfg.server_key) and not self.running:
+                    if not getattr(self, "backup_busy", False) and updater.apply_if_newer(self.http, self.cfg.server_key) and not self.running:
                         log.info("update installed; exiting so the service manager restarts the new version")
                         self.exit_code = updater.RESTART_EXIT
                         self.stop.set()

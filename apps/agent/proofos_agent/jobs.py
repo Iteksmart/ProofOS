@@ -96,6 +96,25 @@ def check_netpolls(msg: dict, *, public_key_hex: str, device_id: int, now: dt.da
     return [n for n in env.get("devices", []) if isinstance(n, dict) and isinstance(n.get("id"), int)][:200]
 
 
+BACKUP_PURPOSE = "proofos.backup.v1"
+
+
+def check_backups(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> list[dict]:
+    """Verify the server-signed list of backup tasks (backups, restore tests, restores) for this device."""
+    env, sig = msg.get("envelope"), msg.get("signature", "")
+    if not isinstance(env, dict) or not isinstance(sig, str) or not verify_signature(env, sig, public_key_hex):
+        raise Rejected("backup task list signature does not verify against the pinned server key")
+    if env.get("purpose") != BACKUP_PURPOSE or env.get("device_id") != device_id:
+        raise Rejected("backup task list is not addressed to this device")
+    try:
+        expires = dt.datetime.fromisoformat(env["expires_at"])
+    except (KeyError, ValueError) as exc:
+        raise Rejected("missing expiry") from exc
+    if (now or dt.datetime.now(dt.timezone.utc)) > expires:
+        raise Rejected("backup task list expired")
+    return [t for t in env.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("run_id"), int)][:10]
+
+
 def check_terminal(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> dict:
     """Verify a server-signed request to open an interactive terminal on this device."""
     env, sig = msg.get("envelope"), msg.get("signature", "")

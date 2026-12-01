@@ -98,6 +98,14 @@ Switches, routers, firewalls, printers and access points are monitored without a
    once for all of them; add. Or **Add network device** by address.
 4. Each site needs its own collector. If a collector goes offline, its devices show "collector offline".
 
+### Day 3: backups and storage
+1. Create a bucket (Wasabi, Backblaze, S3 or Azure) or a NAS share, with a key that can read and write only that
+   bucket. The endpoints need outbound HTTPS to it (or access to the share).
+2. **Backups → Add storage**, then save the encryption password in your password manager.
+3. **New backup policy** for servers first (for example nightly, 7 daily, 4 weekly, 6 monthly, restore test every
+   7 days), then laptops. After the first night, check **Restore tests passed** on the Backups page.
+4. **Storage** needs nothing: volumes and disk health appear from the hourly inventory.
+
 ### Day 4: connect your tools (Professional and above)
 **Integrations → Connectors.** Add each service, then **Test**. Credentials are encrypted, belong to your workspace only and are never shown again.
 - **Alerts:** Slack, Teams or PagerDuty.

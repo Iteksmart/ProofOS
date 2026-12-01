@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -1120,3 +1120,85 @@ class NetworkDevice(Base):
     last_polled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     next_poll_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class StorageSample(Base):
+    """Used and total bytes of one volume at one time (from the agent's hourly inventory); drives forecasts."""
+
+    __tablename__ = "storage_samples"
+    __table_args__ = (Index("ix_storage_samples_device_mount_at", "device_id", "mountpoint", "at"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_storage_samples_org"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_storage_samples_device"))
+    mountpoint: Mapped[str] = mapped_column(String(1024))
+    total_bytes: Mapped[int] = mapped_column(BigInteger)
+    used_bytes: Mapped[int] = mapped_column(BigInteger)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class BackupRepository(Base):
+    """Where backups are kept (S3-compatible, Backblaze B2, Azure or a local/NAS path). Keys and the encryption
+    password are vault-encrypted; the encryption password never leaves the tenant's control in plain form."""
+
+    __tablename__ = "backup_repositories"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_backup_repositories_org"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(10))  # s3 | b2 | azure | local
+    location: Mapped[str] = mapped_column(String(500))
+    secret_enc: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class BackupPolicy(Base):
+    __tablename__ = "backup_policies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_backup_policies_org"), index=True)
+    repository_id: Mapped[int] = mapped_column(ForeignKey("backup_repositories.id", name="fk_backup_policies_repo"))
+    name: Mapped[str] = mapped_column(String(120))
+    paths: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    excludes: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    interval_hours: Mapped[int] = mapped_column(Integer, default=24, server_default="24")
+    keep_daily: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
+    keep_weekly: Mapped[int] = mapped_column(Integer, default=4, server_default="4")
+    keep_monthly: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    restore_test_days: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class BackupAssignment(Base):
+    __tablename__ = "backup_assignments"
+    __table_args__ = (UniqueConstraint("policy_id", "device_id", name="uq_backup_assignments_policy_device"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_backup_assignments_org"))
+    policy_id: Mapped[int] = mapped_column(ForeignKey("backup_policies.id", name="fk_backup_assignments_policy"))
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_backup_assignments_device"), index=True)
+    next_due_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_restore_test_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_status: Mapped[str] = mapped_column(String(20), default="never", server_default="never")
+    last_snapshot: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    last_restore_test_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_restore_test_status: Mapped[str] = mapped_column(String(20), default="never", server_default="never")
+
+
+class BackupRun(Base):
+    """One backup, restore test or restore, run by the agent with restic."""
+
+    __tablename__ = "backup_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_backup_runs_org"), index=True)
+    assignment_id: Mapped[int] = mapped_column(ForeignKey("backup_assignments.id", name="fk_backup_runs_assignment"))
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_backup_runs_device"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # backup | restore_test | restore
+    status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")  # queued|running|success|failed
+    requested_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    snapshot_id: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    include: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    target: Mapped[str] = mapped_column(String(1024), default="", server_default="")
+    stats: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    error: Mapped[str] = mapped_column(String(1000), default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

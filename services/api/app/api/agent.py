@@ -313,3 +313,31 @@ def agent_netpoll_result(nd_id: int, device_id: int, payload: dict, request: Req
     if nd is None or nd.collector_id != device_id:
         raise HTTPException(status_code=404, detail="network device not assigned to this collector")
     return nds.apply_result(db, nd, payload)
+
+
+BACKUP_PURPOSE = "proofos.backup.v1"
+
+
+@router.get("/backup-tasks")
+def agent_backup_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """The next backup task for this endpoint, signed, with the repository's credentials (sent only here, over TLS)."""
+    from app.services import backups as bk
+
+    dev = db.get(Device, device_id)
+    tasks = bk.next_task(db, dev) if dev else []
+    now = dt.datetime.now(dt.timezone.utc)
+    env = {"purpose": BACKUP_PURPOSE, "device_id": device_id, "tasks": tasks,
+           "issued_at": now.isoformat(), "expires_at": (now + dt.timedelta(minutes=10)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+@router.post("/backup-tasks/{run_id}/result")
+def agent_backup_result(run_id: int, device_id: int, payload: dict, request: Request, db: Session = Depends(get_db)):
+    from app.models.models import BackupRun
+    from app.services import backups as bk
+
+    verify_agent(request, db, device_id)
+    run = db.get(BackupRun, run_id)
+    if run is None or run.device_id != device_id or run.status != "running":
+        raise HTTPException(status_code=404, detail="no such running backup task for this endpoint")
+    return bk.apply_result(db, run, payload)
