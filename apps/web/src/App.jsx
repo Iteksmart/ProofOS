@@ -1740,7 +1740,9 @@ export default function App() {
                   <td className="px-4 py-3">{s.name}</td>
                   <td className="px-4 py-3">{s.category}</td>
                   <td className="px-4 py-3 text-xs text-slate-400">{s.notes}</td>
-                  <td className="px-4 py-3"><button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); })}>Reveal</button></td>
+                  <td className="px-4 py-3"><button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); })}>Reveal</button>
+                    {canWrite && <> · <button className="ops-link" onClick={() => { const value = window.prompt(`New value for "${s.name}". The old value is replaced and not kept.`); if (value) runAction(async () => { await api(`/v1/secrets/${s.id}`, { method: "PUT", body: JSON.stringify({ value }) }); loadVault(); }, "Secret rotated."); }}>Rotate</button>
+                    {" · "}<button className="ops-link danger" onClick={() => { if (window.confirm(`Delete "${s.name}" from the vault? This cannot be undone.`)) runAction(async () => { await api(`/v1/secrets/${s.id}`, { method: "DELETE" }); loadVault(); }, "Secret deleted."); }}>Delete</button></>}</td>
                 </tr>
               ))}
             </Table>

@@ -92,6 +92,24 @@ def propose(payload: AiAsk, db: Session = Depends(get_db), user=Depends(get_curr
     return {"proposed": proposal, "approval_id": approval.id, "status": "pending", "requires_approval": True}
 
 
+@router.get("/security/monitor")
+def security_monitor_status(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """24/7 monitoring: whether it is on for this workspace, the latest review in full, and recent history."""
+    from app.models.models import SecurityReview
+    from app.services import plans, security_monitor
+
+    on = plans.includes(plans.org_plan(db, user.org_id), "security")
+    rows = db.query(SecurityReview).filter(SecurityReview.org_id == user.org_id).order_by(SecurityReview.id.desc()).limit(20).all()
+    return {"enabled": on, "interval_minutes": security_monitor_interval(), "plan_needed": None if on else "Professional",
+            "latest": security_monitor.out(rows[0], full=True) if rows else None, "history": [security_monitor.out(r) for r in rows]}
+
+
+def security_monitor_interval() -> int:
+    import os
+
+    return int(float(os.getenv("PROOFOS_SECURITY_MONITOR_MINUTES", "60")))
+
+
 class SecurityAssessIn(BaseModel):
     device_id: int | None = Field(default=None, gt=0)
 
@@ -104,6 +122,15 @@ def security_assess(payload: SecurityAssessIn, db: Session = Depends(get_db), us
     plans.require(db, user.org_id, "security")
     if payload.device_id and not db.query(Device).filter(Device.id == payload.device_id, Device.org_id == user.org_id).first():
         raise HTTPException(status_code=404, detail="device not found")
+    if not payload.device_id:
+        # A whole-workspace review joins the 24/7 history (and raises alerts for new risks) like a scheduled one.
+        from app.services import security_monitor
+
+        row = security_monitor.review(db, user.org_id, trigger="manual", force=True)
+        return {"scope": "fleet", "engine": row.engine or None, "model": row.model or None,
+                "facts_sha256": row.facts_sha256, "risk_level": row.risk_level, "summary": row.summary,
+                "findings": json.loads(row.findings), "new_signals": json.loads(row.new_signals), "review_id": row.id,
+                "counts": security_ai.counts(security_ai.gather(db, user.org_id))}  # gathered again: cheap, and the review row stores no counts
     result = security_ai.assess(db, user.org_id, payload.device_id)
     emit(db, "ai.security.assessed", {"scope": result["scope"], "engine": result["engine"], "model": result["model"],
          "risk_level": result["risk_level"], "findings": len(result["findings"]), "facts_sha256": result["facts_sha256"]},

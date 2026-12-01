@@ -8,6 +8,12 @@ const KINDS = {
   servicenow: { name: "ServiceNow", blurb: "Tickets become incidents; incident updates come back.", fields: [
     ["instance_url", "Instance address", "https://acme.service-now.com"], ["username", "Integration user", "proofos.integration"],
     ["password", "Password", "", "password"]] },
+  mcp_server: { name: "MCP server", blurb: "Connect any remote MCP server (Streamable HTTP). Test lists the tools it offers. The token is stored encrypted and never shown again.", fields: [
+    ["url", "MCP server address", "https://tools.example.com/mcp"], ["token", "Access token (optional)", "", "password"],
+    ["auth_header", "Header name (optional)", "Authorization"], ["auth_scheme", "Scheme (optional; none = send the token as-is)", "Bearer"]] },
+  http_api: { name: "Other tool (HTTP API)", blurb: "Any service with an API key: backup, email security, documentation, billing. Test calls the address you give with the key.", fields: [
+    ["base_url", "API address", "https://api.vendor.com"], ["api_key", "API key", "", "password"], ["auth_header", "Header name (optional)", "Authorization"],
+    ["auth_scheme", "Scheme (optional; none = send the key as-is)", "Bearer"], ["test_path", "Path to test (optional)", "/"]] },
   jira: { name: "Jira", blurb: "Tickets become Jira issues; status, assignee and comments come back.", fields: [
     ["site_url", "Jira site", "https://acme.atlassian.net"], ["project_key", "Project key", "OPS"], ["email", "Account email", "bot@acme.com"],
     ["api_token", "API token", "", "password"], ["issue_type", "Issue type (optional)", "Task"]] },

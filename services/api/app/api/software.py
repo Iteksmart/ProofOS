@@ -101,7 +101,7 @@ def get_rollout(rollout_id: int, db: Session = Depends(get_db), user=Depends(get
 
 
 @router.post("/rollouts/{rollout_id}/{action}")
-def act(rollout_id: int, action: Literal["start", "promote", "pause", "resume", "cancel"], db: Session = Depends(get_db), user=Depends(get_current_user)):
+def act(rollout_id: int, action: Literal["start", "promote", "pause", "resume", "cancel", "rollback"], db: Session = Depends(get_db), user=Depends(get_current_user)):
     _operator(user)
     r = _own(db, user, rollout_id)
     who = actor_of(user)
@@ -130,6 +130,12 @@ def act(rollout_id: int, action: Literal["start", "promote", "pause", "resume", 
         emit(db, "rollout.resumed", {"rollout_id": r.id}, who, {"org_id": r.org_id}, {"reason": "operator resume"})
         db.commit()
         rollouts.advance(db, r, who)
+    elif action == "rollback":
+        try:
+            back = rollouts.rollback(db, r, {**who, "user_id": user.id})
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"rolled_back": rollouts.out(db, r), "rollback": rollouts.out(db, back)}
     else:
         if r.status in {"completed", "cancelled"}:
             raise HTTPException(status_code=409, detail=f"rollout already {r.status}")

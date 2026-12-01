@@ -152,10 +152,10 @@ def _last_json(text: str) -> dict | None:
     return found
 
 
-def assess(db: Session, org_id: int, device_id: int | None = None) -> dict:
+def assess(db: Session, org_id: int, device_id: int | None = None, facts: dict | None = None) -> dict:
     from app.services.llm import get_llm_client
 
-    facts = gather(db, org_id, device_id)
+    facts = facts if facts is not None else gather(db, org_id, device_id)
     digest = hashlib.sha256(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
     client = get_llm_client()
     result, engine, model = None, "rules", None
@@ -174,7 +174,11 @@ def assess(db: Session, org_id: int, device_id: int | None = None) -> dict:
                 result = None
     if result is None:
         result, engine, model = rule_based(facts), ("rules (AI unavailable or unusable answer)" if client else "rules"), None
-    return {"scope": facts["scope"], "engine": engine, "model": model, "facts_sha256": digest, **result,
-            "counts": {"endpoints": facts["endpoint_count"], "vulnerabilities": len(facts["open_vulnerabilities"]),
-                       "posture_failures": len(facts["posture_failures"]), "open_alerts": len(facts["open_alerts"]),
-                       "missing_patches": len(facts["missing_important_patches"]), "exposed_services": len(facts["exposed_services"])}}
+    return {"scope": facts["scope"], "engine": engine, "model": model, "facts_sha256": digest, **result, "counts": counts(facts)}
+
+
+def counts(facts: dict) -> dict:
+    return {"endpoints": facts["endpoint_count"], "vulnerabilities": len(facts["open_vulnerabilities"]),
+            "actively_exploited": sum(1 for v in facts["open_vulnerabilities"] if v.get("actively_exploited")),
+            "posture_failures": len(facts["posture_failures"]), "open_alerts": len(facts["open_alerts"]),
+            "missing_patches": len(facts["missing_important_patches"]), "exposed_services": len(facts["exposed_services"])}

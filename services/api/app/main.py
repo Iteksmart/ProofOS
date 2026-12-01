@@ -143,6 +143,31 @@ async def _vulnerability_loop() -> None:
             db.close()
 
 
+async def _security_monitor_loop() -> None:
+    """24/7 security monitoring: Nemotron reviews each protected workspace when its facts change, at least daily."""
+    import os
+
+    from app.core.db import SessionLocal
+    from app.services import security_monitor
+
+    minutes = float(os.getenv("PROOFOS_SECURITY_MONITOR_MINUTES", "60"))
+    if minutes <= 0:
+        return
+    await asyncio.sleep(120)  # let the API settle after a restart
+    while True:
+        db = SessionLocal()
+        try:
+            reviewed = await asyncio.to_thread(security_monitor.sweep, db)
+            if reviewed:
+                log.info("security monitor reviewed %s workspace(s)", reviewed)
+        except Exception as e:  # noqa: BLE001 - the monitor must keep running
+            db.rollback()
+            log.warning("security monitor sweep failed: %s", e)
+        finally:
+            db.close()
+        await asyncio.sleep(minutes * 60)
+
+
 async def _slo_loop() -> None:
     """Evaluate every SLO each minute so error-budget burn pages promptly."""
     from app.core.db import SessionLocal
@@ -198,7 +223,7 @@ async def _scheduler_leader() -> None:
     """Run the background schedulers in exactly one API process (Redis lock); take over if the leader dies."""
     from app.services import push_bridge
 
-    loops = (_status_sync_loop, _patch_policy_loop, _anchor_loop, _vulnerability_loop, _slo_loop, _monitor_loop)
+    loops = (_status_sync_loop, _patch_policy_loop, _anchor_loop, _vulnerability_loop, _security_monitor_loop, _slo_loop, _monitor_loop)
     tasks: list[asyncio.Task] = []
     try:
         while True:

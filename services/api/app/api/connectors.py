@@ -25,20 +25,22 @@ from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Script, ScriptRun, Ticket
-from app.services import active_directory, alert_channels, cloud_inventory, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
+from app.services import active_directory, alert_channels, cloud_inventory, generic_connectors, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
 
 router = APIRouter()
 log = logging.getLogger("proofos.connectors")
-Kind = Literal["active_directory", "servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp"]
+Kind = Literal["active_directory", "servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp", "mcp_server", "http_api"]
 SECRET_FIELDS = {"active_directory": set(), "jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key", "webhook_secret"},
                  "servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
-                 "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set()}
+                 "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set(),
+                 "mcp_server": {"token"}, "http_api": {"api_key"}}
 CONFIG_FIELDS = {"active_directory": {"dc_device_id"}, "jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
                  "pagerduty": {"min_severity"}, "servicenow": {"instance_url", "push_tickets"}, "aws": {"regions"}, "azure": {"tenant_id", "client_id", "subscription_id"},
-                 "gcp": {"project_id"}, "terraform": {"require_approved_change"}, "ansible": set()}
+                 "gcp": {"project_id"}, "terraform": {"require_approved_change"}, "ansible": set(),
+                 "mcp_server": {"url", "auth_header", "auth_scheme"}, "http_api": {"base_url", "auth_header", "auth_scheme", "test_path"}}
 REQUIRED = {"active_directory": ["dc_device_id"], "jira": ["site_url", "project_key", "email", "api_token"], "slack": ["webhook_url"], "teams": ["webhook_url"],
             "pagerduty": ["routing_key"], "servicenow": ["instance_url"], "aws": ["access_key_id", "secret_access_key"], "azure": ["tenant_id", "client_id", "subscription_id", "client_secret"],
-            "gcp": ["service_account_json"], "terraform": [], "ansible": []}
+            "gcp": ["service_account_json"], "terraform": [], "ansible": [], "mcp_server": ["url"], "http_api": ["base_url"]}
 
 
 def _admin(user) -> None:
@@ -125,6 +127,12 @@ def create(payload: ConnectorIn, db: Session = Depends(get_db), user=Depends(get
     config = {k: s[k] for k in CONFIG_FIELDS[payload.kind] if k in s}
     config["inbound_token_sha256"] = hashlib.sha256(inbound.encode()).hexdigest()
     secret = {k: s[k] for k in SECRET_FIELDS[payload.kind] if k in s}
+    if payload.kind in {"mcp_server", "http_api"}:
+        try:
+            generic_connectors.check_url(s["url" if payload.kind == "mcp_server" else "base_url"])
+            generic_connectors.check_header(s.get("auth_header", "Authorization"))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.kind == "terraform":
         secret["hmac_key"] = inbound  # HCP Terraform signs each request with this key (HMAC-SHA512)
     c = Connector(org_id=user.org_id, kind=payload.kind, name=payload.name, config=json.dumps(config),
@@ -213,6 +221,9 @@ def test(connector_id: int, db: Session = Depends(get_db), user=Depends(get_curr
             msg = jira.test_connection(c, TRANSPORT)
         elif c.kind in {"slack", "teams", "pagerduty"}:
             msg = alert_channels.test(c, TRANSPORT)
+        elif c.kind in {"mcp_server", "http_api"}:
+            cfg, sec = json.loads(c.config or "{}"), json.loads(vault.decrypt(c.secret_enc)) if c.secret_enc else {}
+            msg = (generic_connectors.test_mcp if c.kind == "mcp_server" else generic_connectors.test_http)(cfg, sec, TRANSPORT)
         elif c.kind in cloud_inventory.LISTERS:
             found = cloud_inventory.LISTERS[c.kind](json.loads(c.config), json.loads(vault.decrypt(c.secret_enc)), TRANSPORT)
             msg = f"Connected: {len(found)} virtual machine{'s' if len(found) != 1 else ''} visible."

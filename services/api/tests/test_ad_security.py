@@ -112,7 +112,7 @@ def test_security_review(auth_client, monkeypatch):
     assert body["findings"][0]["endpoints"] == ["web-01"]  # invented host removed
     facts = json.loads(fake.seen[1]["content"])
     assert facts["posture_failures"][0]["endpoint"] == "web-01" and "Disk encryption" in " ".join(facts["posture_failures"][0]["failing"])
-    assert "ai.security.assessed" in [p["what"] for p in c.get("/v1/proof?limit=20").json()]
+    assert "security.monitor.reviewed" in [p["what"] for p in c.get("/v1/proof?limit=20").json()]
 
     monkeypatch.setattr(llm, "get_llm_client", lambda: FakeLLM("sorry, I cannot"))
     fallback = c.post("/v1/ai/security/assess", json={"device_id": dev["id"]}).json()

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
+import { relative } from "./shared";
 
 const when = (v) => (v ? new Date(v).toLocaleString() : "—");
 const toneOf = (s) => ({ ok: "good", pass: "good", warning: "warn", critical: "bad", fail: "bad" }[s] || "neutral");
@@ -218,19 +219,27 @@ function SecurityReview({ api }) {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [monitor, setMonitor] = useState(null);
+  const loadMonitor = () => api("/v1/ai/security/monitor").then((m) => { setMonitor(m); setResult((cur) => cur || m.latest); }).catch(() => setMonitor(null));
+  useEffect(() => { loadMonitor(); }, []);
   async function run() {
     setBusy(true); setError("");
-    try { setResult(await api("/v1/ai/security/assess", { method: "POST", body: JSON.stringify({}) })); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { setResult(await api("/v1/ai/security/assess", { method: "POST", body: JSON.stringify({}) })); loadMonitor(); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
+  const fresh = result?.new_signals || [];
   return (
     <section className="card ops-section security-review" aria-label="AI security review">
       <div className="ops-toolbar"><div><h2 className="ops-section-title">AI security review</h2>
-        <p className="ops-muted">Nemotron reads posture, vulnerabilities, open alerts, missing patches, exposed services and Active Directory hygiene, then ranks what to fix first. It changes nothing.</p></div>
+        <p className="ops-muted">Nemotron reads posture, vulnerabilities, open alerts, missing patches, exposed services and Active Directory hygiene, then ranks what to fix first. It changes nothing.</p>
+        {monitor && (monitor.enabled
+          ? <p className="ops-muted"><Status tone="good">Monitored 24/7</Status> Checked every {monitor.interval_minutes} minutes; a full review runs when anything changes and at least daily. New risks raise an alert through your alert channels.{monitor.history[0] ? ` Last review ${relative(monitor.history[0].created_at)}.` : ""}</p>
+          : <p className="ops-muted"><Status tone="neutral">24/7 monitoring off</Status> Round-the-clock monitoring comes with the {monitor.plan_needed} plan.</p>)}</div>
         <button className="ops-button primary" disabled={busy} onClick={run}>{busy ? "Reviewing…" : result ? "Run again" : "Review my environment"}</button></div>
       {error && <p role="alert">{error}</p>}
       {result && <>
         <p><Status tone={RISK_TONE[result.risk_level]}>{result.risk_level} risk</Status> {result.summary}</p>
-        <small className="ops-muted">Engine: {result.engine}{result.model ? ` (${result.model})` : ""} · {result.counts.endpoints} endpoints, {result.counts.vulnerabilities} vulnerabilities, {result.counts.posture_failures} posture failures, {result.counts.open_alerts} open alerts</small>
+        <small className="ops-muted">Engine: {result.engine}{result.model ? ` (${result.model})` : ""}{result.created_at ? ` · ${result.trigger} review ${relative(result.created_at)}` : ""}{result.counts ? ` · ${result.counts.endpoints} endpoints, ${result.counts.vulnerabilities} vulnerabilities (${result.counts.actively_exploited || 0} actively exploited), ${result.counts.posture_failures} posture failures, ${result.counts.open_alerts} open alerts` : ""}</small>
+        {fresh.length > 0 && <div className="ops-note"><strong>New since the previous review:</strong><ul>{fresh.map((s) => <li key={s.key}><Status tone={s.severity === "critical" ? "bad" : "warn"}>{s.severity}</Status> {s.title}</li>)}</ul></div>}
         {result.findings.length ? <DataTable columns={["Severity", "Finding", "Evidence", "Recommendation"]}>{result.findings.map((f, i) => <tr key={i}>
           <td><Status tone={RISK_TONE[f.severity]}>{f.severity}</Status></td>
           <td><strong>{f.title}</strong>{f.endpoints.length > 0 && <small>{f.endpoints.join(", ")}</small>}</td>

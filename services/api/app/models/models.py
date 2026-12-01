@@ -775,6 +775,26 @@ class Rollout(Base):
     ring_started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    before: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")  # JSON {device_id: version before the change}
+    rollback_of: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the rollout this one reverses
+
+
+class SecurityReview(Base):
+    """One security review of a workspace, run on a schedule (24/7 monitoring) or on demand."""
+
+    __tablename__ = "security_reviews"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_security_reviews_org"), index=True)
+    trigger: Mapped[str] = mapped_column(String(20), default="scheduled", server_default="scheduled")
+    engine: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    model: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    risk_level: Mapped[str] = mapped_column(String(10), default="low", server_default="low")
+    summary: Mapped[str] = mapped_column(Text, default="", server_default="")
+    findings: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    signals: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # stable facts: what was risky
+    new_signals: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # risky facts not in the previous review
+    facts_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
 class Connector(Base):
