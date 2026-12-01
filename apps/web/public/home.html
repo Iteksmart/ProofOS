@@ -76,9 +76,21 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
   nav.links { flex-wrap: nowrap; gap: 12px }
   .hero { padding-top: 24px }
 }
+.demo-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 32px; align-items: start }
+.demo-form { display: grid; gap: 12px; padding: 22px }
+.demo-form label { display: grid; gap: 4px; font-size: 14px; color: var(--muted) }
+.demo-form input, .demo-form select, .demo-form textarea { font: 15px var(--body); padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; box-sizing: border-box }
+.demo-form .demo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.demo-form .check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px }
+.demo-form .check input { width: auto; margin-top: 3px }
+.demo-form .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden }
+.demo-form button { justify-self: start; cursor: pointer; font: 600 15px var(--body) }
+@media (max-width: 900px) { .demo-grid { grid-template-columns: 1fr } }
+@media (max-width: 560px) { .demo-form .demo-row { grid-template-columns: 1fr } }
 </style>
 <link rel="stylesheet" href="/site.css">
 <script src="/site.js" defer></script>
+<script src="/demo.js" defer></script>
 </head>
 <body>
 <div id="site-nav"></div>
@@ -160,6 +172,31 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
       <div><span class="eyebrow">Value calculator</span><h2>See what ProofOS is worth to you</h2>
         <p class="lede" style="margin-top:6px">Enter your endpoints, team size and hourly rates. The calculator estimates the time saved on patching, tickets, audits and incidents, the tools you can retire, and your return on the plan you pick.</p></div>
       <div><a class="cta" href="/value.html">Open the value calculator</a></div>
+    </div>
+  </section>
+
+  <section id="demo">
+    <div class="demo-grid">
+      <div>
+        <span class="eyebrow">Book a demo</span>
+        <h2>See ProofOS on your own endpoints</h2>
+        <p class="lede" style="margin-top:6px">Twenty minutes on a screen share: install an agent, roll out an update, roll it back, and show the proof record. A person from iTechSmart replies within one business day.</p>
+        <p class="fine">Prefer to try it yourself? <a href="/app">Start free</a> with up to 25 endpoints, or read the <a href="/deployment-guide.pdf">Deployment Guide</a>.</p>
+      </div>
+      <form id="demo-form" class="card demo-form" novalidate>
+        <label>Name<input name="name" required maxlength="120" autocomplete="name"></label>
+        <label>Work email<input name="email" type="email" required maxlength="255" autocomplete="email"></label>
+        <label>Company<input name="company" maxlength="200" autocomplete="organization"></label>
+        <div class="demo-row">
+          <label>You are<select name="company_type"><option value="">Choose…</option><option value="msp">An MSP</option><option value="internal_it">Internal IT</option><option value="other">Other</option></select></label>
+          <label>Endpoints<input name="endpoints_estimate" type="number" min="0" max="1000000" inputmode="numeric"></label>
+        </div>
+        <label>What would you like to see? <span class="fine">(optional)</span><textarea name="message" rows="3" maxlength="4000"></textarea></label>
+        <label class="hp" aria-hidden="true">Fax<input name="fax" tabindex="-1" autocomplete="off"></label>
+        <label class="check"><input name="consent" type="checkbox" required> I agree that iTechSmart may contact me about ProofOS. I can unsubscribe at any time. See the <a href="/privacy.html">privacy policy</a>.</label>
+        <button class="cta" type="submit">Request a demo</button>
+        <p id="demo-status" role="status" class="fine"></p>
+      </form>
     </div>
   </section>
 

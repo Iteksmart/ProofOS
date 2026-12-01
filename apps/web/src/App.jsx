@@ -14,6 +14,7 @@ import { ProofPage } from "./ProofPage";
 import { AdminPage, TicketsPage, UpgradeDialog, UsageBanner } from "./Service";
 import { SoftwarePage } from "./Software";
 import { ConnectorsPanel } from "./Connectors";
+import { SalesPage } from "./Sales";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -254,6 +255,9 @@ export default function App() {
   const [resetNotice, setResetNotice] = useState("");
   const [resetError, setResetError] = useState("");
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("password_reset") || "");
+  // The ProofOS operator (PROOFOS_PLATFORM_ADMINS) also sees Sales; the server decides, the menu follows.
+  const [isOperator, setIsOperator] = useState(false);
+  useEffect(() => { if (authToken) api("/v1/sales/leads").then(() => setIsOperator(true)).catch(() => setIsOperator(false)); }, [authToken]);
   const [resetPassword, setResetPassword] = useState("");
   const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
   const [workspaceAdmin, setWorkspaceAdmin] = useState({ email: "", password: "" });
@@ -897,17 +901,18 @@ export default function App() {
     ["audit", "Audit"], ["onboarding", "Onboarding"], ["consulting", "Consulting"],
     ["inventory", "Inventory"], ["integrations", "Integrations"], ["reports", "Reports"],
     ["topology", "Topology"], ["telemetry", "Telemetry"], ["dashboards", "Dashboards"], ["software", "Apps"], ["access", "Access"],
+    ...(isOperator ? [["sales", "Sales"]] : []),
   ];
   const navGroups = [
     { label: "Workspace", ids: ["dash", "reports", "analytics"] },
     { label: "Operations", ids: ["devices", "agents", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "vms", "patches", "software", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "audit", "access", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
-    { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart"] },
+    { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart", "sales"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
   // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
   const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
-    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin"]);
+    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales"]);
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
     .filter((g) => g.items.length);
@@ -995,6 +1000,7 @@ export default function App() {
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
         {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
+        {view === "sales" && isOperator && <SalesPage api={api} />}
         {view === "integrations" && <><IntegrationsPage api={api} orgId={orgId} apiBase={API} /><ConnectorsPanel api={api} apiBase={API} canWrite={canWrite} /></>}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}

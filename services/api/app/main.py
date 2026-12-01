@@ -17,6 +17,7 @@ from app.core.db import check_db, init_db
 from app.core.security import decode_token
 from app.api import reports, search
 from app.api import automation as automation_api
+from app.api import sales as sales_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
@@ -449,3 +450,4 @@ app.include_router(connectors.router, prefix="/v1/connectors", tags=["connectors
 app.include_router(itechsmart.router, prefix="/v1/itechsmart", tags=["itechsmart"])
 app.include_router(mcp_registry.router, prefix="/v1/mcp", tags=["mcp"])
 app.include_router(automation_api.router, prefix="/v1/automation", tags=["automation"])
+app.include_router(sales_api.router, prefix="/v1", tags=["sales"])

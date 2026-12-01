@@ -35,12 +35,12 @@ router = APIRouter()
 notify_limiter = SlidingWindowLimiter(max_calls=60, window_seconds=3600.0)
 
 EVENT_TYPES = ("org.created", "device.enrolled", "device.created", "plan.paid", "plan.cancelled", "plan.payment_failed",
-               "plan.endpoints_added", "plan.checkout.started", "security.monitor.reviewed", "rollout.paused",
+               "plan.endpoints_added", "plan.checkout.started", "sales.lead.created", "sales.lead.converted", "sales.lead.unsubscribed", "security.monitor.reviewed", "rollout.paused",
                "rollout.rollback.started", "rollout.completed", "audit.run", "report.generated", "kill_switch.engaged")
-TEST_EMAIL_DOMAINS = ("e2e-test.dev", "example.com", "example.org")
+TEST_EMAIL_DOMAINS = ("e2e-test.dev", "example.com", "example.org", "@proofos.dev")  # proofos.dev: placeholder admins of workspaces made without an email
 
 
-SCOPES = ("events", "metrics", "onboarding", "health", "notify", "runs")
+SCOPES = ("events", "metrics", "onboarding", "health", "notify", "runs", "sales", "onboarding_email")
 
 
 def _keys() -> list[tuple[str, set[str], str]]:
@@ -157,7 +157,18 @@ def metrics(include_test: bool = False, db: Session = Depends(get_db)):
             "free_to_paid_rate": round(len(paying) / len(orgs), 3) if orgs else None,
             "plans": {p: sum(1 for o, _ in orgs if o.plan == p) for p in plans.ORDER},
             "open_alerts": open_alerts, "open_security_alerts": security_alerts, "open_tickets": tickets,
+            "sales": _sales_pipeline(db),
             "note": "Real figures from the ProofOS database. MRR is the list price from each paying workspace's plan and endpoints."}
+
+
+def _sales_pipeline(db: Session) -> dict:
+    from app.models.models import SalesEmail, SalesLead
+
+    counts = dict(db.query(SalesLead.status, func.count(SalesLead.id)).group_by(SalesLead.status).all())
+    week = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=7)
+    return {"by_status": counts, "new_leads_7d": db.query(func.count(SalesLead.id)).filter(SalesLead.created_at >= week).scalar(),
+            "drafts_waiting": db.query(func.count(SalesEmail.id)).filter(SalesEmail.status == "draft").scalar(),
+            "emails_sent_7d": db.query(func.count(SalesEmail.id)).filter(SalesEmail.status == "sent", SalesEmail.sent_at >= week).scalar()}
 
 
 @router.get("/onboarding", dependencies=[Depends(require_scope("onboarding"))])
@@ -274,3 +285,83 @@ def log_run(payload: RunLogIn, db: Session = Depends(get_db), key: str = Depends
     rec = emit(db, "automation.run", {**payload.model_dump(), "key": key}, {"actor_id": f"n8n:{payload.workflow}", "actor_type": "automation"},
                {"org_id": payload.tenant_id} if payload.tenant_id else {}, {"reason": payload.summary[:200] or payload.workflow})
     return {"proof_id": rec.id}
+
+
+# ------------------------------------------------------------------------------ sales and onboarding
+class QualificationIn(BaseModel):
+    score: int = Field(ge=0, le=100)
+    reasons: list[str] = Field(default_factory=list, max_length=12)
+    summary: str = Field(default="", max_length=2000)
+
+
+class DraftIn(BaseModel):
+    step: int = Field(ge=1, le=6)
+    subject: str = Field(min_length=3, max_length=200)
+    body: str = Field(min_length=20, max_length=8000)
+
+
+def _lead_context(db: Session, lead) -> dict:
+    from app.models.models import SalesEmail
+
+    sent = db.query(SalesEmail).filter(SalesEmail.lead_id == lead.id, SalesEmail.status == "sent").order_by(SalesEmail.step).all()
+    return {"lead_id": lead.id, "name": lead.name, "company": lead.company, "website": lead.website, "role": lead.role,
+            "company_type": lead.company_type, "endpoints_estimate": lead.endpoints_estimate, "message": lead.message[:2000],
+            "status": lead.status, "score": lead.score, "next_step": lead.sequence_step + 1,
+            "previous_emails": [{"step": e.step, "subject": e.subject, "body": e.body[:3000]} for e in sent]}
+
+
+@router.get("/leads", dependencies=[Depends(require_scope("sales"))])
+def leads_to_work(db: Session = Depends(get_db)):
+    """New leads to qualify (and draft a first email for), and contacted leads whose next follow-up is due."""
+    from app.models.models import SalesEmail, SalesLead
+    from app.services import sales
+
+    new = [x for x in db.query(SalesLead).filter(SalesLead.status == "new", SalesLead.consent.is_(True)).order_by(SalesLead.id).limit(20).all()
+           if not db.query(SalesEmail.id).filter(SalesEmail.lead_id == x.id, SalesEmail.status.in_(["draft", "approved"])).first()]
+    return {"new": [_lead_context(db, x) for x in new], "followups_due": [_lead_context(db, x) for x in sales.followups_due(db)[:20]]}
+
+
+@router.post("/leads/{lead_id}/qualification", dependencies=[Depends(require_scope("sales"))])
+def qualify_lead(lead_id: int, payload: QualificationIn, db: Session = Depends(get_db)):
+    from app.models.models import SalesLead
+
+    lead = db.get(SalesLead, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="lead not found")
+    lead.score, lead.score_reasons, lead.ai_summary = payload.score, json.dumps([r[:300] for r in payload.reasons]), payload.summary
+    if lead.status == "new":
+        lead.status = "qualified"
+    db.commit()
+    return {"lead_id": lead.id, "status": lead.status, "score": lead.score}
+
+
+@router.post("/leads/{lead_id}/drafts", status_code=201)
+def draft_email(lead_id: int, payload: DraftIn, db: Session = Depends(get_db), key: str = Depends(require_scope("sales"))):
+    """Store a drafted email. The first email waits for the owner's approval; a follow-up is sent at once only if the
+    owner switched on follow-ups for this lead when approving the first. ProofOS decides, not the caller."""
+    from app.models.models import SalesLead
+    from app.services import sales
+
+    lead = db.get(SalesLead, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="lead not found")
+    try:
+        email = sales.add_draft(db, lead, payload.subject, payload.body, drafted_by=f"n8n:{key}", step=payload.step)
+    except sales.SalesError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"email_id": email.id, "status": email.status, "step": email.step}
+
+
+class OnboardingSendIn(BaseModel):
+    template: str = Field(pattern="^(welcome|install_help|install_help_2|next_steps)$")
+
+
+@router.post("/onboarding/{tenant_id}/send", dependencies=[Depends(require_scope("onboarding_email"))])
+def onboarding_send(tenant_id: int, payload: OnboardingSendIn, db: Session = Depends(get_db)):
+    """Send one fixed onboarding email to the workspace's admin. Each template at most once; opt-outs respected."""
+    from app.services import sales
+
+    try:
+        return sales.send_onboarding(db, tenant_id, payload.template)
+    except sales.SalesError as exc:
+        raise HTTPException(status_code=404 if "not found" in str(exc) else 422, detail=str(exc)) from exc

@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -1025,3 +1026,63 @@ class PortalLink(Base):
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SalesLead(Base):
+    """A prospect for iTechSmart itself (not a tenant's data): from the website form or added by the owner."""
+
+    __tablename__ = "sales_leads"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    company: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    website: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    role: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    company_type: Mapped[str] = mapped_column(String(40), default="", server_default="")  # msp | internal_it | other
+    endpoints_estimate: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    message: Mapped[str] = mapped_column(Text, default="", server_default="")
+    source: Mapped[str] = mapped_column(String(40), default="website", server_default="website")
+    consent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())  # asked to be contacted
+    status: Mapped[str] = mapped_column(String(20), default="new", server_default="new", index=True)
+    score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    score_reasons: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    ai_summary: Mapped[str] = mapped_column(Text, default="", server_default="")
+    auto_followup: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    sequence_step: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_contacted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unsubscribe_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("orgs.id", name="fk_sales_leads_org"), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class SalesEmail(Base):
+    """A sales email: drafted (by AI or a person), approved by the owner for the exact text, then sent."""
+
+    __tablename__ = "sales_emails"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("sales_leads.id", name="fk_sales_emails_lead"), index=True)
+    step: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    subject: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    body_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft", index=True)  # draft|approved|sent|rejected|failed
+    drafted_by: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    approved_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class OnboardingEmail(Base):
+    """A fixed onboarding email sent to a workspace's admin; each template at most once per workspace."""
+
+    __tablename__ = "onboarding_emails"
+    __table_args__ = (UniqueConstraint("org_id", "template", name="uq_onboarding_emails_org_template"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_onboarding_emails_org"), index=True)
+    template: Mapped[str] = mapped_column(String(40))
+    to_email: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    sent_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

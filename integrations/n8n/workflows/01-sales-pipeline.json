@@ -1,0 +1,334 @@
+{
+  "id": "pfos01SalesPipe1",
+  "name": "01 - PROOFOS - SALES PIPELINE",
+  "nodes": [
+    {
+      "id": "0a63a4de-c6ff-5dca-a83a-0d0771cbeb2a",
+      "name": "Every 10 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "08dbecc9-3c79-56a6-8d42-64f941019c67",
+      "name": "Leads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "url": "http://host.docker.internal:5280/v1/automation/leads",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosKey01Sal1",
+          "name": "PROOFOS_KEY_01_SALES"
+        }
+      }
+    },
+    {
+      "id": "93b17fe2-8d99-5b27-ae85-385f77f58355",
+      "name": "Lead tasks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// One Nemotron task per lead: new leads get a score and a first email; due follow-ups get the next email.\nconst icp = 'Ideal customer for ProofOS: MSPs (managed service providers) with 200 or more endpoints, offering managed security, serving regulated businesses (healthcare, finance, legal, defence), with an identifiable decision-maker; also internal IT teams at regulated small and mid-sized businesses. Suggested points: MSP +30, 200+ endpoints +25, managed security +15, regulated clients +15, decision-maker identified +15.';\nconst facts = 'ProofOS facts you may use: endpoint management, patching for Windows, macOS and Linux, staged rollouts that pause on failures and roll back, monitoring, tickets and PSA, remote access with two-person approval, AI security review by Nemotron (24/7 on Professional and Assured), a signed tamper-evident record of every action. Free for 25 endpoints; Essentials $3, Professional $5, Assured $7.50 per endpoint per month, $99 monthly minimum, no per-technician fees. Website https://proofos.itechsmart.dev, Deployment Guide https://proofos.itechsmart.dev/deployment-guide.pdf.';\nconst rules = 'Write as the ProofOS team at iTechSmart Inc. Plain, friendly, under 150 words, no hype. Use only the facts given and what the lead wrote; never invent customers, statistics, certifications, discounts or deadlines. Offer a 20-minute demo. Do not add a signature block, unsubscribe line or address (ProofOS adds them).';\nconst out = [];\nfor (const l of ($json.new || [])) out.push({ json: { kind: 'new', lead_id: l.lead_id, step: 1, task: 'lead_qualification',\n  instructions: `${icp} Score this lead 0-100 and explain each point awarded. Then write the first email replying to their demo request. ${rules} ${facts} details: {\"score\": number, \"reasons\": [strings], \"email_subject\": string, \"email_body\": string}. summary: one sentence on fit.`,\n  data: l } });\nfor (const l of ($json.followups_due || [])) out.push({ json: { kind: 'followup', lead_id: l.lead_id, step: l.next_step, task: 'sales_followup',\n  instructions: `Write follow-up email #${l.next_step} of 6 to this lead, who has not replied. Do not repeat earlier emails; add one new, useful point each time (#2 the deployment guide, #3 what ProofOS is worth to them, #4 a demo offer, #5 the evidence record for audits, #6 a short, polite last note). ${rules} ${facts} details: {\"email_subject\": string, \"email_body\": string}.`,\n  data: l } });\nreturn out;"
+      }
+    },
+    {
+      "id": "f08656cb-d886-5f4f-9ee2-a5d8382046ca",
+      "name": "Nemotron engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/proofos-ai",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({task: $json.task, instructions: $json.instructions, data: $json.data}) }}",
+        "options": {
+          "timeout": 200000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosInternal01",
+          "name": "PROOFOS_N8N_INTERNAL"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "826dcdc2-8788-50aa-a999-f8809e4509f8",
+      "name": "Prepare ProofOS calls",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Turn Nemotron's answers into ProofOS calls. ProofOS decides what is sent: first emails wait for the owner.\nconst tasks = $('Lead tasks').all().map(i => i.json); const calls = [];\n$input.all().forEach((it, i) => {\n  const t = tasks[i]; const a = it.json; const d = a.details || {};\n  if (!a.success || !d.email_subject || !d.email_body) return;\n  if (t.kind === 'new') calls.push({ json: { lead_id: t.lead_id, path: 'qualification', body: { score: Math.max(0, Math.min(100, Number(d.score) || 0)), reasons: (d.reasons || []).map(String).slice(0, 12), summary: String(a.summary || '').slice(0, 2000) } } });\n  calls.push({ json: { lead_id: t.lead_id, path: 'drafts', body: { step: t.step, subject: String(d.email_subject).slice(0, 200), body: String(d.email_body).slice(0, 8000) } } });\n});\nreturn calls;"
+      }
+    },
+    {
+      "id": "8e38ed8d-7c6e-5368-979c-4a47eb618972",
+      "name": "Save to ProofOS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://host.docker.internal:5280/v1/automation/leads/{{ $json.lead_id }}/{{ $json.path }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosKey01Sal1",
+          "name": "PROOFOS_KEY_01_SALES"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "71421463-5924-5e69-87bc-e165ea52db12",
+      "name": "Compose email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const calls = $('Prepare ProofOS calls').all().map(i => i.json); const res = $input.all().map(i => i.json);\nconst drafts = res.filter((r, i) => calls[i].path === 'drafts' && r.status === 'draft').length;\nconst sent = res.filter((r, i) => calls[i].path === 'drafts' && r.status === 'sent').length;\nif (!drafts && !sent) return [];\nreturn [{ json: { subject: `Sales: ${drafts} email(s) waiting for your approval${sent ? `, ${sent} follow-up(s) sent` : ''}`,\n  body: `${drafts} draft(s) are waiting in ProofOS -> Sales (https://proofos.itechsmart.dev/app). Nothing reaches a new lead until you approve it.` +\n    (sent ? `\\n${sent} follow-up(s) went out to leads you switched follow-ups on for.` : '') } }];"
+      }
+    },
+    {
+      "id": "9c16a7b8-b91b-543b-a5ad-74973a802f6c",
+      "name": "Email owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"01 - sales pipeline\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosKey01Sal1",
+          "name": "PROOFOS_KEY_01_SALES"
+        }
+      }
+    },
+    {
+      "id": "f774a1c3-d9b6-5696-9962-21377adcd56c",
+      "name": "Log run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({workflow: \"01 - sales pipeline\", execution_id: String($execution.id), status: \"awaiting_approval\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "proofosKey01Sal1",
+          "name": "PROOFOS_KEY_01_SALES"
+        }
+      }
+    },
+    {
+      "id": "6159bcbd-8b7b-5f60-a177-6b7a0d038c9b",
+      "name": "Run now",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        500
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    }
+  ],
+  "connections": {
+    "Every 10 minutes": {
+      "main": [
+        [
+          {
+            "node": "Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leads": {
+      "main": [
+        [
+          {
+            "node": "Lead tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead tasks": {
+      "main": [
+        [
+          {
+            "node": "Nemotron engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nemotron engine": {
+      "main": [
+        [
+          {
+            "node": "Prepare ProofOS calls",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare ProofOS calls": {
+      "main": [
+        [
+          {
+            "node": "Save to ProofOS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to ProofOS": {
+      "main": [
+        [
+          {
+            "node": "Compose email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose email": {
+      "main": [
+        [
+          {
+            "node": "Email owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email owner": {
+      "main": [
+        [
+          {
+            "node": "Log run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "errorWorkflow": "pfos99ErrorHndl1"
+  },
+  "active": false,
+  "pinData": {},
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [],
+  "versionId": "9ed3d8e6-9021-569b-a55f-31c4a680b0da"
+}

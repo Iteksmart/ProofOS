@@ -1,6 +1,6 @@
 {
   "id": "pfos04Onboardng1",
-  "name": "04 - PROOFOS - CUSTOMER ONBOARDING RECOVERY",
+  "name": "04 - PROOFOS - CUSTOMER ONBOARDING EMAILS",
   "nodes": [
     {
       "id": "091c473b-995e-5b6a-a47e-952a512af4ce",
@@ -47,8 +47,8 @@
       }
     },
     {
-      "id": "8bedcdbf-d06b-5f35-b259-913bf7635c35",
-      "name": "Pick stalled workspaces",
+      "id": "f560176b-11cc-531b-90a3-30b346c67d95",
+      "name": "Pick setup emails",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -57,12 +57,12 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Stalled workspaces (a day old, no agent) not raised in the last 72 hours; at most 5 per run.\nconst s = $getWorkflowStaticData('global'); s.seen = s.seen || {}; const now = Date.now();\nconst pick = ($json.workspaces || []).filter(w => w.stalled && w.admin_email && (!s.seen[w.tenant_id] || now - s.seen[w.tenant_id] > 72 * 3600 * 1000)).slice(0, 5);\nfor (const w of pick) s.seen[w.tenant_id] = now;\nreturn pick.map(w => ({ json: { task: 'onboarding_help', instructions: 'Draft a short, friendly email from the ProofOS team to this customer\\'s admin, helping them install their first agent. Mention the Agents page, the install command, and that bulk deployment exists. No promises, no discounts. details: {\"email_subject\": string, \"email_body\": string}.',\n  data: w } }));"
+        "jsCode": "// Which fixed setup email each workspace should get now. ProofOS sends each template at most once per\n// workspace and honours opt-outs, so asking again is harmless.\nconst out = [];\nfor (const w of ($json.workspaces || [])) {\n  if (!w.admin_email) continue;\n  const m = w.milestones || {}; const h = w.age_hours;\n  if (h < 48) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'welcome' });\n  if (!m.first_agent_installed && h >= 24 && h < 24 * 14) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'install_help' });\n  if (!m.first_agent_installed && h >= 72 && h < 24 * 14) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'install_help_2' });\n  if (m.first_agent_installed && h < 24 * 30) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'next_steps' });\n}\nreturn out.map(x => ({ json: x }));"
       }
     },
     {
-      "id": "f08656cb-d886-5f4f-9ee2-a5d8382046ca",
-      "name": "Nemotron engine",
+      "id": "2a350bf4-fe92-5c69-a675-49a7751080eb",
+      "name": "Send setup email",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -71,20 +71,20 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://localhost:5678/webhook/proofos-ai",
+        "url": "=http://host.docker.internal:5280/v1/automation/onboarding/{{ $json.tenant_id }}/send",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
+        "jsonBody": "={{ JSON.stringify({template: $json.template}) }}",
         "options": {
-          "timeout": 200000
+          "timeout": 30000
         },
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "proofosInternal01",
-          "name": "PROOFOS_N8N_INTERNAL"
+          "id": "proofosKey04Onb1",
+          "name": "PROOFOS_KEY_04_ONBOARDING"
         }
       },
       "onError": "continueRegularOutput"
@@ -100,7 +100,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const drafts = $input.all().map((it, i) => { const src = $('Pick stalled workspaces').all()[i].json.data; const d = it.json.details || {};\n  return `--- ${src.workspace} (${src.admin_email}), ${src.age_hours} h old, next step: ${src.next_step}\\nSubject: ${d.email_subject || '(none)'}\\n\\n${d.email_body || it.json.summary || '(Nemotron unavailable)'}\\n`; });\nreturn [{ json: { subject: `Onboarding: ${drafts.length} workspace(s) need help installing agents`,\n  body: 'These customers signed up over a day ago and have not installed an agent. Nemotron drafted a help email for each. Nothing was sent to them: review, edit and send from your own inbox.\\n\\n' + drafts.join('\\n') } }];"
+        "jsCode": "const picks = $('Pick setup emails').all().map(i => i.json);\nconst results = $input.all().map((it, i) => ({ ...picks[i], ...it.json }));\nconst sent = results.filter(r => r.sent === true);\nif (!sent.length) return [];\nreturn [{ json: { subject: `Onboarding: ${sent.length} setup email(s) sent`,\n  body: 'Fixed setup emails sent to new customers (each at most once, with an opt-out link):\\n\\n' +\n    sent.map(r => `- ${r.workspace}: ${r.template}`).join('\\n') +\n    '\\n\\nWorkspaces still without an agent after 3 days got the offer of a screen share; replies come to this inbox.' } }];"
       }
     },
     {
@@ -117,7 +117,7 @@
         "url": "http://host.docker.internal:5280/v1/automation/notify",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"04 - onboarding recovery\"}) }}",
+        "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"04 - onboarding emails\"}) }}",
         "options": {
           "timeout": 30000
         },
@@ -145,7 +145,7 @@
         "url": "http://host.docker.internal:5280/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({workflow: \"04 - onboarding recovery\", execution_id: String($execution.id), status: \"awaiting_approval\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
+        "jsonBody": "={{ JSON.stringify({workflow: \"04 - onboarding emails\", execution_id: String($execution.id), status: \"success\", stage: \"notified\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",
         "options": {
           "timeout": 30000
         },
@@ -189,25 +189,25 @@
       "main": [
         [
           {
-            "node": "Pick stalled workspaces",
+            "node": "Pick setup emails",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Pick stalled workspaces": {
+    "Pick setup emails": {
       "main": [
         [
           {
-            "node": "Nemotron engine",
+            "node": "Send setup email",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Nemotron engine": {
+    "Send setup email": {
       "main": [
         [
           {

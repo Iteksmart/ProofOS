@@ -7,7 +7,7 @@
   }
   var here = location.pathname.replace(/\/index\.html$/, "/");
   var nav = [
-    ["/", "Home"], ["/#features", "Features"], ["/#pricing", "Pricing"], ["/value.html", "Value calculator"], ["/app", "Sign in"]
+    ["/", "Home"], ["/#features", "Features"], ["/#pricing", "Pricing"], ["/value.html", "Value calculator"], ["/#demo", "Book a demo"], ["/app", "Sign in"]
   ];
   function link(href, label, cls) {
     var current = href === here || (href === "/" && here === "/" && !location.hash);

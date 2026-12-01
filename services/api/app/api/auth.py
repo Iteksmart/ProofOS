@@ -242,6 +242,12 @@ def bootstrap(payload: WorkspaceBootstrap, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(org)
     db.refresh(user)
+    try:
+        from app.services import sales
+
+        sales.link_signup(db, org, user.email)  # a lead who signs up becomes a customer; their sales emails stop
+    except Exception:  # noqa: BLE001 - sign-up must never fail because of sales bookkeeping
+        db.rollback()
     token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "bootstrap"})
     result: dict = {"org": {"id": org.id, "name": org.name}, "user": _user_out(user), "access_token": token}
     if not payload.password:

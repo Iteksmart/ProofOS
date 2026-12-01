@@ -22,14 +22,15 @@ MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 ENGINE = "http://localhost:5678/webhook/proofos-ai"
 API_CRED = {"httpHeaderAuth": {"id": "proofosApiCred01", "name": "PROOFOS_API"}}  # placeholder, replaced per workflow below
 # One least-privilege key per workflow (scopes enforced by ProofOS; only hashes are stored there).
-KEYS = {"02": ("proofosKey02Mkt1", "PROOFOS_KEY_02_MARKETING", "notify+runs"),
-        "04": ("proofosKey04Onb1", "PROOFOS_KEY_04_ONBOARDING", "onboarding+notify+runs"),
+KEYS = {"01": ("proofosKey01Sal1", "PROOFOS_KEY_01_SALES", "sales+notify+runs"),
+        "02": ("proofosKey02Mkt1", "PROOFOS_KEY_02_MARKETING", "notify+runs"),
+        "04": ("proofosKey04Onb1", "PROOFOS_KEY_04_ONBOARDING", "onboarding+onboarding_email+notify+runs"),
         "05": ("proofosKey05Evt1", "PROOFOS_KEY_05_EVENTS", "events+notify+runs"),
         "10": ("proofosKey10Wdg1", "PROOFOS_KEY_10_WATCHDOG", "health+notify+runs"),
         "11": ("proofosKey11Ceo1", "PROOFOS_KEY_11_CEO", "metrics+onboarding+health+notify+runs"),
         "99": ("proofosKey99Err1", "PROOFOS_KEY_99_ERRORS", "notify+runs")}
 INTERNAL_CRED = {"httpHeaderAuth": {"id": "proofosInternal01", "name": "PROOFOS_N8N_INTERNAL"}}
-IDS = {"00": "pfos00AiEngine01", "02": "pfos02Marketing1", "04": "pfos04Onboardng1", "05": "pfos05EventsSec1",
+IDS = {"00": "pfos00AiEngine01", "01": "pfos01SalesPipe1", "02": "pfos02Marketing1", "04": "pfos04Onboardng1", "05": "pfos05EventsSec1",
        "10": "pfos10Watchdog01", "11": "pfos11CeoReport1", "99": "pfos99ErrorHndl1"}
 
 
@@ -123,7 +124,7 @@ ENGINE_VALIDATE = r"""
 // Validate the task and build one Nemotron request. Callers send {task, instructions, data}.
 // Bad requests are answered with 400, not raised as failures: rejecting them is the engine working correctly.
 const b = $json.body || {};
-const allowed = ['ceo_report', 'event_triage', 'onboarding_help', 'marketing_week', 'general'];
+const allowed = ['ceo_report', 'event_triage', 'onboarding_help', 'marketing_week', 'lead_qualification', 'sales_followup', 'general'];
 if (!allowed.includes(b.task)) return [{ json: { valid: false, success: false, error: `unknown task: ${String(b.task).slice(0, 60)}`, allowed } }];
 if (!b.data) return [{ json: { valid: false, success: false, error: 'data is required' } }];
 const system = [
@@ -249,6 +250,7 @@ const lines = [
   `MRR / ARR:                ${money(m.mrr)} / ${money(m.arr)}`, `Endpoints (paid / all):   ${m.endpoints_paid} / ${m.endpoints_total}`,
   `Endpoints online:         ${m.endpoints_online}`, `Agent install rate:       ${m.agent_install_rate === null ? 'n/a' : Math.round(m.agent_install_rate * 100) + '%'}`,
   `Open alerts (security):   ${m.open_alerts} (${m.open_security_alerts})`, `Open tickets:             ${m.open_tickets}`, '',
+  `Sales: ${m.sales ? m.sales.new_leads_7d : 0} new leads this week, ${m.sales ? m.sales.drafts_waiting : 0} draft(s) waiting for you, ${m.sales ? m.sales.emails_sent_7d : 0} email(s) sent`, '',
   'AI EXECUTIVE SUMMARY (Nemotron)', ai.success ? ai.summary : 'Nemotron was unavailable; numbers above are complete.', '',
   ...(ai.proposed_actions || []).map((a, i) => `${i + 1}. ${a}`), '',
   ...((ai.details && ai.details.risks) || []).map(r => `Risk: ${r}`), '',
@@ -268,27 +270,86 @@ wf11 = workflow("11", "11 - PROOFOS - CEO DAILY REPORT", [
 
 # --------------------------------------------------------------------------------------------- 04
 ONB_SELECT = r"""
-// Stalled workspaces (a day old, no agent) not raised in the last 72 hours; at most 5 per run.
-const s = $getWorkflowStaticData('global'); s.seen = s.seen || {}; const now = Date.now();
-const pick = ($json.workspaces || []).filter(w => w.stalled && w.admin_email && (!s.seen[w.tenant_id] || now - s.seen[w.tenant_id] > 72 * 3600 * 1000)).slice(0, 5);
-for (const w of pick) s.seen[w.tenant_id] = now;
-return pick.map(w => ({ json: { task: 'onboarding_help', instructions: 'Draft a short, friendly email from the ProofOS team to this customer\'s admin, helping them install their first agent. Mention the Agents page, the install command, and that bulk deployment exists. No promises, no discounts. details: {"email_subject": string, "email_body": string}.',
-  data: w } }));
+// Which fixed setup email each workspace should get now. ProofOS sends each template at most once per
+// workspace and honours opt-outs, so asking again is harmless.
+const out = [];
+for (const w of ($json.workspaces || [])) {
+  if (!w.admin_email) continue;
+  const m = w.milestones || {}; const h = w.age_hours;
+  if (h < 48) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'welcome' });
+  if (!m.first_agent_installed && h >= 24 && h < 24 * 14) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'install_help' });
+  if (!m.first_agent_installed && h >= 72 && h < 24 * 14) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'install_help_2' });
+  if (m.first_agent_installed && h < 24 * 30) out.push({ tenant_id: w.tenant_id, workspace: w.workspace, template: 'next_steps' });
+}
+return out.map(x => ({ json: x }));
 """
 ONB_EMAIL = r"""
-const drafts = $input.all().map((it, i) => { const src = $('Pick stalled workspaces').all()[i].json.data; const d = it.json.details || {};
-  return `--- ${src.workspace} (${src.admin_email}), ${src.age_hours} h old, next step: ${src.next_step}\nSubject: ${d.email_subject || '(none)'}\n\n${d.email_body || it.json.summary || '(Nemotron unavailable)'}\n`; });
-return [{ json: { subject: `Onboarding: ${drafts.length} workspace(s) need help installing agents`,
-  body: 'These customers signed up over a day ago and have not installed an agent. Nemotron drafted a help email for each. Nothing was sent to them: review, edit and send from your own inbox.\n\n' + drafts.join('\n') } }];
+const picks = $('Pick setup emails').all().map(i => i.json);
+const results = $input.all().map((it, i) => ({ ...picks[i], ...it.json }));
+const sent = results.filter(r => r.sent === true);
+if (!sent.length) return [];
+return [{ json: { subject: `Onboarding: ${sent.length} setup email(s) sent`,
+  body: 'Fixed setup emails sent to new customers (each at most once, with an opt-out link):\n\n' +
+    sent.map(r => `- ${r.workspace}: ${r.template}`).join('\n') +
+    '\n\nWorkspaces still without an agent after 3 days got the offer of a screen share; replies come to this inbox.' } }];
 """
-wf04 = workflow("04", "04 - PROOFOS - CUSTOMER ONBOARDING RECOVERY", [
+wf04 = workflow("04", "04 - PROOFOS - CUSTOMER ONBOARDING EMAILS", [
     schedule("Every hour", [0, 300], minutes=60),
     get("Onboarding", "/v1/automation/onboarding", [220, 300]),
-    code("Pick stalled workspaces", ONB_SELECT, [440, 300]),
-    post("Nemotron engine", ENGINE, "={{ JSON.stringify($json) }}", [660, 300], cred=INTERNAL_CRED, timeout=200000, onError="continueRegularOutput"),
+    code("Pick setup emails", ONB_SELECT, [440, 300]),
+    post("Send setup email", "=" + PROOFOS + "/v1/automation/onboarding/{{ $json.tenant_id }}/send", '={{ JSON.stringify({template: $json.template}) }}',
+         [660, 300], onError="continueRegularOutput"),
     code("Compose email", ONB_EMAIL, [880, 300]),
-    *notify_and_log("", 1100, "04 - onboarding recovery", status="awaiting_approval", stage="recommended"),
-], chain("Every hour", "Onboarding", "Pick stalled workspaces", "Nemotron engine", "Compose email", "Email owner", "Log run"))
+    *notify_and_log("", 1100, "04 - onboarding emails", stage="notified"),
+], chain("Every hour", "Onboarding", "Pick setup emails", "Send setup email", "Compose email", "Email owner", "Log run"))
+
+# --------------------------------------------------------------------------------------------- 01
+SALES_TASKS = r"""
+// One Nemotron task per lead: new leads get a score and a first email; due follow-ups get the next email.
+const icp = 'Ideal customer for ProofOS: MSPs (managed service providers) with 200 or more endpoints, offering managed security, serving regulated businesses (healthcare, finance, legal, defence), with an identifiable decision-maker; also internal IT teams at regulated small and mid-sized businesses. Suggested points: MSP +30, 200+ endpoints +25, managed security +15, regulated clients +15, decision-maker identified +15.';
+const facts = 'ProofOS facts you may use: endpoint management, patching for Windows, macOS and Linux, staged rollouts that pause on failures and roll back, monitoring, tickets and PSA, remote access with two-person approval, AI security review by Nemotron (24/7 on Professional and Assured), a signed tamper-evident record of every action. Free for 25 endpoints; Essentials $3, Professional $5, Assured $7.50 per endpoint per month, $99 monthly minimum, no per-technician fees. Website https://proofos.itechsmart.dev, Deployment Guide https://proofos.itechsmart.dev/deployment-guide.pdf.';
+const rules = 'Write as the ProofOS team at iTechSmart Inc. Plain, friendly, under 150 words, no hype. Use only the facts given and what the lead wrote; never invent customers, statistics, certifications, discounts or deadlines. Offer a 20-minute demo. Do not add a signature block, unsubscribe line or address (ProofOS adds them).';
+const out = [];
+for (const l of ($json.new || [])) out.push({ json: { kind: 'new', lead_id: l.lead_id, step: 1, task: 'lead_qualification',
+  instructions: `${icp} Score this lead 0-100 and explain each point awarded. Then write the first email replying to their demo request. ${rules} ${facts} details: {"score": number, "reasons": [strings], "email_subject": string, "email_body": string}. summary: one sentence on fit.`,
+  data: l } });
+for (const l of ($json.followups_due || [])) out.push({ json: { kind: 'followup', lead_id: l.lead_id, step: l.next_step, task: 'sales_followup',
+  instructions: `Write follow-up email #${l.next_step} of 6 to this lead, who has not replied. Do not repeat earlier emails; add one new, useful point each time (#2 the deployment guide, #3 what ProofOS is worth to them, #4 a demo offer, #5 the evidence record for audits, #6 a short, polite last note). ${rules} ${facts} details: {"email_subject": string, "email_body": string}.`,
+  data: l } });
+return out;
+"""
+SALES_CALLS = r"""
+// Turn Nemotron's answers into ProofOS calls. ProofOS decides what is sent: first emails wait for the owner.
+const tasks = $('Lead tasks').all().map(i => i.json); const calls = [];
+$input.all().forEach((it, i) => {
+  const t = tasks[i]; const a = it.json; const d = a.details || {};
+  if (!a.success || !d.email_subject || !d.email_body) return;
+  if (t.kind === 'new') calls.push({ json: { lead_id: t.lead_id, path: 'qualification', body: { score: Math.max(0, Math.min(100, Number(d.score) || 0)), reasons: (d.reasons || []).map(String).slice(0, 12), summary: String(a.summary || '').slice(0, 2000) } } });
+  calls.push({ json: { lead_id: t.lead_id, path: 'drafts', body: { step: t.step, subject: String(d.email_subject).slice(0, 200), body: String(d.email_body).slice(0, 8000) } } });
+});
+return calls;
+"""
+SALES_EMAIL = r"""
+const calls = $('Prepare ProofOS calls').all().map(i => i.json); const res = $input.all().map(i => i.json);
+const drafts = res.filter((r, i) => calls[i].path === 'drafts' && r.status === 'draft').length;
+const sent = res.filter((r, i) => calls[i].path === 'drafts' && r.status === 'sent').length;
+if (!drafts && !sent) return [];
+return [{ json: { subject: `Sales: ${drafts} email(s) waiting for your approval${sent ? `, ${sent} follow-up(s) sent` : ''}`,
+  body: `${drafts} draft(s) are waiting in ProofOS -> Sales (https://proofos.itechsmart.dev/app). Nothing reaches a new lead until you approve it.` +
+    (sent ? `\n${sent} follow-up(s) went out to leads you switched follow-ups on for.` : '') } }];
+"""
+wf01 = workflow("01", "01 - PROOFOS - SALES PIPELINE", [
+    schedule("Every 10 minutes", [0, 300], minutes=10),
+    get("Leads", "/v1/automation/leads", [220, 300]),
+    code("Lead tasks", SALES_TASKS, [440, 300]),
+    post("Nemotron engine", ENGINE, "={{ JSON.stringify({task: $json.task, instructions: $json.instructions, data: $json.data}) }}", [660, 300],
+         cred=INTERNAL_CRED, timeout=200000, onError="continueRegularOutput"),
+    code("Prepare ProofOS calls", SALES_CALLS, [880, 300]),
+    post("Save to ProofOS", "=" + PROOFOS + "/v1/automation/leads/{{ $json.lead_id }}/{{ $json.path }}", "={{ JSON.stringify($json.body) }}",
+         [1100, 300], onError="continueRegularOutput"),
+    code("Compose email", SALES_EMAIL, [1320, 300]),
+    *notify_and_log("", 1540, "01 - sales pipeline", status="awaiting_approval", stage="recommended"),
+], chain("Every 10 minutes", "Leads", "Lead tasks", "Nemotron engine", "Prepare ProofOS calls", "Save to ProofOS", "Compose email", "Email owner", "Log run"))
 
 # --------------------------------------------------------------------------------------------- 05
 EV_CURSOR = r"""
@@ -356,7 +417,7 @@ wf02 = workflow("02", "02 - PROOFOS - WEEKLY MARKETING DRAFTS", [
     *notify_and_log("", 1100, "02 - weekly marketing drafts", status="awaiting_approval", stage="recommended"),
 ], chain("Mondays at 9:00", "Plans and prices", "Build AI task", "Nemotron engine", "Compose email", "Email owner", "Log run"))
 
-ALL = {"00": wf00, "02": wf02, "04": wf04, "05": wf05, "10": wf10, "11": wf11, "99": wf99}
+ALL = {"00": wf00, "01": wf01, "02": wf02, "04": wf04, "05": wf05, "10": wf10, "11": wf11, "99": wf99}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
