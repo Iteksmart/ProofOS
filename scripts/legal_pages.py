@@ -4,9 +4,9 @@ import pathlib
 OUT = pathlib.Path(r"D:\proofos\apps\web\public")
 UPDATED = "1 December 2026"
 F = lambda s: f'<mark class="fill">[{s}]</mark>'  # noqa: E731 - a fact the owner must supply
-CONTACT = F("legal contact email, e.g. legal@itechsmart.dev")
-ADDRESS = F("iTechSmart Inc. mailing address")
-STATE = F("state of incorporation / governing law")
+CONTACT = '<!--email_off--><a href="mailto:iteksmart@gmail.com">iteksmart@gmail.com</a><!--/email_off-->'  # Cloudflare would otherwise obfuscate it behind a script our CSP blocks
+ADDRESS = "a Delaware corporation headquartered in Georgia, United States. Phone: <a href=\"tel:+17062501690\">706-250-1690</a>"
+STATE = "the State of Delaware, United States"
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -114,7 +114,7 @@ TERMS = f"""
 <p>We may update these terms. For material changes we will give at least 30 days' notice by email or in the app. Continuing to use ProofOS after a change takes effect means you accept it.</p>
 
 <h2>18. General</h2>
-<p>These terms are governed by the laws of {STATE}, without regard to conflict-of-law rules, and disputes will be heard in its courts. If any part is unenforceable, the rest stays in effect. Neither party may assign this agreement without consent, except to a successor of its business. Neither party is liable for delays caused by events beyond its reasonable control.</p>
+<p>These terms are governed by the laws of {STATE}, without regard to conflict-of-law rules, and disputes will be heard in the state or federal courts located in Delaware, unless both parties agree otherwise. If any part is unenforceable, the rest stays in effect. Neither party may assign this agreement without consent, except to a successor of its business. Neither party is liable for delays caused by events beyond its reasonable control.</p>
 
 <h2>Contact</h2>
 <p>iTechSmart Inc., {ADDRESS}. Email: {CONTACT}.</p>
@@ -143,19 +143,20 @@ PRIVACY = f"""
 <ul>
 <li><strong>Stripe</strong>: payment processing.</li>
 <li><strong>Cloudflare</strong>: secure network delivery of the website, app and agent connections.</li>
+<li><strong>Backblaze</strong>: stores our encrypted backups. The data is encrypted before it leaves our servers, and Backblaze cannot read it.</li>
 <li><strong>NVIDIA</strong>: hosts the AI model used by AI features, when you use them. Only the data a feature needs is sent (for example, the facts for a security review or the text of a ticket).</li>
 <li><strong>Google</strong>: only if you choose to sign in with Google.</li>
-<li>{F("email delivery provider, once chosen")}: account and password-reset emails.</li>
+<li><strong>Email delivery provider</strong>: account and password-reset emails. We will name it here when it is in use.</li>
 </ul>
 <p>Integrations you connect yourself (ServiceNow, Jira, Slack, Teams, PagerDuty, AWS, Azure, Google Cloud and others) receive the data you configure them to receive. We may also disclose data when the law requires it or to protect people's safety, and we will tell you about such requests where we are allowed to.</p>
 
 <h2>Where it is stored</h2>
-<p>The hosted service runs on servers in {F("country / region where the servers are located")}. Self-hosted installations keep data on your own servers; we receive none of it except licence checks (licence key and endpoint count).</p>
+<p>The hosted service runs on servers in the United States (Georgia). Self-hosted installations keep data on your own servers; we receive none of it except licence checks (licence key and endpoint count).</p>
 
 <h2>How long we keep it</h2>
 <ul>
 <li>Workspace data: while your workspace is active, then deleted within 30 days of closure, after the export period described in the terms.</li>
-<li>Backups: overwritten within {F("backup retention, e.g. 35 days")}.</li>
+<li>Backups: daily copies on our servers are kept for 7 days. Encrypted off-site copies are locked against change for 30 days and then deleted.</li>
 <li>Billing records: as long as tax law requires (typically 7 years).</li>
 <li>Signed activity records are designed not to be altered; they are deleted with the workspace.</li>
 </ul>
@@ -271,9 +272,10 @@ DPA = f"""
 <tbody>
 <tr><td>Stripe, Inc.</td><td>Payment processing</td><td>United States</td></tr>
 <tr><td>Cloudflare, Inc.</td><td>Network delivery and protection</td><td>Global</td></tr>
+<tr><td>Backblaze, Inc.</td><td>Encrypted off-site backups (encrypted before upload)</td><td>United States</td></tr>
 <tr><td>NVIDIA Corporation</td><td>AI model hosting for AI features</td><td>United States</td></tr>
 <tr><td>Google LLC</td><td>Sign-in with Google, only when used</td><td>United States</td></tr>
-<tr><td>{F("email delivery provider")}</td><td>Account and notification email</td><td>{F("location")}</td></tr>
+<tr><td>Email delivery provider (named here when in use)</td><td>Account and notification email</td><td>United States</td></tr>
 </tbody>
 </table>
 """
