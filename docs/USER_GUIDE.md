@@ -369,6 +369,15 @@ Rocky Linux and AlmaLinux today) and lists affected endpoints. Anything on CISA'
 exploited in the wild is marked **actively exploited**, counted at the top and listed first, with CISA's fix-by date
 and whether ransomware uses it. Tick **Actively exploited only** to see just those.
 
+### 11.4a Access map
+
+**Governance → Access map** (admins, managers and auditors) shows who can reach what. Left: people. Middle: how
+they reach things (full control, operate or read only by role, temporary access grants, the vault). Right: what
+they reach (workstations, laptops, servers, virtual machines, network devices, services, vault secrets,
+connected tools). Dashed lines show what a role allows; solid lines show an approved grant or an action in the
+signed record (choose 7, 30 or 90 days). Hover or Tab to a card to trace its connections; select it to see the
+records behind it. **List view** shows the same as a list, and opens by default on phones.
+
 ### 11.5 Investigations
 
 On **AI Copilot**, choose an endpoint, describe the problem and **Investigate endpoint**. ProofOS gathers its recent metrics, alerts, services and errors, and lists everything
