@@ -31,7 +31,7 @@ Everything else in this guide applies to both. Self-hosting has its own section 
 
 **Endpoints**
 - Windows 10/11 and Windows Server 2016 or later; macOS 12 or later; Ubuntu, Debian, RHEL, Rocky, AlmaLinux or Alpine.
-- **Python 3.10 or later** on each endpoint (the agent is a small Python program). Windows: install Python from python.org or with `winget install Python.Python.3.12`; macOS: `brew install python`; Linux: usually already there.
+- Nothing to pre-install: the installer sets up a private Python for the agent (Windows downloads a signed one from python.org if needed; Linux uses the distribution's packages; macOS uses Python 3.13 from python.org or Homebrew). Allow outbound HTTPS to python.org and pypi.org during installation.
 - About 40 MB of memory and a fraction of one CPU core per endpoint.
 
 **Network**
@@ -64,22 +64,18 @@ Pick 3 to 5 machines that represent the fleet: a couple of workstations, a serve
 1. **Agents → Deploy to many endpoints → Create enrollment key.** Copy the key; it is shown once.
 2. Push the agent with whatever you already use. ProofOS shows the exact commands with your address filled in:
 
-   **Windows: Group Policy (computer startup script) or Intune (platform script, run as system)**
+   **Windows: Group Policy (computer startup script), Intune (platform script, run as system), or by hand**
    ```
-   Invoke-WebRequest https://proofos.itechsmart.dev/v1/agent/download -OutFile $env:ProgramData\proofos-agent.pyz
-   $env:PYTHONNOUSERSITE = '1'; py -m pip install httpx psutil websockets cryptography
-   py $env:ProgramData\proofos-agent.pyz enroll --api https://proofos.itechsmart.dev --enroll-key <key>
-   py $env:ProgramData\proofos-agent.pyz install-service
+   & ([scriptblock]::Create((irm https://proofos.itechsmart.dev/install.ps1))) -EnrollKey <key>
    ```
-   Add `--device-type server` on servers.
 
    **macOS (Jamf policy script) and Linux (Ansible, cloud-init, any shell)**
    ```
-   curl -fsSL https://proofos.itechsmart.dev/v1/agent/download -o /opt/proofos-agent.pyz
-   sudo python3 -m pip install httpx psutil websockets cryptography
-   sudo python3 /opt/proofos-agent.pyz enroll --api https://proofos.itechsmart.dev --enroll-key <key>
-   sudo python3 /opt/proofos-agent.pyz install-service
+   curl -fsSL https://proofos.itechsmart.dev/install.sh | sudo sh -s -- --enroll-key <key>
    ```
+   The installer checks connectivity, installs a private Python for the agent if needed, enrolls, starts the
+   background service and confirms it reports. Servers are detected and labelled automatically. Run it again any
+   time to repair or upgrade.
 3. Watch **Agents** fill up. Each machine registers itself with its own secret; the key can only add endpoints and cannot take over one that already has an agent. A paid plan grows to cover what you add; Community stops at 25.
 4. When everything is in, **Turn off** bulk enrollment (or keep it on for new machines and **Replace key** every few months).
 

@@ -163,14 +163,8 @@ function BulkDeploy({ api, canWrite }) {
   }
   const server = status?.agent_url || window.location.origin;
   const k = key || "<enrollment key>";
-  const win = `Invoke-WebRequest ${server}/v1/agent/download -OutFile $env:ProgramData\proofos-agent.pyz
-$env:PYTHONNOUSERSITE = '1'; py -m pip install httpx psutil websockets cryptography
-py $env:ProgramData\proofos-agent.pyz enroll --api ${server} --enroll-key ${k}
-py $env:ProgramData\proofos-agent.pyz install-service`;
-  const nix = `curl -fsSL ${server}/v1/agent/download -o /opt/proofos-agent.pyz
-sudo python3 -m pip install httpx psutil websockets cryptography
-sudo python3 /opt/proofos-agent.pyz enroll --api ${server} --enroll-key ${k}
-sudo python3 /opt/proofos-agent.pyz install-service`;
+  const win = `& ([scriptblock]::Create((irm ${server}/install.ps1))) -Server ${server} -EnrollKey ${k}`;
+  const nix = `curl -fsSL ${server}/install.sh | sudo sh -s -- --server ${server} --enroll-key ${k}`;
   return (
     <section className="card ops-section" aria-label="Deploy to many endpoints">
       <div className="ops-toolbar"><div><h2 className="ops-section-title">Deploy to many endpoints</h2>
@@ -182,7 +176,7 @@ sudo python3 /opt/proofos-agent.pyz install-service`;
       {error && <p role="alert">{error}</p>}
       {key && <p className="ops-note"><strong>Copy this key now; it is not shown again.</strong> <code className="font-mono">{key}</code></p>}
       {open && <>
-        <p className="ops-muted">Run as administrator (Windows) or root (macOS and Linux). Python 3.10 or later is required. Add <code>--device-type server</code> on servers.</p>
+        <p className="ops-muted">Each command installs everything the agent needs (its own private Python), enrolls the machine, starts the background service and confirms it reports. Group Policy startup scripts, Intune and Jamf already run with administrator rights; by hand, the Windows command asks for them. Servers are detected automatically.</p>
         <h3 className="text-sm">Windows (PowerShell; Group Policy startup script or Intune platform script)</h3><pre className="ops-code">{win}</pre>
         <h3 className="text-sm">macOS and Linux (Jamf, Ansible, cloud-init or shell)</h3><pre className="ops-code">{nix}</pre>
       </>}

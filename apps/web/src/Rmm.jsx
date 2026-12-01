@@ -150,26 +150,18 @@ export function AgentInstall({ apiBase, device }) {
   const [os, setOs] = useState(/windows/i.test(device.os || "") ? "windows" : /mac/i.test(device.os || "") ? "macos" : "linux");
   const enroll = `enroll --api ${api} --device-id ${device.id} --token ${device.device_secret}${key ? ` --server-key ${key}` : ""}`;
   const deps = "httpx psutil websockets cryptography";
-  // Fixed folders, never the current one (an admin shell starts in a protected folder such as C:\Windows\System32).
-  const posix = `sudo mkdir -p /opt/proofos && sudo curl -fsSL ${api}/v1/agent/download -o /opt/proofos/proofos-agent.pyz && sudo python3 -m pip install ${deps} && sudo python3 /opt/proofos/proofos-agent.pyz ${enroll} && sudo python3 /opt/proofos/proofos-agent.pyz install-service`;
-  // Windows: must be an elevated PowerShell; packages go machine-wide because the agent service runs as SYSTEM.
-  const windows = [
-    "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Error 'Open PowerShell with Run as administrator, then paste this again.'; return }",
-    "$a = \"$env:ProgramData\\ProofOS\\proofos-agent.pyz\"",
-    "New-Item -ItemType Directory -Force -Path (Split-Path $a) | Out-Null",
-    `Invoke-WebRequest ${api}/v1/agent/download -OutFile $a -UseBasicParsing`,
-    // Ignore the user's own packages so pip installs machine-wide: the agent runs as SYSTEM and cannot see a user profile.
-    `$env:PYTHONNOUSERSITE = '1'; py -m pip install ${deps}`,
-    `py $a ${enroll}`,
-    "py $a install-service",
-  ].join("; ");
+  // One-line installers: they ask for admin rights, check connectivity, set up a private Python for the agent,
+  // enroll, start the background service and confirm it reports (public/install.ps1 and public/install.sh).
+  void enroll; void deps;
+  const posix = `curl -fsSL ${api}/install.sh | sudo sh -s -- --server ${api} --device-id ${device.id} --token ${device.device_secret}${key ? ` --server-key ${key}` : ""}`;
+  const windows = `& ([scriptblock]::Create((irm ${api}/install.ps1))) -Server ${api} -DeviceId ${device.id} -Token ${device.device_secret}${key ? ` -ServerKey ${key}` : ""}`;
   const commands = { linux: posix, macos: posix, windows };
   const [copied, setCopied] = useState(false);
   return (
     <div className="agent-install">
-      <div className="segmented" role="group" aria-label="Operating system">{[["windows", "Windows (admin PowerShell)"], ["linux", "Linux"], ["macos", "macOS"]].map(([k, l]) => <button key={k} type="button" aria-pressed={os === k} onClick={() => { setOs(k); setCopied(false); }}>{l}</button>)}</div>
+      <div className="segmented" role="group" aria-label="Operating system">{[["windows", "Windows (PowerShell)"], ["linux", "Linux"], ["macos", "macOS"]].map(([k, l]) => <button key={k} type="button" aria-pressed={os === k} onClick={() => { setOs(k); setCopied(false); }}>{l}</button>)}</div>
       <pre aria-label="Install command">{commands[os]}</pre>
-      <div className="ops-head-actions"><button className="ops-button primary" type="button" onClick={() => { navigator.clipboard?.writeText(commands[os]); setCopied(true); }}>{copied ? "Copied" : "Copy command"}</button><span className="ops-muted">Installs ProofOS Agent 2 as a service that starts at boot. It runs only jobs signed by this server's key{key ? " (pinned in the command)" : ""}. Requires Python 3.10+. The secret is shown once.</span></div>
+      <div className="ops-head-actions"><button className="ops-button primary" type="button" onClick={() => { navigator.clipboard?.writeText(commands[os]); setCopied(true); }}>{copied ? "Copied" : "Copy command"}</button><span className="ops-muted">Paste into PowerShell (Windows) or a terminal (Linux, macOS). It asks for administrator rights, checks it can reach ProofOS, installs everything the agent needs (its own private Python, nothing shared), starts it as a background service and confirms it reports. It runs only jobs signed by this server's key{key ? " (pinned in the command)" : ""}. The secret is shown once.</span></div>
       {keyError && <p className="ops-muted">{keyError}</p>}
     </div>
   );

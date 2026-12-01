@@ -84,33 +84,21 @@ themselves off as you complete them. Choose **Hide guide** to dismiss it.
 
 ### 3.2 Install the agent
 
-Run the install command on the endpoint as an administrator.
+Open the endpoint, choose **Get install command**, copy it and paste it on that machine. One line does
+everything:
 
-**Windows:** right-click PowerShell and choose **Run as administrator** (a normal window cannot install a
-service; the command stops and says so). The agent is saved in `C:\ProgramData\ProofOS`, whatever folder the
-window opens in.
+- **Windows:** paste into any PowerShell window. It asks Windows for administrator rights itself.
+- **Linux or macOS:** paste into a terminal (it uses `sudo`).
 
-```
-$a = "$env:ProgramData\ProofOS\proofos-agent.pyz"
-New-Item -ItemType Directory -Force -Path (Split-Path $a) | Out-Null
-Invoke-WebRequest <your-proofos>/v1/agent/download -OutFile $a -UseBasicParsing
-$env:PYTHONNOUSERSITE = '1'; py -m pip install httpx psutil websockets cryptography
-py $a enroll --api <your-proofos> --device-id <id> --token <secret>
-py $a install-service
-```
+The installer checks it can reach ProofOS (outbound HTTPS only), sets up a private Python just for the agent
+(it uses a released Python already on the machine, or installs one silently; whatever else is installed cannot
+interfere), installs the agent's packages there, enrolls, starts the agent as a background service that runs at
+boot, and confirms it is reporting. Within a minute the endpoint shows **online**. It is safe to run again: it
+repairs or upgrades the agent in place. If something blocks it, it stops with one plain sentence saying what to
+do (for example, allow outbound HTTPS in a firewall), and keeps a log in `C:\ProgramData\ProofOS\install.log`
+or `/var/log/proofos-install.log`.
 
-**Linux or macOS** (saved in `/opt/proofos`):
-
-```
-sudo mkdir -p /opt/proofos
-sudo curl -fsSL <your-proofos>/v1/agent/download -o /opt/proofos/proofos-agent.pyz
-sudo python3 -m pip install httpx psutil websockets cryptography
-sudo python3 /opt/proofos/proofos-agent.pyz enroll --api <your-proofos> --device-id <id> --token <secret>
-sudo python3 /opt/proofos/proofos-agent.pyz install-service
-```
-
-Copy the exact command from ProofOS rather than typing it; it already contains your
-address, device id and secret. Within a minute the endpoint shows **online**.
+Tested end to end on Debian 12, Ubuntu 24.04, Rocky Linux 8 and 9, and Alpine 3.20; on Windows 11 (connectivity, Python detection and the agent environment).
 
 > Many endpoints at once? **Agents → Deploy to many endpoints** creates one workspace enrollment key and shows commands for Group Policy, Intune, Jamf or any script; each machine registers itself. See the Deployment Guide.
 
