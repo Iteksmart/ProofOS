@@ -67,7 +67,7 @@ Pick 3 to 5 machines that represent the fleet: a couple of workstations, a serve
    **Windows: Group Policy (computer startup script) or Intune (platform script, run as system)**
    ```
    Invoke-WebRequest https://proofos.itechsmart.dev/v1/agent/download -OutFile $env:ProgramData\proofos-agent.pyz
-   py -m pip install httpx psutil websockets cryptography
+   $env:PYTHONNOUSERSITE = '1'; py -m pip install httpx psutil websockets cryptography
    py $env:ProgramData\proofos-agent.pyz enroll --api https://proofos.itechsmart.dev --enroll-key <key>
    py $env:ProgramData\proofos-agent.pyz install-service
    ```

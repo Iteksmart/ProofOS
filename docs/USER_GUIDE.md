@@ -94,7 +94,7 @@ window opens in.
 $a = "$env:ProgramData\ProofOS\proofos-agent.pyz"
 New-Item -ItemType Directory -Force -Path (Split-Path $a) | Out-Null
 Invoke-WebRequest <your-proofos>/v1/agent/download -OutFile $a -UseBasicParsing
-py -m pip install httpx psutil websockets cryptography
+$env:PYTHONNOUSERSITE = '1'; py -m pip install httpx psutil websockets cryptography
 py $a enroll --api <your-proofos> --device-id <id> --token <secret>
 py $a install-service
 ```

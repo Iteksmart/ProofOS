@@ -39,6 +39,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey02Mkt1",
@@ -124,6 +127,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey02Mkt1",
@@ -152,6 +158,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey02Mkt1",

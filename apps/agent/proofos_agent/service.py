@@ -93,7 +93,22 @@ def windows_task_xml(python: str, pyz: pathlib.Path, config: pathlib.Path) -> st
 """
 
 
+REQUIRED = ("httpx", "psutil", "websockets", "cryptography")
+
+
+def check_system_packages(python: str) -> None:
+    """The service runs as SYSTEM/root, which cannot see packages installed in a user's profile. Check the
+    imports the way the service will (user site-packages disabled) before installing anything."""
+    probe = subprocess.run([python, "-s", "-c", "import " + ", ".join(REQUIRED)], capture_output=True, text=True)
+    if probe.returncode != 0:
+        missing = (probe.stderr.strip().splitlines() or ["unknown import error"])[-1]
+        fix = ("$env:PYTHONNOUSERSITE = '1'; py -m pip install " if sys.platform.startswith("win") else "sudo python3 -m pip install ") + " ".join(REQUIRED)
+        raise SystemExit(f"The agent's Python packages are not installed for the whole machine ({missing}). "
+                         f"The service would start and stop at once. As administrator, run:\n  {fix}\nthen run install-service again.")
+
+
 def install(config: pathlib.Path) -> str:
+    check_system_packages(sys.executable)
     pyz = _install_payload()
     python = sys.executable
     if sys.platform.startswith("win"):

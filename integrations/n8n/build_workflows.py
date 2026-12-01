@@ -37,6 +37,10 @@ IDS = {"00": "pfos00AiEngine01", "01": "pfos01SalesPipe1", "02": "pfos02Marketin
 def node(name, ntype, version, params, pos, **extra):
     n = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"proofos/{name}")), "name": name, "type": ntype, "typeVersion": version,
          "position": pos, "parameters": params}
+    url = str(params.get("url", ""))
+    if ntype == "n8n-nodes-base.httpRequest" and "host.docker.internal:5280" in url:
+        # Ride out a ProofOS restart or deploy (about 20-30 s) instead of failing and alerting.
+        n.update(retryOnFail=True, maxTries=4, waitBetweenTries=10000)
     n.update(extra)
     return n
 

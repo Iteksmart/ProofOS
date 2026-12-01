@@ -158,7 +158,8 @@ export function AgentInstall({ apiBase, device }) {
     "$a = \"$env:ProgramData\\ProofOS\\proofos-agent.pyz\"",
     "New-Item -ItemType Directory -Force -Path (Split-Path $a) | Out-Null",
     `Invoke-WebRequest ${api}/v1/agent/download -OutFile $a -UseBasicParsing`,
-    `py -m pip install ${deps}`,
+    // Ignore the user's own packages so pip installs machine-wide: the agent runs as SYSTEM and cannot see a user profile.
+    `$env:PYTHONNOUSERSITE = '1'; py -m pip install ${deps}`,
     `py $a ${enroll}`,
     "py $a install-service",
   ].join("; ");

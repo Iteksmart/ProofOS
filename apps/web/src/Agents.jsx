@@ -164,7 +164,7 @@ function BulkDeploy({ api, canWrite }) {
   const server = status?.agent_url || window.location.origin;
   const k = key || "<enrollment key>";
   const win = `Invoke-WebRequest ${server}/v1/agent/download -OutFile $env:ProgramData\proofos-agent.pyz
-py -m pip install httpx psutil websockets cryptography
+$env:PYTHONNOUSERSITE = '1'; py -m pip install httpx psutil websockets cryptography
 py $env:ProgramData\proofos-agent.pyz enroll --api ${server} --enroll-key ${k}
 py $env:ProgramData\proofos-agent.pyz install-service`;
   const nix = `curl -fsSL ${server}/v1/agent/download -o /opt/proofos-agent.pyz

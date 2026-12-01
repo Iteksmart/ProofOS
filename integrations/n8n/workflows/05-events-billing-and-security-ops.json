@@ -53,6 +53,9 @@
           "timeout": 30000
         }
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey05Evt1",
@@ -138,6 +141,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey05Evt1",
@@ -166,6 +172,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey05Evt1",

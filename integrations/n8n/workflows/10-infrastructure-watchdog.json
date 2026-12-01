@@ -56,6 +56,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey10Wdg1",
@@ -128,6 +131,9 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth"
       },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 10000,
       "credentials": {
         "httpHeaderAuth": {
           "id": "proofosKey10Wdg1",
