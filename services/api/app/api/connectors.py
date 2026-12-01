@@ -25,16 +25,19 @@ from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Ticket
-from app.services import cloud_inventory, servicenow, vault
+from app.services import alert_channels, cloud_inventory, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
 
 router = APIRouter()
 log = logging.getLogger("proofos.connectors")
-Kind = Literal["servicenow", "terraform", "ansible", "aws", "azure", "gcp"]
-SECRET_FIELDS = {"servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
+Kind = Literal["servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp"]
+SECRET_FIELDS = {"jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key"},
+                 "servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
                  "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set()}
-CONFIG_FIELDS = {"servicenow": {"instance_url", "push_tickets"}, "aws": {"regions"}, "azure": {"tenant_id", "client_id", "subscription_id"},
+CONFIG_FIELDS = {"jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
+                 "pagerduty": {"min_severity"}, "servicenow": {"instance_url", "push_tickets"}, "aws": {"regions"}, "azure": {"tenant_id", "client_id", "subscription_id"},
                  "gcp": {"project_id"}, "terraform": {"require_approved_change"}, "ansible": set()}
-REQUIRED = {"servicenow": ["instance_url"], "aws": ["access_key_id", "secret_access_key"], "azure": ["tenant_id", "client_id", "subscription_id", "client_secret"],
+REQUIRED = {"jira": ["site_url", "project_key", "email", "api_token"], "slack": ["webhook_url"], "teams": ["webhook_url"],
+            "pagerduty": ["routing_key"], "servicenow": ["instance_url"], "aws": ["access_key_id", "secret_access_key"], "azure": ["tenant_id", "client_id", "subscription_id", "client_secret"],
             "gcp": ["service_account_json"], "terraform": [], "ansible": []}
 
 
@@ -53,7 +56,7 @@ def _own(db: Session, user, connector_id: int) -> Connector:
 def _out(c: Connector) -> dict:
     cfg = {k: v for k, v in json.loads(c.config or "{}").items() if k != "inbound_token_sha256"}
     base = f"/v1/connectors/{c.id}"
-    endpoints = {"servicenow": {"webhook": f"{base}/servicenow/webhook"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
+    endpoints = {"servicenow": {"webhook": f"{base}/servicenow/webhook"}, "jira": {"webhook": f"{base}/jira/webhook?token=<inbound token>"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
                  "ansible": {"inventory": f"{base}/ansible/inventory", "results": f"{base}/ansible/results"}}.get(c.kind, {})
     return {"id": c.id, "kind": c.kind, "name": c.name, "config": cfg, "has_credentials": bool(c.secret_enc), "enabled": c.enabled,
             "last_status": c.last_status, "last_message": c.last_message, "last_sync_at": c.last_sync_at, "endpoints": endpoints,
@@ -82,6 +85,18 @@ def create(payload: ConnectorIn, db: Session = Depends(get_db), user=Depends(get
         raise HTTPException(status_code=422, detail=f"missing: {', '.join(missing)}")
     if payload.kind == "servicenow" and not servicenow.valid_instance(s["instance_url"]):
         raise HTTPException(status_code=422, detail="instance_url must be an https address such as https://acme.service-now.com")
+    if payload.kind == "jira":
+        if not jira.valid_site(s["site_url"]):
+            raise HTTPException(status_code=422, detail="site_url must look like https://acme.atlassian.net")
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,9}", str(s["project_key"])):
+            raise HTTPException(status_code=422, detail="project_key must be a Jira project key such as OPS")
+    if payload.kind in {"slack", "teams"} and not alert_channels.valid_webhook(payload.kind, s["webhook_url"]):
+        raise HTTPException(status_code=422, detail="webhook_url must be a Slack incoming webhook (hooks.slack.com)" if payload.kind == "slack"
+                            else "webhook_url must be a Teams Workflows webhook address")
+    if payload.kind == "pagerduty" and not re.fullmatch(r"[A-Za-z0-9]{32}", str(s["routing_key"])):
+        raise HTTPException(status_code=422, detail="routing_key must be a 32-character Events API v2 integration key")
+    if "min_severity" in s and s["min_severity"] not in {"info", "warning", "critical"}:
+        raise HTTPException(status_code=422, detail="min_severity must be info, warning or critical")
     if payload.kind == "aws":
         regions = s.get("regions") or ["us-east-1"]
         if isinstance(regions, str):
@@ -138,6 +153,10 @@ def test(connector_id: int, db: Session = Depends(get_db), user=Depends(get_curr
     try:
         if c.kind == "servicenow":
             msg = servicenow.test_connection(c, TRANSPORT)
+        elif c.kind == "jira":
+            msg = jira.test_connection(c, TRANSPORT)
+        elif c.kind in {"slack", "teams", "pagerduty"}:
+            msg = alert_channels.test(c, TRANSPORT)
         elif c.kind in cloud_inventory.LISTERS:
             found = cloud_inventory.LISTERS[c.kind](json.loads(c.config), json.loads(vault.decrypt(c.secret_enc)), TRANSPORT)
             msg = f"Connected: {len(found)} virtual machine{'s' if len(found) != 1 else ''} visible."
@@ -161,11 +180,12 @@ def sync_now(connector_id: int, db: Session = Depends(get_db), user=Depends(get_
             result = cloud_inventory.sync(db, user.org_id, c.kind, instances)
             msg = f"{result['found']} found, {result['created']} added, {result['updated']} updated" + (
                 f", {result['skipped_over_limit']} over the plan's endpoint limit" if result["skipped_over_limit"] else "")
-        elif c.kind == "servicenow":
+        elif c.kind in {"servicenow", "jira"}:
+            tracker = servicenow if c.kind == "servicenow" else jira
             tickets = db.query(Ticket).filter(Ticket.org_id == user.org_id, Ticket.status.in_(["open", "in_progress", "pending"])).limit(500).all()
             for t in tickets:
-                servicenow.push_ticket(db, c, t, TRANSPORT)
-            result, msg = {"pushed": len(tickets)}, f"{len(tickets)} open tickets pushed to ServiceNow"
+                tracker.push_ticket(db, c, t, TRANSPORT)
+            result, msg = {"pushed": len(tickets)}, f"{len(tickets)} open tickets pushed to {'ServiceNow' if c.kind == 'servicenow' else 'Jira'}"
         else:
             raise HTTPException(status_code=409, detail="this connector has nothing to sync")
     except (RuntimeError, httpx.HTTPError, KeyError, ValueError) as exc:
@@ -206,6 +226,23 @@ async def servicenow_webhook(connector_id: int, request: Request, db: Session = 
     if result.get("changed"):
         emit(db, "servicenow.incident.updated", {"connector_id": c.id, **result}, {"actor_id": f"connector:{c.id}", "actor_type": "integration"},
              {"org_id": c.org_id, "ticket_id": result["ticket_id"]}, {"reason": "ServiceNow incident changed"})
+    return result
+
+
+@router.post("/{connector_id}/jira/webhook")
+async def jira_webhook(connector_id: int, request: Request, db: Session = Depends(get_db)):
+    """Jira webhooks cannot set headers, so the inbound token travels as ?token=."""
+    c = _inbound(db, connector_id, "jira", _token(request) or request.query_params.get("token", ""))
+    try:
+        payload = json.loads(await request.body())
+        assert isinstance(payload, dict)
+    except (ValueError, AssertionError) as exc:
+        raise HTTPException(status_code=422, detail="JSON object expected") from exc
+    result = jira.apply_inbound(db, c, payload)
+    db.commit()
+    if result.get("changed"):
+        emit(db, "jira.issue.updated", {"connector_id": c.id, **result}, {"actor_id": f"connector:{c.id}", "actor_type": "integration"},
+             {"org_id": c.org_id, "ticket_id": result["ticket_id"]}, {"reason": "Jira issue changed"})
     return result
 
 

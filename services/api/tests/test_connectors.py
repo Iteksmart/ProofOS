@@ -12,12 +12,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app.api import connectors as api
-from app.services import cloud_inventory, servicenow
+from app.services import cloud_inventory, outbound, servicenow
 
 
 @pytest.fixture(autouse=True)
 def no_background_sync(monkeypatch):
-    monkeypatch.setattr(servicenow, "SYNC_ENABLED", False)
+    monkeypatch.setattr(outbound, "SYNC_ENABLED", False)
 
 
 def _use(monkeypatch, handler):

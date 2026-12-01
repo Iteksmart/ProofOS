@@ -6,6 +6,9 @@ outside system uses it to call ProofOS. Keep it in that system's secret store.
 
 | System | What it does | Direction |
 | --- | --- | --- |
+| Jira | Tickets become issues; status, assignee and new comments come back | Both |
+| Slack / Microsoft Teams | Alerts at or above a chosen severity and new urgent/high tickets, plus resolved notices | ProofOS → chat |
+| PagerDuty | Critical alerts trigger incidents (Events API v2); they resolve when the ProofOS alert clears | ProofOS → PagerDuty |
 | ServiceNow | Tickets become incidents; incident updates (state, priority, assignee, comments, work notes) come back | Both |
 | Terraform (HCP Terraform / Terraform Enterprise) | Run task: records every plan/apply in the proof ledger and can block applies without an approved ProofOS change | Terraform → ProofOS |
 | Ansible | Dynamic inventory from ProofOS endpoints; callback plugin records each playbook run and alerts on failed hosts | Both |
@@ -38,6 +41,28 @@ outside system uses it to call ProofOS. Keep it in that system's secret store.
 ```
 
 ProofOS ignores text it wrote itself (marked `[ProofOS]`), so updates never bounce back and forth.
+
+## Jira
+
+1. Create an API token at id.atlassian.com → Security → API tokens (for a bot account with access to the project).
+2. In ProofOS add a Jira connector: site (`https://<name>.atlassian.net`), project key, the account email and token.
+3. In Jira: **Settings → System → WebHooks → Create**. URL: `https://<your-proofos>/v1/connectors/<id>/jira/webhook?token=<inbound token>`,
+   events *Issue updated* and *Comment created*, JQL `labels = proofos`.
+
+Resolving a ticket moves the issue through any available transition into a *Done* status. Text ProofOS wrote is marked
+`[ProofOS]` and ignored when it comes back.
+
+## Slack, Microsoft Teams and PagerDuty
+
+| Service | Where to get the address or key |
+| --- | --- |
+| Slack | api.slack.com/apps → your app → Incoming Webhooks → *Add New Webhook to Workspace* |
+| Teams | In the channel: **Workflows → "Post to a channel when a webhook request is received"**; copy the URL |
+| PagerDuty | Service → Integrations → *Events API V2* → copy the integration key |
+
+**Minimum severity** defaults to *warning* for chat and *critical* for PagerDuty. Every alert path (monitors,
+thresholds, offline endpoints, Ansible failures, external alerts) is covered, and cleared alerts send a resolve.
+Use **Test** to post a test message, or for PagerDuty a test incident that resolves itself immediately.
 
 ## Terraform
 

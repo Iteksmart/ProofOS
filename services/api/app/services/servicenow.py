@@ -9,18 +9,14 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import logging
 import re
-import threading
 
 import httpx
-from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.models.models import Connector, ExternalLink, Ticket, TicketComment
 from app.services import vault
 
-log = logging.getLogger("proofos.servicenow")
 MARK = "[ProofOS]"
 STATE_TO_SN = {"open": "1", "in_progress": "2", "pending": "3", "resolved": "6", "closed": "7", "cancelled": "8"}
 STATE_FROM_SN = {"1": "open", "2": "in_progress", "3": "pending", "6": "resolved", "7": "closed", "8": "cancelled"}
@@ -128,63 +124,3 @@ def apply_inbound(db: Session, conn: Connector, payload: dict) -> dict:
             changed.append(field)
     link.synced_at = dt.datetime.now(dt.timezone.utc)
     return {"ticket_id": ticket.id, "changed": changed, "number": link.external_number}
-
-
-# ----------------------------------------------------------------------------- automatic sync
-
-def _enabled_connector(db: Session, org_id: int) -> Connector | None:
-    return db.query(Connector).filter(Connector.org_id == org_id, Connector.kind == "servicenow", Connector.enabled.is_(True)).first()
-
-
-def _sync(ticket_ids: set[int], comment_ids: set[int]) -> None:
-    from app.core.db import SessionLocal
-
-    with SessionLocal() as db:
-        for tid in ticket_ids:
-            ticket = db.get(Ticket, tid)
-            conn = _enabled_connector(db, ticket.org_id) if ticket else None
-            if not conn:
-                continue
-            try:
-                push_ticket(db, conn, ticket)
-                conn.last_status, conn.last_message, conn.last_sync_at = "ok", f"Synced ticket #{tid}", dt.datetime.now(dt.timezone.utc)
-            except Exception as exc:  # noqa: BLE001 - recorded on the connector, never breaks ticket work
-                conn.last_status, conn.last_message = "error", f"Ticket #{tid}: {type(exc).__name__}: {str(exc)[:300]}"
-            db.commit()
-        for cid in comment_ids:
-            comment = db.get(TicketComment, cid)
-            conn = _enabled_connector(db, comment.org_id) if comment else None
-            if conn:
-                try:
-                    push_comment(db, conn, comment)
-                except Exception as exc:  # noqa: BLE001
-                    conn.last_status, conn.last_message = "error", f"Comment #{cid}: {str(exc)[:300]}"
-                    db.commit()
-
-
-@event.listens_for(Session, "after_flush")
-def _collect(session, flush_context) -> None:
-    if session.info.get("servicenow_inbound"):
-        return
-    for obj in list(session.new) + list(session.dirty):
-        if isinstance(obj, Ticket) and obj.id:
-            session.info.setdefault("sn_tickets", set()).add(obj.id)
-        elif isinstance(obj, TicketComment) and obj.id and obj in session.new:
-            session.info.setdefault("sn_comments", set()).add(obj.id)
-
-
-@event.listens_for(Session, "after_commit")
-def _after_commit(session) -> None:
-    tickets, comments = session.info.pop("sn_tickets", set()), session.info.pop("sn_comments", set())
-    session.info.pop("servicenow_inbound", None)
-    if (tickets or comments) and SYNC_ENABLED:
-        threading.Thread(target=_sync, args=(tickets, comments), daemon=True, name="servicenow-sync").start()
-
-
-@event.listens_for(Session, "after_rollback")
-def _forget(session) -> None:
-    for key in ("sn_tickets", "sn_comments", "servicenow_inbound"):
-        session.info.pop(key, None)
-
-
-SYNC_ENABLED = True  # tests switch this off and call push_ticket directly

@@ -6,6 +6,15 @@ const KINDS = {
   servicenow: { name: "ServiceNow", blurb: "Tickets become incidents; incident updates come back.", fields: [
     ["instance_url", "Instance address", "https://acme.service-now.com"], ["username", "Integration user", "proofos.integration"],
     ["password", "Password", "", "password"]] },
+  jira: { name: "Jira", blurb: "Tickets become Jira issues; status, assignee and comments come back.", fields: [
+    ["site_url", "Jira site", "https://acme.atlassian.net"], ["project_key", "Project key", "OPS"], ["email", "Account email", "bot@acme.com"],
+    ["api_token", "API token", "", "password"], ["issue_type", "Issue type (optional)", "Task"]] },
+  slack: { name: "Slack", blurb: "Alerts and urgent tickets posted to a channel, with resolved notices.", fields: [
+    ["webhook_url", "Incoming webhook URL", "https://hooks.slack.com/services/...", "password"], ["min_severity", "Minimum severity (info, warning, critical)", "warning"]] },
+  teams: { name: "Microsoft Teams", blurb: "Alerts and urgent tickets as cards in a channel (Workflows webhook).", fields: [
+    ["webhook_url", "Workflows webhook URL", "https://...logic.azure.com/...", "password"], ["min_severity", "Minimum severity", "warning"]] },
+  pagerduty: { name: "PagerDuty", blurb: "Critical alerts page on-call; incidents resolve when the alert clears.", fields: [
+    ["routing_key", "Events API v2 integration key", "32 characters", "password"], ["min_severity", "Minimum severity", "critical"]] },
   terraform: { name: "Terraform", blurb: "Run task: records every plan and apply, and can block applies without an approved change.", fields: [
     ["require_approved_change", "Block applies without an approved ProofOS change", "", "checkbox"]] },
   ansible: { name: "Ansible", blurb: "Dynamic inventory from your endpoints, and a signed record of every playbook run.", fields: [] },
@@ -50,7 +59,7 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
   return (
     <section className="card ops-section connectors" aria-label="Connectors">
       <div className="ops-toolbar"><div><h2 className="ops-section-title">Connectors</h2>
-        <p className="ops-muted">Connect ServiceNow, Terraform, Ansible and your cloud accounts. Credentials are encrypted; cloud access is read-only.</p></div></div>
+        <p className="ops-muted">Connect ServiceNow, Jira, Slack, Teams, PagerDuty, Terraform, Ansible and your cloud accounts. Credentials are encrypted; cloud access is read-only.</p></div></div>
       {note && <p className="ops-note" role="status">{note}</p>}
       {created && <div className="card ops-credential" role="status">
         <div className="ops-toolbar"><strong>{created.name} connected. Copy this token now; it is shown once.</strong><button className="ops-button" onClick={() => setCreated(null)}>Done</button></div>
@@ -67,7 +76,7 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
           ? <label key={key} className="check-inline"><input type="checkbox" checked={!!form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.checked })} />{label}</label>
           : type === "textarea"
             ? <label key={key} className="field" style={{ gridColumn: "1 / -1" }}><span>{label}</span><textarea className="field-input mono" rows={5} required placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
-            : <label key={key} className="field"><span>{label}</span><input className="field-input" type={type || "text"} autoComplete="off" required={key !== "regions"} placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}
+            : <label key={key} className="field"><span>{label}</span><input className="field-input" type={type || "text"} autoComplete="off" required={!["regions", "issue_type", "min_severity"].includes(key)} placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}
         <span className="ops-head-actions" style={{ gridColumn: "1 / -1" }}><button className="ops-button primary" type="submit">Connect</button><button className="ops-button" type="button" onClick={() => setKind("")}>Cancel</button></span>
       </form>}
       {rows.length ? <DataTable columns={["Connector", "Status", "Last activity", ""]}>
@@ -76,8 +85,8 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
           <td><Status tone={c.last_status === "ok" ? "good" : c.last_status === "error" ? "bad" : "neutral"}>{c.last_status === "never" ? "not used yet" : c.last_status}</Status></td>
           <td><small title={when(c.last_sync_at)}>{c.last_message || "—"}{c.last_sync_at ? ` · ${relative(c.last_sync_at)}` : ""}</small></td>
           <td className="row-actions">{canWrite && <>
-            {["servicenow", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "test")}>Test</button>}
-            {["servicenow", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : c.kind === "servicenow" ? "Push open tickets" : "Import instances"}</button>}
+            {["servicenow", "jira", "slack", "teams", "pagerduty", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "test")}>Test</button>}
+            {["servicenow", "jira", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : ["servicenow", "jira"].includes(c.kind) ? "Push open tickets" : "Import instances"}</button>}
             <button className="ops-link danger" onClick={() => remove(c)}>Remove</button></>}</td>
         </tr>)}
       </DataTable> : !kind && <Empty title="No connectors yet">Choose a system above to connect it.</Empty>}
