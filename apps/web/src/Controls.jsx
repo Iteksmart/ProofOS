@@ -482,3 +482,42 @@ export function DashboardsPage({ api, canWrite }) {
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* First-run setup guide                                               */
+/* ------------------------------------------------------------------ */
+
+export function SetupGuide({ api, devices, customers, users, onNavigate }) {
+  const [extra, setExtra] = useState({ monitors: 0, connections: 0 });
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem("proofos_setup_hidden") === "1"; } catch { return false; } });
+  useEffect(() => {
+    Promise.all([api("/v1/monitor/definitions").catch(() => []), api("/v1/integrations/connections").catch(() => [])])
+      .then(([m, i]) => setExtra({ monitors: Array.isArray(m) ? m.length : 0, connections: Array.isArray(i) ? i.length : 0 }));
+  }, [devices.length]);
+  const steps = [
+    ["devices", "Register your first endpoint", "Give a server or laptop an identity in ProofOS.", devices.length > 0],
+    ["devices", "Install the agent", "Open the endpoint and choose Get install command.", devices.some((d) => d.agent_version)],
+    ["monitor", "Add a monitor", "Ping, port, HTTP or SNMP check, with alerts on failure.", extra.monitors > 0],
+    ["integrations", "Connect alerts and data", "Slack, email, webhooks or an OpenTelemetry collector.", extra.connections > 0],
+    ["admin", "Invite a teammate", "A second admin or manager also enables approvals.", (users || []).length > 1],
+    ["customers", "Add your first customer", "Group endpoints, tickets and billing by client.", (customers || []).length > 0],
+  ];
+  const done = steps.filter((s) => s[3]).length;
+  if (hidden || done === steps.length) return null;
+  const next = steps.find((s) => !s[3]);
+  return (
+    <section className="card setup-guide" aria-label="Setup guide">
+      <div className="ops-toolbar">
+        <div><p className="ops-eyebrow">Get started</p><h2>Set up ProofOS in about ten minutes</h2>
+          <p className="ops-muted">{done} of {steps.length} done. Next: {next[1].toLowerCase()}.</p></div>
+        <button className="ops-link" onClick={() => { setHidden(true); try { localStorage.setItem("proofos_setup_hidden", "1"); } catch { /* private mode */ } }}>Hide guide</button>
+      </div>
+      <div className="setup-progress" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}><i style={{ width: `${(done / steps.length) * 100}%` }} /></div>
+      <ol className="setup-steps">{steps.map(([view, title, hint, ok], i) => <li key={title} className={ok ? "done" : next[1] === title ? "next" : ""}>
+        <span className="setup-mark" aria-hidden="true">{ok ? "✓" : i + 1}</span>
+        <span><strong>{title}</strong><small>{hint}</small></span>
+        {!ok && <button className={next[1] === title ? "ops-button primary" : "ops-button"} onClick={() => onNavigate(view)}>{next[1] === title ? "Start" : "Go"}</button>}
+      </li>)}</ol>
+    </section>
+  );
+}

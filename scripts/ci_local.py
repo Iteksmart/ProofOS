@@ -74,6 +74,12 @@ def migration_check() -> tuple[bool, str]:
     return True, "upgrade, check, downgrade and re-upgrade passed"
 
 
+def _all(results) -> tuple[bool, str]:
+    """Run several checks; pass only if every one passes."""
+    results = list(results)
+    return all(ok for ok, _ in results), " | ".join(detail.splitlines()[-1] if detail else "" for _, detail in results)
+
+
 GATES = {
     "secrets": secret_scan,
     "migrations": migration_check,
@@ -84,9 +90,13 @@ GATES = {
     "agent-build": lambda: run([PY, "apps/agent/build.py", "--check"], ROOT),
     "web-build": lambda: run([NPM, "run", "build", "--workspace", "@proofos/web"], ROOT),
     "web-unit": lambda: run([NPM, "test", "--workspace", "@proofos/web"], ROOT),
+    # Lock files are exact pins (Linux container builds), so they are checked as listed, without installing.
+    "pip-audit-locks": lambda: _all(run([PY, "-m", "pip_audit", "--no-deps", "--disable-pip", "-r", lock], ROOT)
+                                    for lock in ("services/api/requirements.lock", "services/proof/requirements.lock")),
     "pip-audit": lambda: run([PY, "-m", "pip_audit", "-r", "services/api/requirements.txt", "-r", "apps/agent/requirements.txt",
                               "-r", "services/proof/requirements.txt", "-r", "packages/mcp/requirements.txt"], ROOT),
     "npm-audit": lambda: run([NPM, "audit", "--omit=dev"], ROOT),
+    "sbom": lambda: run([PY, "scripts/sbom.py", "--check"], ROOT),
     "e2e": lambda: run([NPX, "playwright", "test"], ROOT / "apps" / "web", timeout=3600),
 }
 DEFAULT = [g for g in GATES if g != "e2e"]

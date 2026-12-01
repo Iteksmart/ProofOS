@@ -35,7 +35,7 @@ test("topology, telemetry and privileged access work end to end", async ({ page,
   expect(logs.status()).toBe(202);
 
   await page.goto("/");
-  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); }, auth);
+  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); localStorage.setItem("proofos_nav_all", "1"); }, auth);
   await page.reload();
   await page.setViewportSize({ width: 1440, height: 1000 });
   const nav = (name) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first();

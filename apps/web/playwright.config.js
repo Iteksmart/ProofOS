@@ -17,6 +17,8 @@ export default defineConfig({
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     reducedMotion: "reduce",
+    // Tests reach every view from the sidebar, so show all tools (users start with the everyday set).
+    storageState: { cookies: [], origins: [{ origin: process.env.PROOFOS_E2E_WEB_URL, localStorage: [{ name: "proofos_nav_all", value: "1" }] }] },
   },
   webServer: [
     {

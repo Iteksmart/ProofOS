@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { deviceStatus, relative, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
 import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, TelemetryChart } from "./Operations";
 import CommandMenu from "./CommandMenu";
@@ -8,7 +9,7 @@ import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, Thresholds
 import { BillingPage, CustomersPage, TicketAssist } from "./Psa";
 import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
-import { ChangesPage, DashboardsPage, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
+import { ChangesPage, DashboardsPage, SetupGuide, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -278,6 +279,7 @@ export default function App() {
   const [vms, setVms] = useState([]);
   const [newVm, setNewVm] = useState({ name: "", host_id: "", hypervisor: "hyper-v", vcpu: "", memory_mb: "" });
   const [remoteSession, setRemoteSession] = useState(null);
+  const [showAllNav, setShowAllNav] = useState(() => { try { return localStorage.getItem("proofos_nav_all") === "1"; } catch { return false; } });
   const [patches, setPatches] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [newPatch, setNewPatch] = useState({ name: "", device_id: "", category: "security", severity: "moderate", available_version: "" });
@@ -889,6 +891,12 @@ export default function App() {
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
+  // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
+  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "scripts", "dashboards", "telemetry",
+    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin"]);
+  const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
+  const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
+    .filter((g) => g.items.length);
   const emptyWorkspace = devices.length === 0 && tickets.length === 0;
   const claims = tokenClaims(authToken);
   const canWrite = ["admin", "manager"].includes(claims.role);
@@ -949,10 +957,12 @@ export default function App() {
       <div className="lg:flex lg:items-start">
         <aside aria-label="Main navigation" className="sidebar hidden lg:flex lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto px-3 py-5">
           <div className="sidebar-workspace"><span>{orgName.slice(0, 1).toUpperCase()}</span><div><strong>{orgName}</strong><small>Operations workspace</small></div></div>
-          {navGroups.map((group) => <section key={group.label} className="mb-5">
+          {sidebarGroups.map((group) => <section key={group.label} className="mb-5">
             <h2 className="nav-label px-3">{group.label}</h2>
             <div className="grid gap-0.5">{group.items.map(([id, label]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)} className={`nav-pill w-full px-3 py-2 text-left text-[13.5px] ${view === id ? "active" : ""}`}><Icon name={id} />{label}</button>)}</div>
           </section>)}
+          <button className="nav-more" aria-expanded={showAllNav} onClick={() => { const next = !showAllNav; setShowAllNav(next); try { localStorage.setItem("proofos_nav_all", next ? "1" : "0"); } catch { /* private mode */ } }}>
+            {showAllNav ? "Show fewer tools" : `All tools (${hiddenCount} more)`}</button>
           <div className="sidebar-footer"><Icon name="proof" /><span>Accountable by design<small>ProofOS · Detect. Act. Prove.</small></span></div>
         </aside>
         <div className="min-w-0 flex-1">
@@ -973,6 +983,7 @@ export default function App() {
         {view === "customers" && <CustomersPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} onChanged={() => { load(); loadCustomers(); }} />}
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
+        {view === "dash" && canWrite && <SetupGuide api={api} devices={devices} customers={customers} users={users} onNavigate={setView} />}
         {view === "dash" && (
           <>
             <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus"><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{alerts.filter((a) => !a.acked).length + approvals.filter((a) => a.status === "pending").length}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("monitor")}><span>Open alerts</span><strong>{alerts.filter((a) => !a.acked).length} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Awaiting approval</span><strong>{approvals.filter((a) => a.status === "pending").length} <small>↗</small></strong></button></div></div></section>
@@ -1178,16 +1189,21 @@ export default function App() {
             )}
             {selDevice && (
               <Panel title={`Device · ${selDevice.hostname}`} onClose={() => setSelDevice(null)}>
-                <div className="rounded-lg border border-violet-500/20 bg-violet-500/5 px-3 py-2 mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="device-hero">
                   <div>
-                    <div className="text-xs font-semibold text-violet-200">Device command center</div>
-                    <div className="text-xs text-slate-400">Live agent telemetry, patch posture, and controlled remote operations.</div>
+                    <strong>{selDevice.hostname}</strong>
+                    <span>{[selDevice.os, selDevice.ip, selDevice.device_type].filter(Boolean).join(" · ")}</span>
                   </div>
-                  <HealthPill status={selDevice.status} />
+                  <HealthPill status={deviceStatus(selDevice)} />
                 </div>
+                {!selDevice.agent_version && <div className="setup-callout" role="status">
+                  <div><strong>Install the agent to bring this endpoint to life.</strong>
+                    <span>Until it checks in, there is no health data, and the terminal and remote desktop are unavailable. Commands you queue now run when it connects.</span></div>
+                  {canWrite && <button className="ops-button primary" onClick={() => { if (!window.confirm(`Create a new install command for ${selDevice.hostname}? It replaces any earlier one.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); window.scrollTo({ top: 0, behavior: "smooth" }); }, "Install command ready at the top of the page."); }}>Get install command</button>}
+                </div>}
                 <div className="device-status-strip">
                   <div><span>Open alerts</span><strong>{alertsByDevice[selDevice.id] ? <span className="alert-counts"><span className="critical">{alertsByDevice[selDevice.id].critical} critical</span><span className="warning">{alertsByDevice[selDevice.id].warning} warning</span></span> : "None"}</strong></div>
-                  <div><span>Last seen</span><strong>{selDevice.last_seen ? new Date(selDevice.last_seen).toLocaleString() : "Never"}</strong></div>
+                  <div><span>Last seen</span><strong title={fmtWhen(selDevice.last_seen)}>{selDevice.agent_version ? relative(selDevice.last_seen) : "Never"}</strong></div>
                   <div><span>Pending patches</span><strong>{patchesByDevice[selDevice.id] ? `${patchesByDevice[selDevice.id].pending}${patchesByDevice[selDevice.id].critical ? ` (${patchesByDevice[selDevice.id].critical} critical)` : ""}` : "None reported"}</strong></div>
                   <div><span>Agent</span><strong>{selDevice.agent_version || "Not installed"}</strong></div>
                   <div><span>Reboot</span><strong className={selDevice.reboot_required ? "text-warn" : ""}>{selDevice.reboot_required ? "Required" : "Not required"}</strong></div>
@@ -1208,15 +1224,15 @@ export default function App() {
                   <div><span className="text-slate-500">Type</span><div>{selDevice.device_type || "—"}</div></div>
                   <div><span className="text-slate-500">OS</span><div>{selDevice.os || "—"}</div></div>
                   <div><span className="text-slate-500">IP</span><div>{selDevice.ip || "—"}</div></div>
-                  <div><span className="text-slate-500">Status</span><div><HealthPill status={selDevice.status} /></div></div>
-                  <div><span className="text-slate-500">Last seen</span><div className="text-xs">{selDevice.last_seen || "—"}</div></div>
+                  <div><span className="text-slate-500">Status</span><div><HealthPill status={deviceStatus(selDevice)} /></div></div>
+                  <div><span className="text-slate-500">Last seen</span><div className="text-xs">{selDevice.agent_version ? `${fmtWhen(selDevice.last_seen)} (${relative(selDevice.last_seen)})` : "Never — no agent yet"}</div></div>
                 </div>
                 {(devicePanelTab === "overview" || devicePanelTab === "monitoring") && <TelemetryChart metrics={deviceMetrics} />}
                 {devicePanelTab === "monitoring" && <div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Telemetry history (CPU/Disk/Mem %)</h3>
                   {deviceMetrics.length === 0 ? <p className="text-sm text-slate-500">No heartbeats yet.</p> : (
                     <ul className="text-xs divide-y divide-slate-800 max-h-48 overflow-auto">
-                      {deviceMetrics.slice(0, 20).map((m) => <li key={m.id} className="py-1 flex justify-between"><span>{m.created_at}</span><span>CPU {Number(m.cpu).toFixed(0)} · Disk {Number(m.disk).toFixed(0)} · Mem {Number(m.mem).toFixed(0)}</span></li>)}
+                      {deviceMetrics.slice(0, 20).map((m) => <li key={m.id} className="py-1 flex justify-between"><span>{fmtWhen(m.created_at)}</span><span>CPU {Number(m.cpu).toFixed(0)} · Disk {Number(m.disk).toFixed(0)} · Mem {Number(m.mem).toFixed(0)}</span></li>)}
                     </ul>
                   )}
                 </div>}
@@ -1233,9 +1249,9 @@ export default function App() {
                 {devicePanelTab === "operations" && <><div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
                   <CommandConsole api={api} device={selDevice} canWrite={canWrite} />
-                  <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />
+                  {selDevice.agent_version && <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />}
                   <Diagnostics api={api} device={selDevice} canWrite={canWrite} />
-                  <RemoteDesktop api={api} device={selDevice} canWrite={canWrite} isAdmin={["admin", "manager"].includes(claims?.role)} />
+                  {selDevice.agent_version && <RemoteDesktop api={api} device={selDevice} canWrite={canWrite} isAdmin={["admin", "manager"].includes(claims?.role)} />}
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
                   <button className="text-xs text-sky-400 hover:underline" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
@@ -1286,8 +1302,8 @@ export default function App() {
                   <td className="pl-4 py-3 w-8" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${d.hostname}`} checked={selectedIds.has(d.id)} onChange={(e) => { const next = new Set(selectedIds); if (e.target.checked) next.add(d.id); else next.delete(d.id); setSelectedIds(next); }} /></td>
                   <td className="px-4 py-3"><button className="device-hostname" onClick={(e) => { e.stopPropagation(); openDevice(d.id); }}><span className="device-avatar"><Icon name="devices" /></span><span>{d.hostname}<small>{customers.find((c) => c.id === d.customer_id)?.name || `Endpoint #${d.id}`}{d.reboot_required ? " · reboot required" : ""}</small></span></button></td>
                   <td className="px-4 py-3 text-xs text-slate-400">{(d.device_type || "workstation").replace("_", " ")}</td>
-                  <td className="px-4 py-3 text-slate-400">{d.os} · {d.ip}</td>
-                  <td className="px-4 py-3"><HealthPill status={d.status} /></td>
+                  <td className="px-4 py-3 text-slate-400">{[d.os, d.ip].filter(Boolean).join(" · ") || "—"}</td>
+                  <td className="px-4 py-3"><HealthPill status={deviceStatus(d)} /></td>
                   <td className="px-4 py-3">{alertsByDevice[d.id] ? <span className="alert-counts">{alertsByDevice[d.id].critical > 0 && <span className="critical" title="Unacknowledged critical alerts">{alertsByDevice[d.id].critical}</span>}{alertsByDevice[d.id].warning > 0 && <span className="warning" title="Unacknowledged warnings">{alertsByDevice[d.id].warning}</span>}</span> : <span className="text-slate-600">—</span>}</td>
                   <td className="px-4 py-3">{patchesByDevice[d.id] ? <span className="alert-counts">{patchesByDevice[d.id].critical > 0 && <span className="critical" title="Critical patches pending">{patchesByDevice[d.id].critical} critical</span>}<span className="warning" title="All pending or failed patches">{patchesByDevice[d.id].pending}</span></span> : <span className="text-slate-600">—</span>}</td>
                   <td className="px-4 py-3">{Number(d.cpu || 0).toFixed(0)}%</td>
@@ -1351,7 +1367,7 @@ export default function App() {
                       {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   </Field>}
-                  <div><span className="text-slate-500">SLA due</span><div className="text-sm">{isBreached(selTicket) ? <span className="text-red-400">breached · {selTicket.due_at}</span> : (selTicket.due_at || "—")}</div></div>
+                  <div><span className="text-slate-500">SLA due</span><div className="text-sm">{isBreached(selTicket) ? <span className="text-red-400">breached {relative(selTicket.due_at)}</span> : selTicket.due_at ? `${fmtWhen(selTicket.due_at)} (${relative(selTicket.due_at)})` : "—"}</div></div>
                 </div>
                 <TicketAssist api={api} ticketId={selTicket.id} onUseReply={(text) => setCommentText(text)} />
                 <KnowledgeSuggestions api={api} ticketId={selTicket.id} canEdit={!["viewer", "auditor"].includes(claims.role)} />
@@ -1361,7 +1377,7 @@ export default function App() {
                     {comments.length === 0 && <p className="text-xs text-slate-500">No comments.</p>}
                     {comments.map((c) => (
                       <div key={c.id} className="text-sm bg-slate-950 border border-slate-800 rounded p-2">
-                        <div className="text-xs text-slate-500">{c.author || "unknown"} · {c.created_at} · {c.public ? <span className="text-emerald-400">visible to customer</span> : "internal note"}</div>
+                        <div className="text-xs text-slate-500">{c.author || "unknown"} · {fmtWhen(c.created_at)} · {c.public ? <span className="text-emerald-400">visible to customer</span> : "internal note"}</div>
                         <div>{c.body}</div>
                       </div>
                     ))}
@@ -1388,7 +1404,7 @@ export default function App() {
                   <td className="px-4 py-3">{t.status}</td>
                   <td className="px-4 py-3"><HealthPill status={t.severity} /></td>
                   <td className="px-4 py-3">{t.priority}</td>
-                  <td className="px-4 py-3 text-xs">{t.due_at ? (isBreached(t) ? <span className="text-red-400">breached · {t.due_at}</span> : <span className="text-slate-500">{t.due_at}</span>) : "—"}</td>
+                  <td className="px-4 py-3 text-xs">{t.due_at ? (isBreached(t) ? <span className="text-red-400">breached {relative(t.due_at)}</span> : <span className="text-slate-500" title={fmtWhen(t.due_at)}>due {relative(t.due_at)}</span>) : "—"}</td>
                   <td className="px-4 py-3 flex gap-2 text-xs">
                     {t.status === "open" && <button className="text-sky-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${t.id}`, { method: "PATCH", body: JSON.stringify({ status: "in_progress" }) }); load(); })}>Start</button>}
                     {["open", "in_progress", "pending"].includes(t.status) && <button className="text-violet-400 hover:underline" onClick={() => runAction(async () => { await api(`/v1/tickets/${t.id}/close`, { method: "POST", body: "{}" }); load(); })}>Close</button>}
@@ -1735,7 +1751,7 @@ export default function App() {
                   <td className="px-4 py-3 text-slate-500">#{a.id}</td>
                   <td className="px-4 py-3">{a.kind}</td>
                   <td className="px-4 py-3">{a.score}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{a.created_at}</td>
+                  <td className="px-4 py-3 text-xs text-slate-500">{fmtWhen(a.created_at)}</td>
                   <td className="px-4 py-3"><button className="text-sky-400 text-xs hover:underline" onClick={() => downloadPdf(a.id)}>PDF</button></td>
                 </tr>
               ))}
@@ -1895,7 +1911,7 @@ export default function App() {
                   <td className="px-4 py-3">{e.minutes}</td>
                   <td className="px-4 py-3">{e.notes}</td>
                   <td className="px-4 py-3">{e.billable ? "yes" : "no"}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{e.created_at}</td>
+                  <td className="px-4 py-3 text-xs text-slate-500">{fmtWhen(e.created_at)}</td>
                 </tr>
               ))}
             </Table>

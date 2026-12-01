@@ -12,7 +12,7 @@
 | Unauthenticated first-run backdoor | Production defaults `ALLOW_BOOTSTRAP` to false; when enabled, bootstrap can only create a new workspace name and can never mint a token for an existing workspace. |
 | Agent endpoints open to anyone | Agent requests require the matching per-device secret; the shared token is accepted only for legacy devices without a device secret. |
 | Cross-tenant proof leakage | Proof records carry `org_id`; list/chain/verify are org-scoped. |
-| Login brute-force | In-process sliding-window limiter (10/min/ASGI peer); raw forwarded headers are not trusted. Use a trusted proxy and shared limiter when scaling horizontally. |
+| Login brute-force | Sliding-window limiter (10/min per client), shared by every API process through Redis when `PROOFOS_PUSH_BACKEND=redis`; raw forwarded headers are not trusted. |
 | Cross-tenant WebSocket event leak | Every live event is filtered by the JWT organization claim; organization-less events are not sent to tenant feeds. |
 | Clickjacking / MIME sniffing / referrer leak | Security headers (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, HSTS in prod). |
 | XSS → token theft | JWT in `localStorage` is a tradeoff (see residual risks); CSP is applied via nginx (`apps/web/nginx.conf`). |

@@ -1,7 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements.lock ./
+# requirements.lock pins every package (direct and indirect) to the versions that were tested.
+RUN pip install --no-cache-dir -r requirements.txt -c requirements.lock
 COPY app ./app
 RUN useradd --create-home --shell /usr/sbin/nologin appuser
 USER appuser

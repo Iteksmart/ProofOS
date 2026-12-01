@@ -13,7 +13,7 @@ test("customers, billing, thresholds, patch policies and the ticket assistant", 
   await request.post(`${API}/v1/patches`, { headers, data: { org_id: orgId, device_id: device.id, name: "Security update (KB5099999)", severity: "critical", category: "security" } });
 
   await page.goto("/");
-  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); }, auth);
+  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); localStorage.setItem("proofos_nav_all", "1"); }, auth);
   await page.reload();
   await page.setViewportSize({ width: 1440, height: 1000 });
   const nav = (name) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();

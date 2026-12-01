@@ -23,9 +23,9 @@ the development host. They are not a benchmark or a customer survey.
 | Logs, metrics and traces | **8** | 7 → 8 (dashboards, ClickHouse, real collector) |
 | Device posture / zero trust | **7** | — |
 | AI troubleshooting and remediation | **7** | — |
-| Ease of use | **7** | — |
-| Scale, maturity, certifications | **4** | 3 → 4 (multi-process, 10,000-device test) |
-| **Average** | **8.0** | 7.5 → 8.0 |
+| Ease of use | **8** | 7 → 8 (setup guide, shorter sidebar, honest device states) |
+| Scale, maturity, certifications | **5** | 3 → 5 (multi-process, 10,000-device test, SBOM, locked builds, SOC 2 map) |
+| **Average** | **8.0** | 7.5 → 8.0 (recalculated across all 12 areas) |
 
 ## Endpoint management and RMM
 
@@ -131,11 +131,11 @@ the development host. They are not a benchmark or a customer survey.
 | --- | :-: | --- |
 | Backups, PITR, offsite B2 with retention lock | 8 | Automate a monthly restore drill with a published result. |
 | Load and scale | 6 | Four API processes share agent connections, live events, rate limits and one scheduler leader through Redis. 10,000-device test passed with zero errors on this PC. Next: a server-class run, PostgreSQL replica and failover, ClickHouse for telemetry. |
-| CI gates (12 local gates) | 7 | GitHub Actions still blocked by billing; run the same gates in CI once unblocked. |
+| CI gates (14 local gates) | 8 | Adds lock-file audits and SBOM generation. GitHub Actions still blocked by billing; run the same gates in CI once unblocked. |
 | Integrations and MCP registry | 7 | Slack/Teams apps, Jira and PagerDuty two-way sync. |
 | Search and command menu | 7 | Search across telemetry and proof records too. |
-| Ease of use | 7 | Move older views (Tickets, Monitor) onto the shared layout; add a first-run wizard; run five user tests. |
-| Certifications and customers | 1 | No SOC 2 report, no paying customers yet. Not solvable in code: needs an auditor, a security programme with owners, and design partners. |
+| Ease of use | 8 | First-run setup guide (6 steps, progress, hideable); sidebar cut from 35 to 18 everyday tools with "All tools" one click away; endpoints show "awaiting agent" instead of a false "online"; install-the-agent prompt replaces tools that cannot work yet; readable dates and relative SLA times. For 9: move Tickets and older admin views onto the shared components, and watch five real users set up a workspace. |
+| Certifications and customers | 2 | Security policy with private vulnerability reporting (`SECURITY.md`), CycloneDX SBOM, exact-version lock files for every deployed service, SOC 2 readiness map (`docs/SOC2_READINESS.md`). Still no audit or customers: needs an auditor, named owners and design partners. |
 
 ## Load test — 30 November 2026
 

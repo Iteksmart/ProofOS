@@ -11,7 +11,7 @@ test("command console streams agent output live and can cancel a running command
   const agent = { "X-Agent-Token": device.device_secret };
 
   await page.goto("/");
-  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); }, auth);
+  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); localStorage.setItem("proofos_nav_all", "1"); }, auth);
   await page.reload();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("button", { name: "Devices", exact: true }).filter({ visible: true }).first().click();
@@ -70,7 +70,7 @@ test("agents page shows fleet health and runs one command on many nodes", async 
   await make("FLEET-NEW-01", null);
 
   await page.goto("/");
-  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); }, auth);
+  await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); localStorage.setItem("proofos_nav_all", "1"); }, auth);
   await page.reload();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("button", { name: "Agents", exact: true }).filter({ visible: true }).first().click();
