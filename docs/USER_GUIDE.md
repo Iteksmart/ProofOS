@@ -86,22 +86,27 @@ themselves off as you complete them. Choose **Hide guide** to dismiss it.
 
 Run the install command on the endpoint as an administrator.
 
-**Windows (PowerShell as Administrator):**
+**Windows:** right-click PowerShell and choose **Run as administrator** (a normal window cannot install a
+service; the command stops and says so). The agent is saved in `C:\ProgramData\ProofOS`, whatever folder the
+window opens in.
 
 ```
-Invoke-WebRequest <your-proofos>/v1/agent/download -OutFile proofos-agent.pyz
+$a = "$env:ProgramData\ProofOS\proofos-agent.pyz"
+New-Item -ItemType Directory -Force -Path (Split-Path $a) | Out-Null
+Invoke-WebRequest <your-proofos>/v1/agent/download -OutFile $a -UseBasicParsing
 py -m pip install httpx psutil websockets cryptography
-py proofos-agent.pyz enroll --api <your-proofos> --device-id <id> --token <secret>
-py proofos-agent.pyz install-service
+py $a enroll --api <your-proofos> --device-id <id> --token <secret>
+py $a install-service
 ```
 
-**Linux or macOS:**
+**Linux or macOS** (saved in `/opt/proofos`):
 
 ```
-curl -fsSL <your-proofos>/v1/agent/download -o proofos-agent.pyz
+sudo mkdir -p /opt/proofos
+sudo curl -fsSL <your-proofos>/v1/agent/download -o /opt/proofos/proofos-agent.pyz
 sudo python3 -m pip install httpx psutil websockets cryptography
-sudo python3 proofos-agent.pyz enroll --api <your-proofos> --device-id <id> --token <secret>
-sudo python3 proofos-agent.pyz install-service
+sudo python3 /opt/proofos/proofos-agent.pyz enroll --api <your-proofos> --device-id <id> --token <secret>
+sudo python3 /opt/proofos/proofos-agent.pyz install-service
 ```
 
 Copy the exact command from ProofOS rather than typing it; it already contains your

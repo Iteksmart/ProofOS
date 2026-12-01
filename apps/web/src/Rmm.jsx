@@ -150,12 +150,19 @@ export function AgentInstall({ apiBase, device }) {
   const [os, setOs] = useState(/windows/i.test(device.os || "") ? "windows" : /mac/i.test(device.os || "") ? "macos" : "linux");
   const enroll = `enroll --api ${api} --device-id ${device.id} --token ${device.device_secret}${key ? ` --server-key ${key}` : ""}`;
   const deps = "httpx psutil websockets cryptography";
-  const posix = `curl -fsSL ${api}/v1/agent/download -o proofos-agent.pyz && sudo python3 -m pip install ${deps} && sudo python3 proofos-agent.pyz ${enroll} && sudo python3 proofos-agent.pyz install-service`;
-  const commands = {
-    linux: posix,
-    macos: posix,
-    windows: `Invoke-WebRequest ${api}/v1/agent/download -OutFile proofos-agent.pyz; py -m pip install ${deps}; py proofos-agent.pyz ${enroll}; py proofos-agent.pyz install-service`,
-  };
+  // Fixed folders, never the current one (an admin shell starts in a protected folder such as C:\Windows\System32).
+  const posix = `sudo mkdir -p /opt/proofos && sudo curl -fsSL ${api}/v1/agent/download -o /opt/proofos/proofos-agent.pyz && sudo python3 -m pip install ${deps} && sudo python3 /opt/proofos/proofos-agent.pyz ${enroll} && sudo python3 /opt/proofos/proofos-agent.pyz install-service`;
+  // Windows: must be an elevated PowerShell; packages go machine-wide because the agent service runs as SYSTEM.
+  const windows = [
+    "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Error 'Open PowerShell with Run as administrator, then paste this again.'; return }",
+    "$a = \"$env:ProgramData\\ProofOS\\proofos-agent.pyz\"",
+    "New-Item -ItemType Directory -Force -Path (Split-Path $a) | Out-Null",
+    `Invoke-WebRequest ${api}/v1/agent/download -OutFile $a -UseBasicParsing`,
+    `py -m pip install ${deps}`,
+    `py $a ${enroll}`,
+    "py $a install-service",
+  ].join("; ");
+  const commands = { linux: posix, macos: posix, windows };
   const [copied, setCopied] = useState(false);
   return (
     <div className="agent-install">
