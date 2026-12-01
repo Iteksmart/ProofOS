@@ -9,7 +9,9 @@ Last checked: 1 December 2026.
 ## Done
 
 - [x] Plans and prices: Community (free, 25 endpoints), Essentials $3, Professional $5, Assured $7.50 per endpoint per month; $99 minimum; volume discounts; annual = 10 months; 5% renewal cap.
-- [x] Endpoint counting: usage banner near the limit; registering past the limit opens the upgrade window.
+- [x] Endpoint counting: usage banner near the limit; on Community, registering past 25 opens the upgrade window.
+- [x] **Billing grows with endpoints**: on a paid plan, an endpoint registered beyond the subscription raises the Stripe subscription (same quote rules, prorated, monthly or yearly kept) and is recorded as `plan.endpoints_added`. If Stripe refuses, the upgrade prompt appears instead. Subscriptions are never lowered automatically. The Stripe key has Subscriptions write for this.
+- [x] **Production mode** (`ENV=production`): every production check passes (strong JWT secret, full 64-character proof seed with the same signing key, random agent token, 48-character PostgreSQL and ClickHouse passwords in `infra/.env`, HTTPS web, CORS and Google redirect addresses). Existing proof records still verify.
 - [x] Upgrade window: price for the customer's endpoint count, monthly or yearly; Stripe hosted checkout (or an upgrade request when payment is off).
 - [x] Stripe handling in ProofOS: checkout sessions, signed webhooks (5-minute replay window), plan change on payment, past-due flag on a failed card, back to Community on cancellation. Every step is a signed proof record.
 - [x] Stripe products in the live itechsmart.dev account: Essentials `prod_Vj9VLcld6oRdvk`, Professional `prod_Vj9VodPJ1K3W5X`, Assured `prod_Vj9VT36wlhDtGx`, each with monthly and yearly per-endpoint prices.
@@ -33,10 +35,10 @@ Last checked: 1 December 2026.
 4. ~~Hosted defaults~~ Done (`PROOFOS_DEFAULT_PLAN=community`, platform admin set).
 5. **Email.** Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` so password resets and customer portal sign-in links can be sent.
 6. **Stripe account details.** The legal entity reads as a sole proprietorship, "Insight Warehouse". Make sure it matches the company selling ProofOS. Consider turning on Stripe Tax (prices are set tax-exclusive) and the Customer Portal so customers can change cards and cancel themselves.
-7. **Passwords.** Replace development defaults: `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD`, `JWT_SECRET`, and the suite's `LICENSE_SERVER_SECRET_KEY` and Postgres fallback password.
+7. **Passwords.** ProofOS done (PostgreSQL, ClickHouse, JWT). Still to do: the suite's `LICENSE_SERVER_SECRET_KEY` and Postgres fallback password. If Google sign-in is used, add `https://proofos.itechsmart.dev/v1/sso/google/callback` as a redirect URI in Google Cloud.
 8. **Back up the license signing key** `D:/itechsmart-rebuild/license-server/license-signing.key` to offline storage.
 9. **Legal pages.** Terms of service, privacy policy, data processing agreement and a refund policy, linked from sign-up and checkout.
-10. **Rehearse a sale.** With a real card for one endpoint: sign up, add 26 endpoints, pay, confirm the plan changes and a license appears under Admin → Plan, then cancel in Stripe and confirm the workspace returns to Community. Refund the charge.
+10. **Rehearse a sale.** With a real card for one endpoint: sign up, add 26 endpoints, pay, confirm the plan changes and a license appears under Admin → Plan, add one more endpoint and confirm Stripe shows the prorated increase, then cancel in Stripe and confirm the workspace returns to Community. Refund the charge.
 
 ## Connector secrets you add when you connect each service
 

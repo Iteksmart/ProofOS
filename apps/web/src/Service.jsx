@@ -322,6 +322,14 @@ export function UsageBanner({ api, devices }) {
   if (!plan || !plan.endpoint_limit) return null;
   const left = plan.endpoint_limit - plan.endpoints;
   if (left > Math.max(3, plan.endpoint_limit * 0.2)) return null;
+  if (plan.plan !== "community" && plan.billing_status === "active") {
+    // Paying workspaces are never blocked: new endpoints are added to the subscription, prorated.
+    return (
+      <div className="usage-banner" role="status">
+        <span><strong>{plan.endpoints} of {plan.endpoint_limit} endpoints</strong> on {plan.name}. Endpoints you add beyond {plan.endpoint_limit} are added to your subscription automatically, prorated for the rest of the billing period.</span>
+      </div>
+    );
+  }
   return (
     <div className={`usage-banner ${left <= 0 ? "full" : ""}`} role="status">
       <span><strong>{plan.endpoints} of {plan.endpoint_limit} endpoints used</strong> on {plan.name}. {left <= 0 ? "Upgrade to add more." : `${left} left before you need to upgrade.`}</span>

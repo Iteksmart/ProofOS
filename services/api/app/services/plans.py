@@ -126,12 +126,41 @@ def require_endpoint_capacity(db, org_id: int, adding: int = 1) -> None:
 
     plan = org_plan(db, org_id)
     limit = endpoint_limit(db, org_id)
-    if limit is not None and db.query(Device).filter(Device.org_id == org_id).count() + adding > limit:
+    in_use = db.query(Device).filter(Device.org_id == org_id).count()
+    if limit is not None and in_use + adding > limit:
+        if PLANS[plan]["endpoint_limit"] is None and _grow_paid_subscription(db, org_id, plan, in_use + adding, limit):
+            return
         if PLANS[plan]["endpoint_limit"] is not None:
             msg = f"The {PLANS[plan]['name']} plan covers up to {limit} endpoints. Upgrade to Essentials or above to add more."
         else:
             msg = f"Your {PLANS[plan]['name']} subscription covers {limit} endpoints. Add endpoints to your subscription to register more."
         raise HTTPException(status_code=402, detail=msg)
+
+
+def _grow_paid_subscription(db, org_id: int, plan: str, endpoints: int, previous: int) -> bool:
+    """A paying workspace that adds endpoints is billed for them instead of being blocked.
+
+    Stripe raises the subscription (prorated for the rest of the period); only then does the
+    workspace's endpoint allowance move. Any failure keeps the old behaviour: the upgrade prompt."""
+    import logging
+
+    from app.core.proof import emit
+    from app.models.models import Org
+    from app.services import licensing
+
+    org = db.get(Org, org_id)
+    if org is None or not org.stripe_subscription_id or org.billing_status != "active" or not licensing.stripe_configured():
+        return False
+    try:
+        change = licensing.grow_subscription(org.stripe_subscription_id, plan, endpoints)
+    except Exception as exc:  # noqa: BLE001 - fall back to asking the customer
+        logging.getLogger("proofos.billing").warning("could not grow subscription for org %s: %s", org_id, exc)
+        return False
+    org.licensed_endpoints = endpoints
+    db.commit()
+    emit(db, "plan.endpoints_added", {"plan": plan, "from": previous, "to": endpoints, **change, "subscription": org.stripe_subscription_id},
+         {"actor_id": "billing", "actor_type": "system"}, {"org_id": org_id}, {"reason": "endpoints registered beyond the subscription"})
+    return True
 
 
 def gate(feature: str):

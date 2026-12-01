@@ -107,8 +107,32 @@ def test_checkout_and_webhooks(auth_client, monkeypatch):
 
     for i in range(30):
         c.post("/v1/devices", json={"org_id": org_id, "hostname": f"paid-{i}", "os": "Linux"})
-    over = c.post("/v1/devices", json={"org_id": org_id, "hostname": "paid-31", "os": "Linux"})
-    assert over.status_code == 402 and "subscription covers 30 endpoints" in over.json()["detail"]
+
+    # The 31st endpoint raises the subscription (prorated) instead of blocking.
+    stripe_sub = {"id": "sub_1", "status": "active", "items": {"data": [{"id": "si_1", "price": {
+        "product": "prod_Vj9VodPJ1K3W5X", "unit_amount": 15000, "recurring": {"interval": "month"}}}]}}
+    monkeypatch.setattr(licensing.httpx, "get", lambda url, **_: httpx.Response(200, json=stripe_sub, request=httpx.Request("GET", url)))
+    grown = {}
+
+    def fake_update(url, data=None, headers=None, **_):
+        grown.update(url=url, data=data, headers=headers)
+        return httpx.Response(200, json={"id": "sub_1"}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(licensing.httpx, "post", fake_update)
+    added = c.post("/v1/devices", json={"org_id": org_id, "hostname": "paid-31", "os": "Linux"})
+    assert added.status_code in (200, 201), added.text
+    assert grown["url"].endswith("/subscriptions/sub_1") and grown["data"]["items[0][id]"] == "si_1"
+    assert grown["data"]["items[0][price_data][unit_amount]"] == "15500"  # 31 x $5
+    assert grown["data"]["proration_behavior"] == "create_prorations" and grown["data"]["items[0][price_data][recurring][interval]"] == "month"
+    assert grown["headers"]["Idempotency-Key"] == "proofos-grow-sub_1-31"
+    assert c.get("/v1/plans/current").json()["endpoint_limit"] == 31
+    assert "plan.endpoints_added" in [p["what"] for p in c.get("/v1/proof?limit=30").json()]
+
+    # If Stripe refuses, the customer is asked instead and nothing changes.
+    monkeypatch.setattr(licensing.httpx, "post", lambda url, **_: httpx.Response(402, json={"error": {"message": "card declined"}}, request=httpx.Request("POST", url)))
+    over = c.post("/v1/devices", json={"org_id": org_id, "hostname": "paid-32", "os": "Linux"})
+    assert over.status_code == 402 and "subscription covers 31 endpoints" in over.json()["detail"]
+    assert c.get("/v1/plans/current").json()["endpoint_limit"] == 31
 
     raw, h = _signed({"type": "invoice.payment_failed", "data": {"object": {"subscription": "sub_1"}}})
     assert c.post("/v1/plans/stripe/webhook", content=raw, headers=h).json()["billing_status"] == "past_due"

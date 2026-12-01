@@ -135,6 +135,41 @@ def create_checkout(org_id: int, org_name: str, email: str, plan: str, endpoints
     return r.json()["url"]
 
 
+def grow_subscription(subscription_id: str, plan: str, endpoints: int) -> dict:
+    """Raise a paid subscription to cover `endpoints`, prorated for the rest of the period.
+
+    The price is recomputed with the normal quote (volume discounts, $99 minimum). Billing interval
+    (monthly or yearly) is kept from the existing subscription. Subscriptions are never lowered here."""
+    key = os.environ["STRIPE_SECRET_KEY"]
+    r = httpx.get(f"{STRIPE_API}/subscriptions/{subscription_id}", auth=(key, ""), timeout=15)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Stripe could not find the subscription: {r.json().get('error', {}).get('message', r.status_code)}")
+    sub = r.json()
+    if sub.get("status") not in {"active", "trialing"}:
+        raise RuntimeError(f"the subscription is {sub.get('status')}")
+    item = sub["items"]["data"][0]
+    price = item.get("price") or {}
+    annual = (price.get("recurring") or {}).get("interval") == "year"
+    q = plans.quote(plan, endpoints, annual)
+    amount_cents = int(round((q["yearly"] if annual else q["monthly"]) * 100))
+    form = {
+        "items[0][id]": item["id"],
+        "items[0][quantity]": "1",
+        "items[0][price_data][currency]": "usd",
+        "items[0][price_data][unit_amount]": str(amount_cents),
+        "items[0][price_data][recurring][interval]": "year" if annual else "month",
+        "items[0][price_data][product]": price.get("product") or stripe_product(plan),
+        "proration_behavior": "create_prorations",
+        "description": f"ProofOS {plans.PLANS[plan]['name']} for {endpoints} endpoints",
+        "metadata[endpoints]": str(endpoints),
+    }
+    r = httpx.post(f"{STRIPE_API}/subscriptions/{subscription_id}", data=form, auth=(key, ""),
+                   headers={"Idempotency-Key": f"proofos-grow-{subscription_id}-{endpoints}"}, timeout=15)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Stripe refused the change: {r.json().get('error', {}).get('message', r.status_code)}")
+    return {"endpoints": endpoints, "annual": annual, "amount": amount_cents / 100, "previous_amount": (price.get("unit_amount") or 0) / 100}
+
+
 def verify_webhook(payload: bytes, signature_header: str, tolerance: int = 300) -> dict:
     """Check Stripe's signature (HMAC-SHA256 of 't.payload') and age, then return the event."""
     secret = os.getenv("STRIPE_WEBHOOK_SECRET", "")
