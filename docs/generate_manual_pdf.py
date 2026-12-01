@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 DOCS = {
     "ops": (HERE / "MANUAL.md", HERE / "ProofOS-Manual.pdf", "Production Operations Manual — iTechSmart ProofOS", "ProofOS Operations Manual"),
     "user": (HERE / "USER_GUIDE.md", HERE / "ProofOS-User-Guide.pdf", "User Guide — how to run your IT with ProofOS", "ProofOS User Guide"),
+    "deploy": (HERE / "DEPLOYMENT_GUIDE.md", HERE / "ProofOS-Deployment-Guide.pdf", "Deployment Guide — putting ProofOS into your environment", "ProofOS Deployment Guide"),
 }
 
 styles = getSampleStyleSheet()

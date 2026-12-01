@@ -107,6 +107,8 @@ sudo python3 proofos-agent.pyz install-service
 Copy the exact command from ProofOS rather than typing it; it already contains your
 address, device id and secret. Within a minute the endpoint shows **online**.
 
+> Many endpoints at once? **Agents → Deploy to many endpoints** creates one workspace enrollment key and shows commands for Group Policy, Intune, Jamf or any script; each machine registers itself. See the Deployment Guide.
+
 > Lost the command? Open the endpoint and choose **Get install command**. This creates a
 > new secret and stops any agent still using the old one.
 
