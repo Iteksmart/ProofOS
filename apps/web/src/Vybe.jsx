@@ -23,7 +23,7 @@ export function VybePage({ api, devices, canWrite, onOpenTicket, orgId }) {
   const [tab, setTab] = useState("chat");
   return (
     <div className="ops-page">
-      <PageHead eyebrow="Assistant" title="Vybe" description="Your IT assistant. Vybe answers from this workspace's live alerts, tickets, endpoints, changes, backups and knowledge, cites what it used, and suggests next steps as buttons. It never runs anything by itself: commands that change an endpoint go through approval, and everything is recorded as proof." />
+      <PageHead eyebrow="Assistant" title="Vybe" description="Your IT assistant. Vybe answers from this workspace's live alerts, tickets, endpoints, changes, backups and knowledge, cites what it used, and suggests next steps as buttons. It never runs anything by itself: commands that change an endpoint go through approval, and everything is recorded as proof."><img src="/vybe-mascot.webp" alt="Vybe, the iTechSmart AI assistant" className="vybe-mascot" width="150" height="157" /></PageHead>
       <div className="ops-toolbar" role="tablist">{[["chat", "Ask Vybe"], ["vault", "Command vault"], ["scripts", "Script helper"], ["walk", "Walkthroughs"], ["kb", "Knowledge from tickets"]].map(([k, l]) =>
         <button key={k} role="tab" aria-selected={tab === k} className={`ops-button ${tab === k ? "primary" : ""}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === "chat" && <Chat api={api} devices={devices} canWrite={canWrite} onOpenTicket={onOpenTicket} orgId={orgId} />}
@@ -56,12 +56,12 @@ function Chat({ api, devices, canWrite, onOpenTicket, orgId }) {
       {!msgs.length && <div><p className="ops-muted">Ask about an outage, an endpoint, a report, an audit, a change or rollback, backups, tickets or a script. Try:</p>
         <div className="ops-toolbar">{STARTERS.map((s) => <button key={s} className="ops-link" onClick={() => send(s)}>{s}</button>)}</div></div>}
       {msgs.map((m, i) => <div key={i} className={`vybe-msg ${m.role}`}>
-        <div className="vybe-who">{m.role === "user" ? "You" : "Vybe"}{m.engine && m.engine !== "nemotron" && <small> · {m.engine}</small>}</div>
+        <div className="vybe-who">{m.role === "assistant" && <img src="/vybe-avatar.webp" alt="" className="vybe-avatar" width="28" height="28" />}{m.role === "user" ? "You" : "Vybe"}{m.engine && m.engine !== "nemotron" && <small> · {m.engine}</small>}</div>
         <Md text={m.content} />
         {m.engine === "facts-only" && m.facts && <pre className="ops-code">{JSON.stringify({ alerts: m.facts.open_alerts?.length, tickets: m.facts.open_tickets?.length, offline: m.facts.endpoints?.not_online }, null, 1)}</pre>}
         {m.actions?.length > 0 && <div className="ops-toolbar">{m.actions.map((a, j) => <ActionButton key={j} a={a} api={api} devices={devices} canWrite={canWrite} onOpenTicket={onOpenTicket} orgId={orgId} />)}</div>}
       </div>)}
-      {busy && <p className="ops-muted" role="status">Vybe is looking at your workspace…</p>}
+      {busy && <p className="ops-muted vybe-who" role="status"><img src="/vybe-avatar.webp" alt="" className="vybe-avatar vybe-thinking" width="28" height="28" />Vybe is looking at your workspace…</p>}
       <div ref={end} />
       <form className="ops-toolbar" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea className="field-input" rows={2} value={q} placeholder="Ask Vybe… (Enter to send, Shift+Enter for a new line)" aria-label="Message to Vybe"

@@ -1012,3 +1012,11 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .vybe-md p { margin: 4px 0; }
 .vybe-li { margin: 2px 0 2px 8px; }
 .vybe-action { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+.vybe-mascot { height: 156px; width: auto; filter: drop-shadow(0 6px 14px rgba(37,99,235,.35)); }
+.vybe-who { display: flex; align-items: center; gap: 8px; }
+.vybe-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: #0b1220; box-shadow: 0 0 0 2px rgba(59,130,246,.6); }
+@keyframes vybe-pulse { 50% { box-shadow: 0 0 0 5px rgba(59,130,246,.15); } }
+.vybe-thinking { animation: vybe-pulse 1.2s ease-in-out infinite; }
+@media (max-width: 640px) { .vybe-mascot { height: 96px; } }
+@media (prefers-reduced-motion: reduce) { .vybe-thinking { animation: none; } }
