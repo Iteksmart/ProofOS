@@ -46,7 +46,7 @@ def test_health(client):
 def test_explicit_remediation_signed_result_and_tamper_detection(auth_client, monkeypatch):
     client, org_id, _ = auth_client
     dev = client.post("/v1/devices", json={"org_id": org_id, "hostname": "proof-test", "os": "Linux"}).json()
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)
     investigation = client.post(f"/v1/ai/investigate/{dev['id']}", json={})
     assert investigation.status_code == 200, investigation.text
     assert investigation.json()["proof_id"]
@@ -333,7 +333,7 @@ def test_ai_llm_success(auth_client, monkeypatch):
     client, org_id, _ = auth_client
     from app.services import ai as ai_mod
 
-    monkeypatch.setattr(ai_mod, "get_llm_client", lambda: _fake_client(True, "LLM answer"))
+    monkeypatch.setattr(ai_mod, "get_llm_client", lambda *a, **k: _fake_client(True, "LLM answer"))
     r = client.post("/v1/ai/ask", json={"org_id": org_id, "query": "offline devices"})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -345,7 +345,7 @@ def test_ai_llm_fallback(auth_client, monkeypatch):
     client, org_id, _ = auth_client
     from app.services import ai as ai_mod
 
-    monkeypatch.setattr(ai_mod, "get_llm_client", lambda: _fake_client(True, RuntimeError("no gateway")))
+    monkeypatch.setattr(ai_mod, "get_llm_client", lambda *a, **k: _fake_client(True, RuntimeError("no gateway")))
     r = client.post("/v1/ai/ask", json={"org_id": org_id, "query": "offline devices"})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -1389,7 +1389,7 @@ def test_investigation_puts_recent_changes_first(auth_client, monkeypatch):
     client, org_id, _ = auth_client
     dev = client.post("/v1/devices", json={"org_id": org_id, "hostname": "rca-host", "os": "Linux"}).json()
     other = client.post("/v1/devices", json={"org_id": org_id, "hostname": "rca-other", "os": "Linux"}).json()
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)
     with SessionLocal() as db:
         emit(db, "patch.deployed", {"device_id": dev["id"], "patch": "nginx 1.24.0-2"}, {"actor_id": "tech@example.com"},
              {"org_id": org_id, "device_id": dev["id"]}, {"reason": "ring 2 rollout"})

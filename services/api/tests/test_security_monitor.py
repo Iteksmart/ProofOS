@@ -26,7 +26,7 @@ def test_signals_are_stable_facts():
 def test_review_alerts_once_per_new_risk_and_skips_unchanged(auth_client, monkeypatch):
     c, org_id, _ = auth_client
     c.post("/v1/devices", json={"org_id": org_id, "hostname": "web-01", "os": "Linux"})
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)  # rule-based review in tests
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)  # rule-based review in tests
     facts = copy.deepcopy(BASE)
     monkeypatch.setattr(security_ai, "gather", lambda db, org, device_id=None: copy.deepcopy(facts))
 

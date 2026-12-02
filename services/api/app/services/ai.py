@@ -113,7 +113,7 @@ def _heuristic_answer(db: Session, org_id: int, query: str) -> dict:
 def answer_query(db: Session, org_id: int, query: str) -> dict:
     """Copilot answer. Uses the configured LLM backend, else the heuristic."""
     heuristic = _heuristic_answer(db, org_id, query)
-    client = get_llm_client()
+    client = get_llm_client(org_id)
     if client is None or not client.is_configured():
         return {**heuristic, "engine": "heuristic"}
     context = _snapshot(db, org_id)
@@ -155,7 +155,7 @@ def _heuristic_summarise(db: Session, org_id: int, scope: str = "open") -> dict:
 def summarise(db: Session, org_id: int, scope: str = "open") -> dict:
     """Copilot summary. Uses the configured LLM backend, else the heuristic."""
     heuristic = _heuristic_summarise(db, org_id, scope)
-    client = get_llm_client()
+    client = get_llm_client(org_id)
     if client is None or not client.is_configured():
         return {**heuristic, "engine": "heuristic"}
     context = _snapshot(db, org_id)

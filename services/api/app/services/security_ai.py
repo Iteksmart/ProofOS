@@ -157,7 +157,7 @@ def assess(db: Session, org_id: int, device_id: int | None = None, facts: dict |
 
     facts = facts if facts is not None else gather(db, org_id, device_id)
     digest = hashlib.sha256(json.dumps(facts, sort_keys=True, default=str).encode()).hexdigest()
-    client = get_llm_client()
+    client = get_llm_client(org_id)
     result, engine, model = None, "rules", None
     if client is not None:
         for attempt in range(2):  # one retry: the model or the bridge occasionally fails once

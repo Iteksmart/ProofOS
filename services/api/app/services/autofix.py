@@ -89,7 +89,7 @@ def choose(alert: Alert, device: Device, options: list[str]) -> tuple[str | None
     """Nemotron picks one key from `options`, or none. Without Nemotron nothing is chosen."""
     from app.services import llm
 
-    client = llm.get_llm_client()
+    client = llm.get_llm_client(alert.org_id)
     if client is None:
         return None, "Nemotron is not reachable"
     menu = "\n".join(f"- {k}: {PLAYBOOKS[k][3]}" for k in options)
@@ -167,12 +167,12 @@ def _close(db: Session, fix: AutoFix, status: str, text: str, close_ticket: bool
          {"reason": text[:300]})
 
 
-def _recently_failed_here(db: Session, alert: Alert) -> bool:
-    """Same problem on the same endpoint fixed in the last 24 h and back again: a person should look."""
+def _recently_fixed_here(db: Session, alert: Alert, options: list[str]) -> bool:
+    """A fix of the same kind ran on this endpoint in the last 24 h and the problem is back (possibly as a different
+    alert type, e.g. disk threshold vs storage full): a person should look."""
     since = _now() - LOOKBACK
-    return db.query(AutoFix.id).join(Alert, Alert.id == AutoFix.alert_id).filter(
-        AutoFix.org_id == alert.org_id, AutoFix.device_id == alert.device_id, Alert.kind == alert.kind,
-        AutoFix.created_at >= since, AutoFix.alert_id != alert.id).first() is not None
+    return db.query(AutoFix.id).filter(AutoFix.org_id == alert.org_id, AutoFix.device_id == alert.device_id,
+                                       AutoFix.playbook.in_(options), AutoFix.created_at >= since, AutoFix.alert_id != alert.id).first() is not None
 
 
 def start(db: Session, alert: Alert, s: AutoFixSetting) -> AutoFix | None:
@@ -181,7 +181,7 @@ def start(db: Session, alert: Alert, s: AutoFixSetting) -> AutoFix | None:
     if not options:
         return None
     now = _now()
-    if _recently_failed_here(db, alert):
+    if _recently_fixed_here(db, alert, options):
         fix = AutoFix(org_id=alert.org_id, alert_id=alert.id, device_id=device.id, playbook=options[0], mode="auto", status="skipped",
                       reason="The same problem came back within 24 hours of an automatic fix; left for a person.", finished_at=now)
         db.add(fix)

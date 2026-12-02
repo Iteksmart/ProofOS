@@ -123,3 +123,52 @@ def get_llm_client() -> OpenAICompatClient | None:
             extra_headers={"HTTP-Referer": settings.openrouter_referer, "X-Title": "ProofOS"},
         )
     return None
+
+
+# ------------------------------------------------------------------ per-workspace providers
+# Every provider below offers an OpenAI-compatible chat endpoint, so one client covers them all.
+PROVIDERS = {
+    "nemotron": {"label": "Nemotron (built in, default)", "base_url": "", "model": "", "needs_key": False},
+    "anthropic": {"label": "Claude (Anthropic)", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-5", "needs_key": True},
+    "openai": {"label": "ChatGPT (OpenAI)", "base_url": "https://api.openai.com/v1", "model": "", "needs_key": True},
+    "gemini": {"label": "Gemini (Google)", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "", "needs_key": True},
+    "deepseek": {"label": "DeepSeek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "needs_key": True},
+    "mistral": {"label": "Mistral", "base_url": "https://api.mistral.ai/v1", "model": "", "needs_key": True},
+    "groq": {"label": "Groq", "base_url": "https://api.groq.com/openai/v1", "model": "", "needs_key": True},
+    "openrouter": {"label": "OpenRouter (many models)", "base_url": "https://openrouter.ai/api/v1", "model": "", "needs_key": True},
+    "custom": {"label": "Other OpenAI-compatible endpoint (HTTPS)", "base_url": "", "model": "", "needs_key": True},
+}
+
+
+def client_for(provider: str, model: str, base_url: str, api_key: str) -> OpenAICompatClient:
+    spec = PROVIDERS[provider]
+    return OpenAICompatClient(base_url=(base_url or spec["base_url"]).rstrip("/"), api_key=api_key, model=model or spec["model"],
+                              provider=provider, timeout=90.0)
+
+
+def org_client(org_id: int) -> OpenAICompatClient | None:
+    """The workspace's own provider, or None to use the platform default (Nemotron)."""
+    from app.core.db import SessionLocal
+    from app.models.models import AiProviderSetting
+    from app.services import vault
+
+    with SessionLocal() as db:
+        s = db.get(AiProviderSetting, org_id)
+        if s is None or s.provider == "nemotron" or s.provider not in PROVIDERS or not s.key_enc:
+            return None
+        return client_for(s.provider, s.model, s.base_url, vault.decrypt(s.key_enc))
+
+
+_platform_get_llm_client = get_llm_client
+
+
+def get_llm_client(org_id: int | None = None) -> OpenAICompatClient | None:  # noqa: F811 - wraps the platform default
+    """The AI client for a workspace: its own provider if an admin set one, otherwise the platform default."""
+    if org_id is not None:
+        try:
+            c = org_client(org_id)
+        except Exception:  # noqa: BLE001 - a broken workspace setting must not break AI for everyone
+            c = None
+        if c is not None:
+            return c
+    return _platform_get_llm_client()

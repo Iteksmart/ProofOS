@@ -1003,3 +1003,12 @@ textarea.mono { font-family: ui-monospace, monospace; }
 
 .bar { height: 5px; background: rgba(148,163,184,.25); border-radius: 99px; margin-top: 4px; overflow: hidden; max-width: 140px; }
 .bar i { display: block; height: 100%; background: var(--acc-text, #6366f1); }
+
+.vybe-chat { display: grid; gap: 12px; }
+.vybe-msg { padding: 10px 12px; border-radius: 10px; background: rgba(148,163,184,.08); }
+.vybe-msg.user { background: rgba(99,102,241,.10); }
+.vybe-who { font-size: 12px; font-weight: 600; opacity: .75; margin-bottom: 4px; }
+.vybe-md h4 { margin: 8px 0 4px; font-size: 14px; }
+.vybe-md p { margin: 4px 0; }
+.vybe-li { margin: 2px 0 2px 8px; }
+.vybe-action { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }

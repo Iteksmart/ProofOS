@@ -66,7 +66,7 @@ def test_disk_full_fixed_ticket_opened_and_closed(auth_client, monkeypatch):
     d = _dev(c, org_id)
     _alert(org_id, d["id"], "storage.full", "ws-01 C:\\ is 96% full (4.0 GB free)")
     fake = FakeLLM('{"fix": "disk_temp", "reason": "Temp files are the safest space to free first."}')
-    monkeypatch.setattr(llm, "get_llm_client", lambda: fake)
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: fake)
 
     assert _sweep()["started"] == 0  # off by default: nothing happens
     assert fake.calls == 0
@@ -98,7 +98,7 @@ def test_disk_full_fixed_ticket_opened_and_closed(auth_client, monkeypatch):
         from app.models.models import Alert
         db.query(Alert).filter(Alert.device_id == d["id"]).update({"acked": True})
         db.commit()
-    _alert(org_id, d["id"], "storage.full", "ws-01 C:\\ is 97% full again")
+    _alert(org_id, d["id"], "threshold_disk", "ws-01: Disk at 97% (limit 90%)")  # same problem, different alert type
     _sweep()
     assert c.get("/v1/autofix").json()["fixes"][0]["status"] == "skipped"
 
@@ -110,9 +110,9 @@ def test_nemotron_cannot_invent_commands_or_run_without_ai(auth_client, monkeypa
     _enable(c)
     d = _dev(c, org_id, "ws-02")
     _alert(org_id, d["id"], "storage.forecast", "ws-02 C:\\ will be full in 5 days")
-    monkeypatch.setattr(llm, "get_llm_client", lambda: None)
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: None)
     assert _sweep()["started"] == 0 and c.get("/v1/autofix").json()["fixes"] == []  # no AI: no action, retried later
-    monkeypatch.setattr(llm, "get_llm_client", lambda: FakeLLM('{"fix": "rm -rf /", "reason": "x"}'))
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM('{"fix": "rm -rf /", "reason": "x"}'))
     _sweep()
     fix = c.get("/v1/autofix").json()["fixes"][0]
     assert fix["status"] == "skipped" and fix["ticket_id"] is None  # an invented key is "no fix"
@@ -125,7 +125,7 @@ def test_failed_cleanup_leaves_ticket_open(auth_client, monkeypatch):
     _enable(c)
     d = _dev(c, org_id, "srv-09", "Ubuntu 24.04")
     _alert(org_id, d["id"], "storage.full", "srv-09 / is 97% full")
-    monkeypatch.setattr(llm, "get_llm_client", lambda: FakeLLM('{"fix": "disk_temp", "reason": "r"}'))
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM('{"fix": "disk_temp", "reason": "r"}'))
     _sweep()
     fix = c.get("/v1/autofix").json()["fixes"][0]
     from app.core.db import SessionLocal
@@ -148,7 +148,7 @@ def test_firewall_change_needs_approval(auth_client, monkeypatch):
     _enable(c)
     d = _dev(c, org_id, "ws-03")
     _alert(org_id, d["id"], "security", "ws-03: RDP is reachable on the network", "warning")
-    monkeypatch.setattr(llm, "get_llm_client", lambda: FakeLLM('{"fix": "firewall_block", "reason": "RDP open to the LAN"}'))
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM('{"fix": "firewall_block", "reason": "RDP open to the LAN"}'))
     _sweep()
     fix = c.get("/v1/autofix").json()["fixes"][0]
     assert fix["mode"] == "approval" and fix["status"] == "awaiting_approval" and fix["approval_id"]

@@ -239,6 +239,38 @@ Safety limits: one fix per endpoint per hour, 30 per workspace per day, nothing 
 nothing when Nemotron cannot be reached. If a fix fails, frees no space, or the same problem returns within 24
 hours, the ticket stays open and goes back to the queue for a person.
 
+### 3.13 Vybe, the IT assistant
+
+**Vybe** (under Workspace) helps with troubleshooting, outages, reports, audits, changes and rollbacks, backups,
+tickets and scripts. It answers from this workspace's live alerts, tickets, endpoints, changes, rollouts, backups,
+auto-fixes and knowledge articles, and cites what it used, for example [alert 12] or [ticket 7]. Name an endpoint in
+your question to get its details. Vybe never runs anything by itself: its suggestions are buttons. A read-only command
+runs when an admin or manager presses it; a command that changes an endpoint becomes an approval request; a suggested
+ticket opens when you press it. Every question is recorded as proof.
+
+- **Command vault:** reviewed commands for Windows, Linux and macOS (network, disk, services, logs, updates,
+  security, Active Directory, printing, time). Marked **read** (only looks) or **change** (needs approval). Commands
+  with `<placeholders>` are copied into the command console.
+- **Script helper:** describe the task and the operating system; Vybe drafts a script with a dry-run switch and
+  notes on rolling back. ProofOS flags risky lines (formatting disks, deleting a whole drive, erasing logs,
+  downloading code, turning off security, hard-coded passwords, reboots). Nothing runs; save it to the Scripts
+  library after reading and testing it.
+- **Walkthroughs:** step-by-step guides for an outage, rolling back an update, restoring files, a failed backup,
+  a full disk and bringing a new endpoint under management.
+- **Knowledge from tickets:** turn a resolved ticket into an internal article. Vybe writes it from the ticket, its
+  notes and the signed proof records of what was done, and attaches those records (with their digests) as evidence.
+  It is saved unpublished; review and publish it under Knowledge.
+
+### 3.14 Choosing the AI model
+
+**Admin → AI model.** ProofOS uses Nemotron unless an admin chooses another provider for the workspace: Claude
+(Anthropic), ChatGPT (OpenAI), Gemini (Google), DeepSeek, Mistral, Groq, OpenRouter, or any other HTTPS
+OpenAI-compatible endpoint. Enter the model name and API key; ProofOS tests it before saving, stores the key
+encrypted and afterwards shows only its last four characters. The choice applies to Vybe, investigations,
+auto-fix, security reviews, ticket assist, audits and reports. With another provider, the questions and the facts
+sent with them (alerts, hostnames, ticket text) go to that provider under your own account with them. Choose
+**Nemotron** to switch back.
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

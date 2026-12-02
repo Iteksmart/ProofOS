@@ -220,7 +220,7 @@ def _complete(c, device, run_id, exit_code=0):
 
 def test_recovery_requires_fresh_consecutive_signed_probes(auth_client, monkeypatch):
     c, org_id, _ = auth_client
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(8)
@@ -282,7 +282,7 @@ def test_recovery_requires_fresh_consecutive_signed_probes(auth_client, monkeypa
 
 def test_recovery_reports_failed_probe_and_failed_execution(auth_client, monkeypatch):
     c, org_id, _ = auth_client
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)
     closed = socket.socket()
     closed.bind(("127.0.0.1", 0))
     port = closed.getsockname()[1]

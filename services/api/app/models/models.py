@@ -1233,3 +1233,31 @@ class AutoFix(Base):
     approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AiProviderSetting(Base):
+    """A workspace's own AI model (instead of Nemotron): provider, model, endpoint and an encrypted API key."""
+
+    __tablename__ = "ai_provider_settings"
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_ai_provider_settings_org"), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20), default="nemotron")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    base_url: Mapped[str] = mapped_column(String(300), default="")
+    key_enc: Mapped[str] = mapped_column(Text, default="")
+    key_hint: Mapped[str] = mapped_column(String(12), default="")
+    last_test_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_test_detail: Mapped[str] = mapped_column(String(300), default="")
+    updated_by: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ArticleEvidence(Base):
+    """Proof behind a knowledge article: the ticket it came from and the signed records it was written from."""
+
+    __tablename__ = "article_evidence"
+    article_id: Mapped[int] = mapped_column(ForeignKey("articles.id", name="fk_article_evidence_article"), primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_article_evidence_org"), index=True)
+    ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id", name="fk_article_evidence_ticket"), nullable=True, index=True)
+    proof: Mapped[str] = mapped_column(Text, default="[]")  # JSON [{id, what, when, digest}]
+    drafted_by: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

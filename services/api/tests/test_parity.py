@@ -241,7 +241,7 @@ def test_customers_contracts_billing_and_signed_invoices(auth_client):
 
 def test_ticket_assist_uses_evidence_and_records_proof(auth_client, monkeypatch):
     c, org_id, _ = auth_client
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: None)
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)
     dev = c.post("/v1/devices", json={"org_id": org_id, "hostname": "assist-host", "os": "Windows 11"}).json()
     c.post(f"/v1/devices/{dev['id']}/heartbeat", headers={"X-Agent-Token": dev["device_secret"]}, json={"cpu": 97, "mem": 20, "disk": 30, "reboot_required": True})
     c.post("/v1/knowledge", json={"org_id": org_id, "title": "Fix Outlook crashing on start", "body": "Run outlook /safe"})
@@ -264,21 +264,21 @@ def test_ticket_assist_uses_evidence_and_records_proof(auth_client, monkeypatch)
             return True
         def chat(self, messages, model=None, max_tokens=None):
             return 'Sure: {"summary": "S", "next_steps": ["a", "b"], "reply": "R"}'
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: FakeLLM())
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: FakeLLM())
     data = c.post(f"/v1/ai/tickets/{ticket['id']}/assist").json()
     assert data == {**data, "summary": "S", "next_steps": ["a", "b"], "reply": "R", "engine": "test-llm"}
 
     class ThinkingLLM(FakeLLM):
         def chat(self, messages, model=None, max_tokens=None):  # reasoning first, echoing the schema, answer last
             return 'Output must be {"summary": string, "next_steps": [..], "reply": string}. Thinking... {"note": 1} Final: {"summary": "Real", "next_steps": ["x"], "reply": "Hello"}'
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: ThinkingLLM())
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: ThinkingLLM())
     data = c.post(f"/v1/ai/tickets/{ticket['id']}/assist").json()
     assert data["summary"] == "Real" and data["reply"] == "Hello" and data["engine"] == "test-llm"
 
     class RamblingLLM(FakeLLM):
         def chat(self, messages, model=None, max_tokens=None):
             return "I could not decide."
-    monkeypatch.setattr("app.services.llm.get_llm_client", lambda: RamblingLLM())
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: RamblingLLM())
     data = c.post(f"/v1/ai/tickets/{ticket['id']}/assist").json()
     assert data["engine"] == "rule-based assistant (AI reply could not be used)" and "assist-host" in data["summary"]
 

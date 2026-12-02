@@ -27,7 +27,7 @@ def _ai_summary(db: Session, org_id: int, findings: list[AuditFinding]) -> str |
     try:
         from app.services.llm import get_llm_client
 
-        client = get_llm_client()
+        client = get_llm_client(org_id)
         if client and client.is_configured():
             titles = [f.title for f in findings[:10]]
             return client.chat(

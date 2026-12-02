@@ -23,6 +23,7 @@ from app.api import network_devices as network_devices_api
 from app.api import storage as storage_api
 from app.api import backups as backups_api
 from app.api import autofix as autofix_api
+from app.api import vybe as vybe_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
@@ -467,3 +468,4 @@ app.include_router(network_devices_api.router, prefix="/v1/network-devices", tag
 app.include_router(storage_api.router, prefix="/v1/storage", tags=["storage"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(backups_api.router, prefix="/v1/backups", tags=["backups"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(autofix_api.router, prefix="/v1/autofix", tags=["autofix"], dependencies=[Depends(plans_svc.gate("rmm"))])
+app.include_router(vybe_api.router, prefix="/v1/vybe", tags=["vybe"])

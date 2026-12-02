@@ -104,7 +104,7 @@ def test_security_review(auth_client, monkeypatch):
     import app.services.llm as llm
 
     fake = FakeLLM("Here you go:\n" + reply)
-    monkeypatch.setattr(llm, "get_llm_client", lambda: fake)
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: fake)
     r = c.post("/v1/ai/security/assess", json={})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -114,7 +114,7 @@ def test_security_review(auth_client, monkeypatch):
     assert facts["posture_failures"][0]["endpoint"] == "web-01" and "Disk encryption" in " ".join(facts["posture_failures"][0]["failing"])
     assert "security.monitor.reviewed" in [p["what"] for p in c.get("/v1/proof?limit=20").json()]
 
-    monkeypatch.setattr(llm, "get_llm_client", lambda: FakeLLM("sorry, I cannot"))
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM("sorry, I cannot"))
     fallback = c.post("/v1/ai/security/assess", json={"device_id": dev["id"]}).json()
     assert fallback["engine"].startswith("rules") and fallback["findings"][0]["title"] == "web-01 fails required security checks"
     assert c.post("/v1/ai/security/assess", json={"device_id": 999999}).status_code == 404

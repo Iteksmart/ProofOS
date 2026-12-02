@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
+# ping for server-side ICMP monitors (runs unprivileged through ICMP datagram sockets)
+RUN apt-get update && apt-get install -y --no-install-recommends iputils-ping && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt requirements.lock ./
 # requirements.lock pins every package (direct and indirect) to the versions that were tested.
 RUN pip install --no-cache-dir -r requirements.txt -c requirements.lock

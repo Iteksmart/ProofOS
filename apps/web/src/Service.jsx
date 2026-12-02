@@ -3,6 +3,7 @@ import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { TicketAssist } from "./Psa";
 import { KnowledgeSuggestions } from "./Controls";
 import { DEVICE_TYPES, relative, when } from "./shared";
+import { AiModelSettings } from "./Vybe";
 
 const STATUS_LABEL = { open: "Open", in_progress: "In progress", pending: "Waiting", resolved: "Resolved", closed: "Closed", cancelled: "Cancelled" };
 const statusTone = (s) => ({ open: "warn", in_progress: "neutral", pending: "neutral", resolved: "good", closed: "good", cancelled: "neutral" }[s] || "neutral");
@@ -174,6 +175,7 @@ export function AdminPage(props) {
       ]} />
 
       <div className="admin-grid">
+        <AiModelSettings api={api} isAdmin={claims?.role === "admin"} />
         <section className="card ops-section" aria-label="Users">
           <h2 className="ops-section-title">People and roles</h2>
           {users.length ? <ul className="admin-users">{users.map((u) => <li key={u.id}><span><strong>{u.email}</strong><small>{roleHelp[u.role] || ""}</small></span><Status tone={["admin", "manager"].includes(u.role) ? "good" : "neutral"}>{u.role}</Status></li>)}</ul>
