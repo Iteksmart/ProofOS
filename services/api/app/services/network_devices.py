@@ -106,6 +106,7 @@ def apply_result(db: Session, nd: NetworkDevice, r: dict) -> dict:
         nd.vendor, nd.model = vendor_for(nd.sys_object_id, nd.sys_descr), model_for(nd.sys_descr)
         ifs = [i for i in (r.get("interfaces") or []) if isinstance(i, dict)][:512]
         nd.interfaces = json.dumps(ifs)
+        nd.neighbors = json.dumps([n for n in (r.get("lldp") or []) if isinstance(n, dict)][:256])
         nd.if_up = sum(1 for i in ifs if i.get("oper") == "up")
         nd.if_down = sum(1 for i in ifs if i.get("admin") == "up" and i.get("oper") in STATE_DOWN)
         for i in ifs:
@@ -158,5 +159,7 @@ def out(db: Session, nd: NetworkDevice, detail: bool = False) -> dict:
             "last_error": nd.last_error, "last_polled_at": aware(nd.last_polled_at), "poll_interval_s": nd.poll_interval_s}
     if detail:
         data["interfaces"] = json.loads(nd.interfaces or "[]")
+        data["neighbors"] = json.loads(nd.neighbors or "[]")
+        data["config_backup"] = bool(nd.ssh_username)
         data["sys_descr"], data["sys_object_id"] = nd.sys_descr, nd.sys_object_id
     return data

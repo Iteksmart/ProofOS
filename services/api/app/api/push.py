@@ -46,3 +46,57 @@ def test_push(org_id: int, title: str = "ProofOS", body: str = "Test push notifi
     tokens = db.query(PushDevice).filter(PushDevice.org_id == org_id).all()
     results = [fcm.send_push(t.fcm_token, title, body) for t in tokens]
     return {"sent": len(tokens), "results": results}
+
+
+# ------------------------------------------------------------------ Web Push (phone app)
+from pydantic import BaseModel as _BaseModel, Field as _Field  # noqa: E402
+
+from app.models.models import WebPushSubscription  # noqa: E402
+from app.services import webpush  # noqa: E402
+
+
+@router.get("/web/key")
+def web_push_key(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The public key a phone needs to subscribe to ProofOS notifications."""
+    _, pub = webpush.keys(db)
+    return {"public_key": pub}
+
+
+class WebSubscribeIn(_BaseModel):
+    endpoint: str = _Field(min_length=20, max_length=1000)
+    p256dh: str = _Field(min_length=40, max_length=200)
+    auth: str = _Field(min_length=10, max_length=100)
+    label: str = _Field(default="", max_length=120)
+
+
+@router.post("/web/subscribe", status_code=201)
+def web_subscribe(payload: WebSubscribeIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if not webpush.allowed_endpoint(payload.endpoint):
+        raise HTTPException(status_code=422, detail="not a known browser push service")
+    sub = db.query(WebPushSubscription).filter(WebPushSubscription.endpoint == payload.endpoint).first()
+    if sub is None:
+        sub = WebPushSubscription(endpoint=payload.endpoint)
+        db.add(sub)
+    sub.org_id, sub.user_id, sub.p256dh, sub.auth, sub.label = user.org_id, user.id, payload.p256dh, payload.auth, payload.label
+    db.commit()
+    return {"subscribed": True, "id": sub.id}
+
+
+class WebUnsubscribeIn(_BaseModel):
+    endpoint: str = _Field(min_length=20, max_length=1000)
+
+
+@router.post("/web/unsubscribe")
+def web_unsubscribe(payload: WebUnsubscribeIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    n = db.query(WebPushSubscription).filter(WebPushSubscription.endpoint == payload.endpoint, WebPushSubscription.user_id == user.id).delete()
+    db.commit()
+    return {"removed": n}
+
+
+@router.post("/web/test")
+def web_push_test(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    subs = db.query(WebPushSubscription).filter(WebPushSubscription.user_id == user.id).all()
+    if not subs:
+        raise HTTPException(status_code=409, detail="turn on notifications on this phone first")
+    ok = sum(webpush.send(db, s, {"title": "ProofOS", "body": "Notifications are working on this device.", "tag": "test", "url": "/app"}) for s in subs)
+    return {"sent": ok, "devices": len(subs)}

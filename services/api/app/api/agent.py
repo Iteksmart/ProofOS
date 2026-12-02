@@ -318,6 +318,40 @@ def agent_netpoll_result(nd_id: int, device_id: int, payload: dict, request: Req
 BACKUP_PURPOSE = "proofos.backup.v1"
 
 
+@router.get("/netconfig-tasks")
+def netconfig_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """Signed list of network configuration backups for this collector (includes the workspace SSH key)."""
+    from app.services import netconfig
+
+    dev = db.get(Device, device_id)
+    tasks = netconfig.tasks_for(db, dev) if dev else []
+    env = {"purpose": "proofos.netconfig.v1", "device_id": device_id, "tasks": tasks,
+           "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=10)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+class NetconfigResult(BaseModel):
+    status: str = Field(pattern="^(success|failed)$")
+    config: str = Field(default="", max_length=2_000_000)
+    error: str = Field(default="", max_length=1000)
+    host_key: str = Field(default="", max_length=4000)
+    seconds: float | None = None
+
+
+@router.post("/netconfig-tasks/{task_id}/result")
+def netconfig_result(task_id: int, device_id: int, payload: NetconfigResult, db: Session = Depends(get_db),
+                     agent: None = Depends(require_agent)):
+    from app.models.models import NetworkConfig, NetworkDevice
+    from app.services import netconfig
+
+    row = db.get(NetworkConfig, task_id)
+    nd = db.get(NetworkDevice, row.network_device_id) if row else None
+    if row is None or nd is None or nd.collector_id != device_id or row.status != "running":
+        raise HTTPException(status_code=404, detail="task not found for this collector")
+    row = netconfig.apply_result(db, row, payload.model_dump())
+    return {"status": row.status}
+
+
 @router.get("/backup-tasks")
 def agent_backup_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
     """The next backup task for this endpoint, signed, with the repository's credentials (sent only here, over TLS)."""

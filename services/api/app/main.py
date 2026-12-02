@@ -24,6 +24,7 @@ from app.api import storage as storage_api
 from app.api import backups as backups_api
 from app.api import autofix as autofix_api
 from app.api import vybe as vybe_api
+from app.api import continuum as continuum_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
@@ -213,6 +214,12 @@ async def _monitor_loop() -> None:
                 from app.services import autofix as autofix_svc
 
                 autofix_svc.sweep(db)  # Nemotron fixes from the approved list; tickets opened and closed by themselves
+                from app.services import webpush
+
+                webpush.sweep(db)  # phone notifications: new critical alerts and approvals waiting
+                from app.services import continuum as continuum_svc
+
+                continuum_svc.follow_drills(db)  # recovery drills: measure restore time and data age
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
                 log.warning("rollout sweep failed: %s", exc)
@@ -469,3 +476,4 @@ app.include_router(storage_api.router, prefix="/v1/storage", tags=["storage"], d
 app.include_router(backups_api.router, prefix="/v1/backups", tags=["backups"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(autofix_api.router, prefix="/v1/autofix", tags=["autofix"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(vybe_api.router, prefix="/v1/vybe", tags=["vybe"])
+app.include_router(continuum_api.router, prefix="/v1/continuum", tags=["continuum"], dependencies=[Depends(plans_svc.gate("rmm"))])

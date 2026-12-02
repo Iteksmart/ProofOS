@@ -107,7 +107,7 @@ $venv = Join-Path $Root "venv"
 if ($LASTEXITCODE -ne 0) { Stop-Install "could not create the agent's Python environment (see $Log)." }
 $vpy = Join-Path $venv "Scripts\python.exe"
 & $vpy -m pip install --quiet --disable-pip-version-check --upgrade pip 2>&1 | Add-Content -Path $Log
-& $vpy -m pip install --quiet --disable-pip-version-check httpx psutil websockets cryptography 2>&1 | Add-Content -Path $Log
+& $vpy -m pip install --quiet --disable-pip-version-check httpx psutil websockets cryptography paramiko 2>&1 | Add-Content -Path $Log
 if ($LASTEXITCODE -ne 0) { Stop-Install "could not install the agent's packages (see $Log). Check that pypi.org and files.pythonhosted.org are reachable." }
 & $vpy -c "import httpx, psutil, websockets, cryptography.hazmat.bindings._rust" 2>&1 | Add-Content -Path $Log
 if ($LASTEXITCODE -ne 0) { Stop-Install "the agent's packages do not load (see $Log). Installing the Microsoft Visual C++ Redistributable usually fixes this." }

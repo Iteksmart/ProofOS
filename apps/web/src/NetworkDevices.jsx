@@ -51,6 +51,7 @@ export function NetworkDevicesPage({ api, canWrite }) {
           {open === d.id && detail && <tr><td colSpan={6}><DeviceDetail api={api} d={detail} canWrite={canWrite} onChange={load} /></td></tr>}
         </React.Fragment>)}
       </DataTable> : <Empty title="No network devices yet">Choose Add network device, or scan a network from an agent (Devices → an endpoint → Operations → Network scan) and add what it finds.</Empty>}
+      {devs.length > 0 && <NetworkMap api={api} />}
       {found.length > 0 && canWrite && <FoundList api={api} found={found} collectors={data.collectors} onDone={load} />}
     </div>
   );
@@ -140,6 +141,88 @@ function DeviceDetail({ api, d, canWrite, onChange }) {
         {d.interfaces.map((i) => <tr key={i.index}><td className="font-mono">{i.name}</td><td>{i.alias || "—"}</td><td>{i.admin}</td>
           <td><Status tone={i.oper === "up" ? "good" : i.admin === "up" ? "bad" : "neutral"}>{i.oper}</Status></td><td>{speed(i.speed_bps)}</td></tr>)}
       </DataTable> : <p className="ops-muted">{d.snmp_version === "none" ? "SNMP is off for this device; only reachability is checked." : "No port data yet."}</p>}
+      {d.neighbors?.length > 0 && <><h3 className="ops-section-title">Neighbours (LLDP)</h3>
+        <DataTable columns={["This port", "Connected to", "Their port"]}>{d.neighbors.map((n, i) => <tr key={i}><td className="font-mono">{n.local_port}</td>
+          <td><strong>{n.remote_name || n.remote_chassis}</strong>{n.remote_descr && <small>{n.remote_descr.slice(0, 80)}</small>}</td><td className="font-mono">{n.remote_port}</td></tr>)}</DataTable></>}
+      <ConfigBackups api={api} d={d} canWrite={canWrite} />
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------- configuration backups */
+function ConfigBackups({ api, d, canWrite }) {
+  const [info, setInfo] = useState(null);
+  const [form, setForm] = useState(null);
+  const [view, setView] = useState(null);
+  const [key, setKey] = useState(null);
+  const [note, setNote] = useState("");
+  const load = () => api(`/v1/network-devices/${d.id}/configs`).then((r) => { setInfo(r); setForm((f) => f || { username: r.username, port: r.port, platform: "" }); }).catch(() => setInfo(null));
+  useEffect(() => { load(); }, [d.id]);
+  if (!info) return null;
+  async function save(e) {
+    e.preventDefault(); setNote("");
+    try { await api(`/v1/network-devices/${d.id}/config-backup`, { method: "PUT", body: JSON.stringify(form) }); setNote(form.username ? "Saved. Back up now, or wait for the daily backup." : "Configuration backups turned off."); load(); }
+    catch (x) { setNote(x.message); }
+  }
+  return (
+    <section aria-label="Configuration backups">
+      <h3 className="ops-section-title">Configuration backups</h3>
+      <p className="ops-muted">Daily, over SSH from the collector, with this workspace's key (no passwords stored). Only read-only commands run; a version is kept only when the configuration changed, and a change raises an alert.{info.host_key_pinned && " The device's SSH host key is pinned: a replaced device is noticed."}</p>
+      {canWrite && <form className="ops-toolbar" onSubmit={save}>
+        <label className="field"><span>SSH username</span><input className="field-input" value={form.username} placeholder="proofos-ro (empty = off)" onChange={(e) => setForm({ ...form, username: e.target.value })} /></label>
+        <label className="field"><span>Port</span><input className="field-input" type="number" min="1" max="65535" value={form.port} onChange={(e) => setForm({ ...form, port: Number(e.target.value) })} style={{ width: 90 }} /></label>
+        <button className="ops-button">Save</button>
+        {info.enabled && <button type="button" className="ops-button primary" onClick={async () => { setNote(""); try { const r = await api(`/v1/network-devices/${d.id}/config-backup/run`, { method: "POST", body: "{}" }); setNote(r.note); setTimeout(load, 5000); } catch (x) { setNote(x.message); } }}>Back up now</button>}
+        <button type="button" className="ops-link" onClick={() => key ? setKey(null) : api("/v1/network-devices/ssh-key").then(setKey).catch((x) => setNote(x.message))}>{key ? "Hide the SSH key" : "Show the SSH key to add on the device"}</button>
+      </form>}
+      {note && <p role="status" className="ops-muted">{note}</p>}
+      {key && <div className="lead-detail"><p>Add this public key to a <strong>read-only</strong> user on the device (platform detected: <strong>{info.platform}</strong>):</p>
+        <pre className="ops-code">{key.public_key}</pre>
+        <DataTable columns={["Platform", "How to add the key", "What ProofOS runs"]}>{key.platforms.filter((p) => p.how).map((p) => <tr key={p.key}><td>{p.label}</td><td><small>{p.how}</small></td><td className="font-mono"><small>{p.commands.join("; ")}</small></td></tr>)}</DataTable></div>}
+      {info.versions.length ? <DataTable columns={["When", "Result", "Change", ""]}>{info.versions.map((v) => <tr key={v.id}>
+        <td><small>{relative(v.finished_at || v.created_at)}</small><small>{v.requested_by === "schedule" ? "daily" : v.requested_by}</small></td>
+        <td><Status tone={{ success: "good", unchanged: "neutral", failed: "bad", running: "neutral", queued: "neutral" }[v.status]}>{v.status === "success" ? "saved" : v.status}</Status>{v.error && <small>{v.error}</small>}</td>
+        <td>{v.status === "success" ? <span className="font-mono">+{v.added} / −{v.removed}</span> : "—"}</td>
+        <td>{v.has_text && canWrite && <button className="ops-link" onClick={() => view?.id === v.id ? setView(null) : api(`/v1/network-devices/${d.id}/configs/${v.id}`).then(setView).catch((x) => setNote(x.message))}>{view?.id === v.id ? "Close" : "View changes"}</button>}</td>
+      </tr>)}</DataTable> : info.enabled ? <p className="ops-muted">No backups yet.</p> : null}
+      {view && <div className="lead-detail"><DiffView text={view.diff} /><details><summary>Full configuration (version {view.id})</summary><pre className="ops-code">{view.config}</pre></details></div>}
+    </section>
+  );
+}
+
+function DiffView({ text }) {
+  if (!text) return <p className="ops-muted">First backup: nothing to compare with yet.</p>;
+  return <pre className="ops-code diff-view">{text.split("\n").map((l, i) => <span key={i} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : l.startsWith("@@") ? "hunk" : ""}>{l}{"\n"}</span>)}</pre>;
+}
+
+/* ---------------------------------------------------------------- LLDP network map */
+function NetworkMap({ api }) {
+  const [topo, setTopo] = useState(null);
+  const [hover, setHover] = useState(null);
+  useEffect(() => { api("/v1/network-devices/topology").then(setTopo).catch(() => setTopo(null)); }, []);
+  if (!topo) return null;
+  const n = topo.nodes.length;
+  const degree = Object.fromEntries(topo.nodes.map((x) => [x.id, topo.links.filter((l) => l.source === x.id || l.target === x.id).length]));
+  const ordered = [...topo.nodes].sort((a, b) => degree[b.id] - degree[a.id]);
+  const W = 760, H = Math.max(320, 120 + n * 14), cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 70;
+  const pos = {};
+  ordered.forEach((x, i) => {
+    if (i === 0 && n > 2) pos[x.id] = { x: cx, y: cy };  // the most connected device in the middle
+    else { const k = n > 2 ? i - 1 : i, m = n > 2 ? n - 1 : n; const a = (2 * Math.PI * k) / Math.max(m, 1) - Math.PI / 2; pos[x.id] = { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }; }
+  });
+  const tone = { network: "var(--acc, #6366f1)", endpoint: "#22b8d8", unmanaged: "#94a3b8" };
+  return (
+    <section className="card ops-section" aria-label="Network map">
+      <h2 className="ops-section-title">Network map</h2>
+      <p className="ops-muted">Built from LLDP: what each switch and router reports is plugged into its ports. Grey devices are seen on the network but not monitored. Hover a line for the ports.</p>
+      {topo.links.length ? <div className="net-map"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Network map: ${n} devices, ${topo.links.length} links`}>
+        {topo.links.map((l, i) => { const a = pos[l.source], b = pos[l.target]; const on = !hover || hover === l.source || hover === l.target;
+          return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="currentColor" strokeOpacity={on ? 0.55 : 0.12} strokeWidth="1.6"><title>{`${l.source_port || "?"} ↔ ${l.target_port || "?"}`}</title></line>; })}
+        {topo.nodes.map((x) => { const p = pos[x.id]; return <g key={x.id} transform={`translate(${p.x},${p.y})`} onMouseEnter={() => setHover(x.id)} onMouseLeave={() => setHover(null)} tabIndex={0} onFocus={() => setHover(x.id)} onBlur={() => setHover(null)}>
+          <circle r="9" fill={x.reachable === false ? "#ef4444" : tone[x.kind]} stroke="var(--bg, #fff)" strokeWidth="2" />
+          <text y="24" textAnchor="middle" fontSize="12" fill="currentColor">{x.label.length > 22 ? x.label.slice(0, 21) + "…" : x.label}</text>
+          <title>{`${x.label}${x.model ? " · " + x.model : ""}${x.kind === "unmanaged" ? " (not monitored)" : ""}`}</title></g>; })}
+      </svg></div> : <p className="ops-muted">{topo.note}</p>}
+    </section>
   );
 }

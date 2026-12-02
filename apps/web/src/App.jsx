@@ -20,6 +20,8 @@ import { NetworkDevicesPage } from "./NetworkDevices";
 import { BackupsPage, StoragePage } from "./StorageBackups";
 import { AutoFixPage } from "./AutoFix";
 import { VybeDock, VybePage } from "./Vybe";
+import { MobileAlerts, MobileApprovals, MobileBar } from "./Mobile";
+import { ContinuumPage } from "./Continuum";
 import { Icon } from "./icons";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -176,7 +178,9 @@ export default function App() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
-  const [view, setView] = useState("dash");
+  const [view, setView] = useState(() => {
+    try { const m = new URLSearchParams(window.location.search).get("m"); return { alerts: "malerts", approvals: "mapprovals", vybe: "vybe" }[m] || "dash"; } catch { return "dash"; }
+  });
   const [authToken, setAuthToken] = useState(token());
   const [orgId, setOrgId] = useState(Number(localStorage.getItem("proofos_org") || 1));
   const [orgName, setOrgName] = useState(localStorage.getItem("proofos_orgname") || "ProofOS Demo");
@@ -916,20 +920,20 @@ export default function App() {
     ["audit", "Audit"], ["onboarding", "Onboarding"], ["consulting", "Consulting"],
     ["inventory", "Inventory"], ["integrations", "Integrations"], ["reports", "Reports"],
     ["topology", "Topology"], ["telemetry", "Telemetry"], ["dashboards", "Dashboards"], ["software", "Apps"], ["access", "Access"],
-    ["network", "Network devices"], ["storage", "Storage"], ["backups", "Backups"], ["autofix", "Nemotron auto-fix"], ["vybe", "Vybe assistant"],
+    ["network", "Network devices"], ["storage", "Storage"], ["backups", "Backups"], ["autofix", "Nemotron auto-fix"], ["vybe", "Vybe assistant"], ["continuum", "Continuum"],
     ...(isOperator ? [["sales", "Sales"]] : []),
     ...(["admin", "manager", "auditor"].includes(tokenClaims(authToken).role) ? [["accessmap", "Access map"]] : []),
   ];
   const navGroups = [
     { label: "Workspace", ids: ["dash", "vybe", "reports", "analytics"] },
-    { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
+    { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "continuum", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "audit", "access", "accessmap", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart", "sales"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
   // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
   const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
-    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe"]);
+    "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe", "continuum"]);
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
     .filter((g) => g.items.length);
@@ -964,6 +968,7 @@ export default function App() {
   return (
     <div className="min-h-screen app-bg text-slate-100">
       <a className="skip-link" href="#workspace-main">Skip to content</a>
+      <MobileBar view={view} setView={setView} counts={{ alerts: alerts.filter((a) => !a.acked && a.severity === "critical").length, approvals: approvals.filter((a) => a.status === "pending").length }} />
       {view !== "vybe" && <VybeDock api={api} devices={devices} canWrite={canWrite} orgId={orgId} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }}
         pageLabel={view === "devices" && selDevice ? selDevice.hostname : view === "tickets" && selTicket ? `ticket #${selTicket.id}` : activeLabel}
         context={{ page: view, device_id: view === "devices" && selDevice ? selDevice.id : null, ticket_id: view === "tickets" && selTicket ? selTicket.id : null }} />}
@@ -1018,13 +1023,16 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
-        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
+        {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe", "malerts", "mapprovals", "continuum"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "sales" && isOperator && <SalesPage api={api} />}
         {view === "accessmap" && <AccessMapPage api={api} />}
         {view === "network" && <NetworkDevicesPage api={api} canWrite={canWrite} />}
         {view === "storage" && <StoragePage api={api} canWrite={canWrite} />}
         {view === "backups" && <BackupsPage api={api} canWrite={canWrite} devices={devices} />}
+        {view === "continuum" && <ContinuumPage api={api} canWrite={canWrite} devices={devices} />}
+        {view === "malerts" && <MobileAlerts api={api} alerts={alerts} devices={devices} reload={load} />}
+        {view === "mapprovals" && <MobileApprovals api={api} approvals={approvals} canApprove={["admin", "manager"].includes(claims.role)} reload={load} />}
         {view === "vybe" && <VybePage api={api} orgId={orgId} devices={devices} canWrite={canWrite} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }} />}
         {view === "autofix" && <AutoFixPage api={api} isAdmin={claims.role === "admin"} go={(v, id) => { setView(v); if (v === "tickets" && id) openTicket(id); }} />}
         {view === "integrations" && <><IntegrationsPage api={api} orgId={orgId} apiBase={API} /><ConnectorsPanel api={api} apiBase={API} canWrite={canWrite} /></>}

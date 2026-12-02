@@ -1111,6 +1111,11 @@ class NetworkDevice(Base):
     contact: Mapped[str] = mapped_column(String(255), default="", server_default="")
     uptime_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
     interfaces: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    neighbors: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # LLDP: [{local_port, remote_name, remote_port, ...}]
+    ssh_username: Mapped[str] = mapped_column(String(80), default="", server_default="")  # config backups; empty = off
+    ssh_port: Mapped[int] = mapped_column(Integer, default=22, server_default="22")
+    ssh_host_key: Mapped[str] = mapped_column(Text, default="", server_default="")  # pinned on first successful backup
+    config_platform: Mapped[str] = mapped_column(String(20), default="", server_default="")  # ios, junos, ... (auto from vendor if empty)
     if_up: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     if_down: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     reachable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
@@ -1261,3 +1266,108 @@ class ArticleEvidence(Base):
     proof: Mapped[str] = mapped_column(Text, default="[]")  # JSON [{id, what, when, digest}]
     drafted_by: Mapped[str] = mapped_column(String(80), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class NetworkSshKey(Base):
+    """The workspace's SSH key for reading network device configurations. The private half never leaves ProofOS and the collector."""
+
+    __tablename__ = "network_ssh_keys"
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_network_ssh_keys_org"), primary_key=True)
+    public_key: Mapped[str] = mapped_column(Text)
+    private_key_enc: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class NetworkConfig(Base):
+    """One saved configuration of a network device (only stored when it changed), or a failed attempt."""
+
+    __tablename__ = "network_configs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_network_configs_org"), index=True)
+    network_device_id: Mapped[int] = mapped_column(ForeignKey("network_devices.id", name="fk_network_configs_nd", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="queued", index=True)  # queued | running | success | unchanged | failed
+    config: Mapped[str] = mapped_column(Text, default="")
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    lines_added: Mapped[int] = mapped_column(Integer, default=0)
+    lines_removed: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(400), default="")
+    requested_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WebPushKey(Base):
+    """The server's VAPID key pair for Web Push (one per installation)."""
+
+    __tablename__ = "web_push_keys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    private_key_enc: Mapped[str] = mapped_column(Text)
+    public_key: Mapped[str] = mapped_column(String(200))
+
+
+class WebPushSubscription(Base):
+    """One phone or browser that receives ProofOS notifications for a person."""
+
+    __tablename__ = "web_push_subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_web_push_subs_org"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", name="fk_web_push_subs_user", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    label: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_ok_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WebPushState(Base):
+    """Where notifications got to, per workspace, so nothing is sent twice and old alerts are never replayed."""
+
+    __tablename__ = "web_push_state"
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_web_push_state_org"), primary_key=True)
+    last_alert_id: Mapped[int] = mapped_column(Integer, default=0)
+    last_approval_id: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DnaSnapshot(Base):
+    """Continuum Infrastructure DNA: a versioned, hashed blueprint of one endpoint (kept only when it changed)."""
+
+    __tablename__ = "dna_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_dna_snapshots_org"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_dna_snapshots_device", ondelete="CASCADE"), index=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    manifest: Mapped[str] = mapped_column(Text)
+    drift: Mapped[str] = mapped_column(Text, default="{}")  # what changed since the previous snapshot
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class ContinuumService(Base):
+    """A business service and how it must recover: tier, RTO/RPO targets, endpoints, standby, dependencies, runbook."""
+
+    __tablename__ = "continuum_services"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_continuum_services_org"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    tier: Mapped[str] = mapped_column(String(10), default="cold")  # cold | warm | hot
+    rto_s: Mapped[int] = mapped_column(Integer, default=3600)
+    rpo_s: Mapped[int] = mapped_column(Integer, default=86400)
+    device_ids: Mapped[str] = mapped_column(Text, default="[]")
+    standby_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", name="fk_continuum_services_standby"), nullable=True)
+    depends_on: Mapped[str] = mapped_column(Text, default="[]")  # other service ids
+    runbook: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ContinuumDrill(Base):
+    """A recovery drill: restores a sample of each endpoint's latest backup and measures recovery time and data age."""
+
+    __tablename__ = "continuum_drills"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_continuum_drills_org"), index=True)
+    service_id: Mapped[int] = mapped_column(ForeignKey("continuum_services.id", name="fk_continuum_drills_service", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(12), default="running", index=True)  # running | passed | failed
+    detail: Mapped[str] = mapped_column(Text, default="{}")
+    requested_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

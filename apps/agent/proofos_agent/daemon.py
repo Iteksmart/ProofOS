@@ -9,12 +9,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, backups, executor, inventory, jobs, monitors, netdev, updater
+from proofos_agent import __version__, backups, executor, inventory, jobs, monitors, netconfig, netdev, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -229,6 +229,13 @@ class Agent:
         self.run_netpolls()
 
     # ---------------------------------------------------------------- backups
+    def _backups_and_configs(self) -> None:
+        for step in (self.run_backups, self.run_netconfigs):
+            try:
+                step()
+            except Exception as exc:  # noqa: BLE001 - one failing step must not stop the other
+                log.warning("%s failed: %s", step.__name__, exc)
+
     def run_backups(self) -> None:
         r = self.http.get("/v1/agent/backup-tasks", params={"device_id": self.cfg.device_id})
         if r.status_code == 404:  # older server
@@ -247,6 +254,22 @@ class Agent:
                 self.http.post(f"/v1/agent/backup-tasks/{task['run_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
             finally:
                 self.backup_busy = False
+
+    # ---------------------------------------------------------------- network config backups (collector)
+    def run_netconfigs(self) -> None:
+        r = self.http.get("/v1/agent/netconfig-tasks", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            tasks = jobs.check_netconfig(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("config backup task list rejected: %s", exc)
+            return
+        for task in tasks:
+            log.info("config backup task=%s host=%s", task["task_id"], task.get("host"))
+            result = netconfig.run_task(task)
+            self.http.post(f"/v1/agent/netconfig-tasks/{task['task_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
 
     # ---------------------------------------------------------------- network devices (collector)
     def run_netpolls(self) -> None:
@@ -291,7 +314,7 @@ class Agent:
                     monitor_run = self.pool.submit(self.run_monitors)  # off the loop: probes can take seconds
                     next_monitors = now + 30
                 if now >= next_backups and (backup_run is None or backup_run.done()):
-                    backup_run = self.backup_pool.submit(self.run_backups)  # its own track: a long backup never delays monitoring
+                    backup_run = self.backup_pool.submit(self._backups_and_configs)  # its own track: never delays monitoring
                     next_backups = now + 60
                 if now >= next_inventory:
                     try:

@@ -1,0 +1,57 @@
+# ProofOS build list
+
+The single list of what is being built, what is done and what is deliberately later. Updated as work lands.
+Last updated 2 December 2026. Status: ✅ done · 🔨 in progress · ⏳ next · 🧪 needs a real-world run · 🚫 not in ProofOS (and why)
+
+## 1. Network depth (bar set by N-able and Auvik)
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| LLDP neighbours read from switches over SNMP (LLDP-MIB) by the collector agent | ✅ 🧪 | Which port connects to which device |
+| Network topology map built from LLDP links | ✅ 🧪 | On the Network devices page |
+| Device config backups (Cisco IOS/NX-OS/ASA, Arista, Juniper, Aruba/HP, FortiGate, Palo Alto, MikroTik, pfSense/OPNsense, VyOS) over SSH from the collector | ✅ 🧪 | Read-only commands; one SSH key per workspace (no passwords), configs encrypted at rest |
+| Config history with diffs and "changed since" alerts | ✅ | Every backup is a proof record |
+| SNMP traps receiver | later | |
+
+## 2. Mobile
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Installable app (PWA): home-screen icon, offline notice, phone layout | ✅ | iOS and Android, no app store needed |
+| Alerts inbox, acknowledge | ✅ | |
+| Approvals: approve or deny from the phone | ✅ | Same rules as the console |
+| Vybe on the phone | ✅ | |
+| Push notifications for critical alerts and approvals | ✅ 🧪 | Web Push (RFC 8291, VAPID), no third-party service |
+| App-store builds (Capacitor) | later | After the PWA is proven |
+
+## 3. Continuum: autonomous infrastructure continuity (iTechSmart Continuum vision)
+
+Built inside ProofOS on what already exists (agent, inventory, backups, monitoring, proof ledger).
+Recovery steps that change production always go through policy and approval; deterministic rules work without AI.
+
+| Engine | Item | Status | Notes |
+| --- | --- | --- | --- |
+| Discovery | Nodes, services, ports, packages, disks, network (agent inventory) | ✅ | Existing agent |
+| Infrastructure DNA | Versioned blueprint per endpoint (manifest + SHA-256), captured from inventory | ✅ | `continuum.itechsmart.dev/v1alpha1` |
+| Infrastructure DNA | Drift detection between captures, alert on important change | ✅ | |
+| Topology | Service dependencies (recovery plans) and network links (LLDP) | ✅ | |
+| Recovery plans | Per service: tier (cold / warm / hot), RTO and RPO targets, recovery order | ✅ | |
+| Readiness | Score per service: backup age vs RPO, restore test passed, standby defined, runbook present | ✅ | |
+| Digital twin | "What if X fails?": blast radius from dependencies, RTO/RPO at risk | ✅ | |
+| Recovery | Runbooks per service; automated restore onto a standby endpoint (approval-gated) | runbooks ✅ · automated restore ⏳ | |
+| Verification | Drill results with measured RTO and RPO, sealed as proof records | ✅ 🧪 | |
+| Replication | Continuous replication (DB streaming, block, container state) | 🚫 for now | Needs per-workload engineering (Patroni, DRBD, Velero…) and a lab |
+| Routing | Automatic traffic failover between sites/clouds (DNS / load balancer) | 🚫 for now | Needs the customer's load balancer or Cloudflare account and proven fencing |
+| Control plane | 3–5 controller quorum, fencing, Temporal workflows | 🚫 for now | A separate service; ProofOS is one server today |
+| Cloud adapters | AWS, Azure, GCP, VMware, Proxmox, Kubernetes | later | After the drills prove the plans |
+
+## 4. Earlier gaps still open
+
+| Item | Status |
+| --- | --- |
+| Backups: live run to S3/Wasabi, image-level backup, Microsoft 365 | 🧪 / later |
+| Auto-fix: a live "fixed and closed" run, service-restart fix | 🧪 |
+| Nemotron streaming through the AI bridge | later (bridge is outside ProofOS) |
+| Second alert channel when Gmail is unreachable | later |
+| Scale and trust: second server, design partners, SOC 2 | owner |
+| Legal review; Wyoming vs Delaware in the legal pages; real-card test sale; rotate the Gmail app password | owner |

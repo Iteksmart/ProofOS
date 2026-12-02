@@ -2,6 +2,7 @@ import React from "react";
 
 /* One line-icon set for the whole console (24px grid, stroked). */
 export const ICONS = {
+  continuum: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z M8.5 12.5l2.5 2.5 4.5-5",
   network: "M9 3h6v5H9z M12 8v4 M5 12h14 M5 12v4 M12 12v4 M19 12v4 M3 16h4v5H3z M10 16h4v5h-4z M17 16h4v5h-4z",
   storage: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   backups: "M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5 M12 7v5l3 2",

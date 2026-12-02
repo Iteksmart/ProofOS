@@ -230,6 +230,34 @@ def _walk(transport, sock, addr, column: str, limit: int) -> dict[str, object]:
     return out
 
 
+# LLDP-MIB (IEEE 802.1AB): which device and port is connected to each of this device's ports.
+LLDP_REM = "1.0.8802.1.1.2.1.4.1.1"   # lldpRemTable, index: timeMark.localPortNum.remIndex
+LLDP_REM_COLUMNS = {"chassis": "5", "port": "7", "port_desc": "8", "name": "9", "descr": "10"}
+LLDP_LOC_PORT = "1.0.8802.1.1.2.1.3.7.1"  # lldpLocPortTable, index: localPortNum
+MAX_NEIGHBOURS = 256
+
+
+def _printable(value) -> str:
+    s = "" if value is None else str(value)
+    return s if s.isprintable() else s.encode("utf-8", "replace").hex()
+
+
+def lldp(transport, sock, addr) -> list[dict]:
+    """Neighbours seen by this device over LLDP. Empty when the device does not support or expose LLDP."""
+    rem = {k: _walk(transport, sock, addr, f"{LLDP_REM}.{c}", MAX_NEIGHBOURS) for k, c in LLDP_REM_COLUMNS.items()}
+    if not any(rem.values()):
+        return []
+    local = {k: _walk(transport, sock, addr, f"{LLDP_LOC_PORT}.{c}", MAX_NEIGHBOURS) for k, c in {"id": "3", "desc": "4"}.items()}
+    out = []
+    for idx in list(rem["name"] or rem["chassis"])[:MAX_NEIGHBOURS]:
+        parts = idx.split(".")
+        local_num = parts[1] if len(parts) >= 3 else ""
+        out.append({"local_port": _printable(local["desc"].get(local_num) or local["id"].get(local_num) or local_num),
+                    "remote_name": _printable(rem["name"].get(idx)), "remote_port": _printable(rem["port_desc"].get(idx) or rem["port"].get(idx)),
+                    "remote_chassis": _printable(rem["chassis"].get(idx)), "remote_descr": _printable(rem["descr"].get(idx))[:200]})
+    return out
+
+
 def transport_for(creds: dict):
     version = str(creds.get("version", "2c"))
     if version == "3":
@@ -261,6 +289,10 @@ def poll(item: dict, timeout: float = 2.5) -> dict:
             values = {oid: value for oid, _, value in binds}
             system = {k: values.get(o) for k, o in SYSTEM.items()}
             columns = {k: _walk(transport, sock, addr, o, MAX_INTERFACES) for k, o in IF_COLUMNS.items()}
+            try:
+                neighbours = lldp(transport, sock, addr)
+            except (socket.timeout, SnmpError, ValueError, IndexError, OSError):
+                neighbours = []  # LLDP is optional: never fail the poll because of it
         interfaces = []
         for idx in sorted(columns["name"], key=lambda x: int(x) if x.isdigit() else 0)[:MAX_INTERFACES]:
             high = columns["high_speed"].get(idx)
@@ -268,7 +300,7 @@ def poll(item: dict, timeout: float = 2.5) -> dict:
             interfaces.append({"index": idx, "name": str(columns["name"][idx]), "alias": str(columns["alias"].get(idx) or ""),
                                "admin": STATUS.get(columns["admin"].get(idx), "unknown"), "oper": STATUS.get(columns["oper"].get(idx), "unknown"),
                                "speed_bps": speed if isinstance(speed, int) else None})
-        result.update(snmp_ok=True, system=system, interfaces=interfaces, reachable=True,
+        result.update(snmp_ok=True, system=system, interfaces=interfaces, lldp=neighbours, reachable=True,
                       latency_ms=result["latency_ms"] or round((time.perf_counter() - started) * 1000, 1))
     except socket.timeout:
         result.update(snmp_ok=False, error=f"no SNMP answer from {host}:{port}. Check that SNMP is enabled for this collector's address and the " + ("v3 privacy (AES) password: a wrong one makes the device stay silent." if str(creds.get("version")) == "3" else "community string."))

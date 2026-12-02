@@ -286,6 +286,52 @@ auto-fix, security reviews, ticket assist, audits and reports. With another prov
 sent with them (alerts, hostnames, ticket text) go to that provider under your own account with them. Choose
 **Nemotron** to switch back.
 
+### 3.15 Network map and configuration backups
+
+**Network devices → Network map** draws what is plugged into what, from LLDP (switches and routers report the
+device and port on each of their ports; most have LLDP on). Devices seen but not monitored appear in grey; hover a
+line for the ports. Each device's details list its **Neighbours**.
+
+**Configuration backups** (per device, admins and managers): ProofOS creates one SSH key for the workspace. Choose
+**Show the SSH key**, add it to a read-only user on the device (the page shows how for Cisco, Juniper, FortiGate,
+MikroTik, pfSense/OPNsense, Aruba and Palo Alto), enter that username and **Save**. Every day the collector signs in
+with the key, runs only read-only commands (for example `show running-config`), and returns the configuration.
+A version is kept only when it changed, encrypted at rest; **View changes** shows exactly what changed, and a change
+raises an alert. The device's SSH host key is pinned on first contact, so a replaced or impersonated device fails the
+backup instead of being trusted. No device passwords are stored.
+
+### 3.16 The phone app
+
+Open ProofOS on your phone and add it to the Home Screen (iPhone: Share → Add to Home Screen; Android: the menu →
+Install app). It opens like an app with a bar at the bottom: **Alerts** (acknowledge with one tap), **Approvals**
+(approve or deny), **Vybe**, and **More** for the full console. On **Alerts**, choose **Turn on** under
+Notifications to get critical alerts and approvals waiting on your lock screen (admins and managers get approvals).
+On iPhone, notifications work once ProofOS is added to the Home Screen and opened from there.
+
+### 3.17 Continuum: recovery you can prove
+
+**Continuum** answers "if this fails, how does the business come back, and how fast?"
+
+- **Infrastructure DNA:** every endpoint gets a blueprint built from its inventory, monitors and backups (hardware,
+  operating system, storage, network, software, security settings), hashed and versioned only when something real
+  changes. Operating-system, security, backup and removed-software changes raise a **drift** alert. **Export**
+  downloads the blueprint.
+- **Services:** add each business service (Payroll, Email, Website), the endpoints it runs on, a standby level
+  (cold: rebuilt from backup; warm: a standby with recent data; hot: a second copy already serving), how long it may
+  be down (**RTO**), how much data it may lose (**RPO**), a standby endpoint, the services it needs first, and a
+  runbook.
+- **Readiness:** a score per service from checks that need no AI: blueprints captured, newest backup within the RPO,
+  a restore test passed in the last 30 days, a standby online for warm and hot services, a runbook, and the services
+  it depends on being ready. Each gap is listed in plain words.
+- **What if…:** pick an endpoint or service; ProofOS lists every service that stops (including those that depend on
+  it), whether each can meet its targets today, how it comes back, and the order to recover them in.
+- **Recovery drills:** **Run a recovery drill** restores a sample of each endpoint's latest backup for real, checks
+  it, and measures recovery time and data age against the targets. The result (passed or failed, with the measured
+  numbers) is sealed in the proof record.
+
+Continuum never moves production traffic or promotes databases by itself; failover between sites or clouds is
+planned as a later addition (see `docs/BUILD_LIST.md`).
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

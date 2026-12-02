@@ -87,12 +87,12 @@ if ! "$PY" -m venv --clear "$VENV" >>"$LOG" 2>&1; then
   "$PY" -m venv --clear "$VENV" >>"$LOG" 2>&1 || fail "could not create a Python environment (install the python3-venv package)."
 fi
 "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --upgrade pip >>"$LOG" 2>&1 || true
-if ! "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check httpx psutil websockets cryptography >>"$LOG" 2>&1; then
+if ! "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check httpx psutil websockets cryptography paramiko >>"$LOG" 2>&1; then
   # psutil and cryptography need a compiler only where no prebuilt wheel exists (uncommon CPUs, old musl).
   if command -v apk >/dev/null 2>&1; then apk add --no-cache gcc musl-dev linux-headers python3-dev libffi-dev openssl-dev cargo >>"$LOG" 2>&1 || true
   elif command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc python3-dev libffi-dev >>"$LOG" 2>&1 || true
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q gcc python3-devel libffi-devel >>"$LOG" 2>&1 || true; fi
-  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check httpx psutil websockets cryptography >>"$LOG" 2>&1 || fail "could not install the agent's Python packages (see $LOG)."
+  "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check httpx psutil websockets cryptography paramiko >>"$LOG" 2>&1 || fail "could not install the agent's Python packages (see $LOG)."
 fi
 "$VENV/bin/python" -c "import httpx, psutil, websockets, cryptography.hazmat.bindings._rust" >>"$LOG" 2>&1 || fail "the agent's packages do not load on this system (see $LOG)."
 say "Agent environment ready"

@@ -125,6 +125,13 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         logging.getLogger("proofos.storage").warning("storage tracking failed for device %s: %s", device_id, exc)
+    try:  # Continuum: a new blueprint version only when something changed
+        from app.services import continuum
+
+        continuum.capture(db, dev)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logging.getLogger("proofos.continuum").warning("blueprint capture failed for device %s: %s", device_id, exc)
     emit(db, "device.inventory.updated", {"device_id": device_id, "software_count": len(payload.software),
         "software_status": payload.software_status, "software_changes": drift}, agent_actor(device_id),
         {"org_id": dev.org_id, "device_id": device_id}, {"reason": "agent inventory collection"})

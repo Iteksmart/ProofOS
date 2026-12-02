@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Device, NetworkDevice, Script, ScriptRun
+from app.services import netconfig, vault
+from app.models.models import Device, NetworkConfig, NetworkDevice, Script, ScriptRun
 from app.services import discovery, network_devices as nds
 
 router = APIRouter()
@@ -123,6 +124,73 @@ def add(payload: AddIn, db: Session = Depends(get_db), user=Depends(get_current_
     emit(db, "network.devices.added", {"hosts": [n.host for n in created], "collector_id": collector.id, "snmp_version": payload.snmp.version},
          actor_of(user), {"org_id": user.org_id}, {"reason": "agentless network monitoring"})
     return {"added": [nds.out(db, n) for n in created]}
+
+
+@router.get("/topology")
+def topology(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Network map from LLDP: which device and port is connected to which."""
+    return netconfig.topology(db, user.org_id)
+
+
+@router.get("/ssh-key")
+def ssh_key(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The workspace's public SSH key for configuration backups, and how to authorise it on each platform."""
+    k = netconfig.ensure_key(db, user.org_id)
+    return {"public_key": k.public_key, "platforms": [{"key": key, "label": v[0], "commands": v[1], "how": netconfig.KEY_HELP.get(key, "")}
+                                                     for key, v in netconfig.PLATFORMS.items()]}
+
+
+class ConfigBackupIn(BaseModel):
+    username: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9._@-]*$")
+    port: int = Field(default=22, ge=1, le=65535)
+    platform: str = Field(default="", max_length=20)
+
+
+@router.put("/{nd_id}/config-backup")
+def set_config_backup(nd_id: int, payload: ConfigBackupIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Turn daily configuration backups on (username set) or off (empty username)."""
+    _writer(user)
+    nd = _own(db, user, nd_id)
+    if payload.platform and payload.platform not in netconfig.PLATFORMS:
+        raise HTTPException(status_code=422, detail="unknown platform")
+    if nd.ssh_username != payload.username or nd.ssh_port != payload.port:
+        nd.ssh_host_key = ""  # a different login or port: learn the host key again
+    nd.ssh_username, nd.ssh_port, nd.config_platform = payload.username, payload.port, payload.platform
+    db.commit()
+    netconfig.ensure_key(db, user.org_id)
+    emit(db, "network.config_backup.set", {"network_device_id": nd.id, "enabled": bool(payload.username), "platform": netconfig.platform_for(nd)},
+         actor_of(user), {"org_id": user.org_id, "device_id": nd.device_id}, {"reason": "configuration backups"})
+    return {"enabled": bool(nd.ssh_username), "platform": netconfig.platform_for(nd)}
+
+
+@router.post("/{nd_id}/config-backup/run", status_code=202)
+def run_config_backup(nd_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    nd = _own(db, user, nd_id)
+    if not nd.ssh_username:
+        raise HTTPException(status_code=409, detail="set the SSH username for configuration backups first")
+    row = netconfig.queue(db, nd, user.email)
+    return {"config_id": row.id, "note": "The collector picks it up within about a minute."}
+
+
+@router.get("/{nd_id}/configs")
+def config_versions(nd_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    nd = _own(db, user, nd_id)
+    return {"enabled": bool(nd.ssh_username), "username": nd.ssh_username, "port": nd.ssh_port, "platform": netconfig.platform_for(nd),
+            "host_key_pinned": bool(nd.ssh_host_key), "versions": netconfig.versions(db, nd)}
+
+
+@router.get("/{nd_id}/configs/{cid}")
+def config_text(nd_id: int, cid: int, against: int | None = None, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """A saved configuration and what changed (admins and managers: configurations can contain password hashes)."""
+    _writer(user)
+    nd = _own(db, user, nd_id)
+    row = db.query(NetworkConfig).filter(NetworkConfig.id == cid, NetworkConfig.network_device_id == nd.id).first()
+    if row is None or not row.config:
+        raise HTTPException(status_code=404, detail="version not found")
+    emit(db, "network.config.viewed", {"network_device_id": nd.id, "config_id": cid}, actor_of(user), {"org_id": user.org_id},
+         {"reason": "configuration viewed"})
+    return {"id": row.id, "sha256": row.sha256, "config": vault.decrypt(row.config), "diff": netconfig.diff(db, nd, cid, against)}
 
 
 @router.get("/{nd_id}")
