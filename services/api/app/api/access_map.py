@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.security import get_current_user
-from app.models.models import AccessGrant, Connector, Device, ProofRecord, Secret, ServiceNode, User
+from app.models.models import AccessGrant, Connector, Device, Org, ProofRecord, Secret, ServiceNode, User
 
 router = APIRouter()
 
@@ -133,7 +133,8 @@ def access_map(days: int = 30, db: Session = Depends(get_db), user=Depends(get_c
         edge(role_path, f"res:{g}", "recorded", n)
 
     out_resources = [dict(v, count=len(v["records"])) for v in resources.values()]
-    return {"organization": {"id": org}, "window_days": days,
+    org_row = db.get(Org, org)
+    return {"organization": {"id": org, "name": getattr(org_row, "name", "") or "Your workspace"}, "window_days": days,
             "people": [dict(p, count=len(p["records"])) for p in people],
             "paths": [dict(v, count=len(v["records"])) for v in paths.values()],
             "resources": out_resources,
