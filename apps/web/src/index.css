@@ -962,9 +962,9 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .toggle-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--tx-dim); }
 
 /* Access map */
-:root { --am-person: #84cc16; --am-path: #3b5bdb; --am-res: #0ea5c6; --am-recorded: #10b981; --am-scope: #94a3b8; --am-card: #ffffff; --am-canvas: #fafaf7; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --am-card: #111827; --am-canvas: #0b1220; --am-scope: #475569; } }
-:root[data-theme="dark"] { --am-card: #111827; --am-canvas: #0b1220; --am-scope: #475569; }
+:root { --am-person: #84cc16; --am-path: #6b84ff; --am-res: #22b8d8; --am-recorded: #10b981; --am-scope: #52607a; --am-card: var(--surface-1, #111827); --am-canvas: var(--bg, #0b1220); }
+/* The console is dark unless html has the light class (its own theme switch, not the OS setting). */
+html.light { --am-path: #3b5bdb; --am-res: #0ea5c6; --am-scope: #94a3b8; --am-card: #ffffff; --am-canvas: #fafaf7; }
 .am-shell { padding: 0; overflow: hidden; }
 .am-toolbar { display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 10px 14px; border-bottom: 1px solid var(--line, rgba(148,163,184,.25)); }
 .am-body { display: flex; min-height: 420px; }
