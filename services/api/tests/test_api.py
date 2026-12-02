@@ -1216,8 +1216,11 @@ def test_bootstrap_cannot_reissue_admin_token_for_existing_org(client):
     first = client.post("/v1/auth/bootstrap", json={"name": "Protected Workspace"})
     assert first.status_code == 201, first.text
     second = client.post("/v1/auth/bootstrap", json={"name": "protected workspace"})
-    assert second.status_code == 409, second.text
-    assert "access_token" not in second.json()
+    # A repeated name creates a separate tenant; the token it returns must never reach the first workspace.
+    assert second.status_code == 201, second.text
+    assert second.json()["org"]["id"] != first.json()["org"]["id"]
+    other = {"Authorization": f"Bearer {second.json()['access_token']}"}
+    assert client.get(f"/v1/auth/orgs/{first.json()['org']['id']}", headers=other).status_code in (403, 404)
 
 
 def test_password_change_requires_current_password_for_password_sessions(client):

@@ -109,3 +109,23 @@ def test_windows_commands_run_in_powershell():
         assert storage.largest_folders_command(os_name, "C:\\").startswith("#proofos:shell=powershell\n")
         assert all(v[1].startswith("#proofos:shell=powershell\n") for v in storage.cleanup_options(os_name).values())
     assert "du -x" in storage.largest_folders_command("Ubuntu 24.04", "/")
+
+
+def test_history_cleanup_at_the_top_of_the_hour(auth_client, monkeypatch):
+    """The 60-day clean-up runs in the first minutes of an hour; it once crashed there and failed the inventory upload."""
+    from app.core.db import SessionLocal
+    from app.models.models import StorageSample
+    from app.services import storage
+
+    real = storage.now
+    monkeypatch.setattr(storage, "now", lambda: real().replace(minute=2))
+    c, org_id, _ = auth_client
+    d, agent = _dev(c, org_id, "old-srv")
+    with SessionLocal() as db:
+        db.add(StorageSample(org_id=org_id, device_id=d["id"], mountpoint="C:\\", total_bytes=100 * GB, used_bytes=10 * GB,
+                             at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=90)))
+        db.commit()
+    r = _inv(c, d, agent, [{"device": "C:", "mountpoint": "C:\\", "filesystem": "NTFS", "total_bytes": 100 * GB, "free_bytes": 60 * GB}])
+    with SessionLocal() as db:
+        ages = [storage.aware(s.at) for s in db.query(StorageSample).filter(StorageSample.device_id == d["id"])]
+    assert ages and all(a > dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=61) for a in ages)  # the 90-day-old sample is gone

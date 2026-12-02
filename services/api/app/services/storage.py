@@ -98,7 +98,7 @@ def record(db: Session, device: Device, disks: list[dict], health: list[dict]) -
         elif state == "healthy":
             resolve_alert(db, device.org_id, device.id, "storage.health", key)
     if t.minute < 5:  # keep about 60 days of history
-        db.query(StorageSample).filter(StorageSample.device_id == device.id, StorageSample.at < t - dt.timedelta(days=60)).delete()
+        db.query(StorageSample).filter(StorageSample.device_id == device.id, StorageSample.at < t - dt.timedelta(days=60)).delete(synchronize_session=False)
     db.commit()
     return views
 

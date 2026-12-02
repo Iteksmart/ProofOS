@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import datetime as dt
 import hmac
 import secrets
+from urllib.parse import quote
+
+import jwt
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from onelogin.saml2.auth import OneLogin_Saml2_Auth
 from onelogin.saml2.idp_metadata_parser import OneLogin_Saml2_IdPMetadataParser
 from sqlalchemy.orm import Session
@@ -188,7 +193,12 @@ def google_callback(request: Request, code: str | None = None, state: str | None
 
     user = db.query(User).filter(User.email == email).first()
     if not user:
-        raise HTTPException(status_code=403, detail=f"No ProofOS user for {email} — ask an admin to create it first")
+        if settings.allow_bootstrap and settings.web_url:
+            offer = _signup_offer(email)
+            redirect = RedirectResponse(f"{settings.web_url.rstrip('/')}/app#google_signup={offer}&email={quote(email)}")
+            redirect.delete_cookie(_GOOGLE_STATE_COOKIE, path="/v1/sso/google/callback")
+            return redirect
+        return _sso_error(f"There is no ProofOS account for {email}. Ask your administrator to add you.")
     token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "google"})
     emit(db, "auth.google_sso", {"email": email, "sub": claims.get("sub")}, actor_of(user), {"org_id": user.org_id}, {"reason": "Google SSO login"})
     if settings.web_url:
@@ -196,3 +206,48 @@ def google_callback(request: Request, code: str | None = None, state: str | None
         redirect.delete_cookie(_GOOGLE_STATE_COOKIE, path="/v1/sso/google/callback")
         return redirect
     return {"access_token": token, "token_type": "bearer", "user": {"id": user.id, "email": user.email, "role": user.role, "org_id": user.org_id}}
+
+
+SIGNUP_MINUTES = 15
+
+
+def _signup_offer(email: str) -> str:
+    """A short-lived, signed offer to create a workspace for a Google-verified email. Not a login token."""
+    now = dt.datetime.now(dt.timezone.utc)
+    return jwt.encode({"sub": f"google-signup:{email}", "email": email, "purpose": "google_signup",
+                       "iat": now, "exp": now + dt.timedelta(minutes=SIGNUP_MINUTES)}, settings.jwt_secret, algorithm=settings.jwt_algo)
+
+
+def _sso_error(message: str):
+    """Send the person back to the sign-in page with a readable message instead of a JSON error page."""
+    if settings.web_url:
+        r = RedirectResponse(f"{settings.web_url.rstrip('/')}/app#sso_error={quote(message)}")
+        r.delete_cookie(_GOOGLE_STATE_COOKIE, path="/v1/sso/google/callback")
+        return r
+    raise HTTPException(status_code=403, detail=message)
+
+
+class GoogleSignupIn(BaseModel):
+    signup_token: str = Field(min_length=20, max_length=2000)
+    workspace_name: str = Field(min_length=2, max_length=255)
+
+
+@router.post("/google/signup", status_code=201)
+def google_signup(payload: GoogleSignupIn, db: Session = Depends(get_db)):
+    """Create a workspace for a Google-verified person who had no account, and sign them in (no password needed)."""
+    try:
+        claims = jwt.decode(payload.signup_token, settings.jwt_secret, algorithms=[settings.jwt_algo])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="This sign-up link has expired. Choose Continue with Google again.")
+    if claims.get("purpose") != "google_signup" or not claims.get("email"):
+        raise HTTPException(status_code=401, detail="Invalid sign-up link.")
+    from app.api.auth import bootstrap
+    from app.schemas.schemas import WorkspaceBootstrap
+
+    # The person signs in with Google; the random password is never shown and can be reset by email later.
+    result = bootstrap(WorkspaceBootstrap(name=payload.workspace_name, email=claims["email"], password=secrets.token_urlsafe(32)), db)
+    user = db.query(User).filter(User.email == claims["email"]).first()
+    emit(db, "auth.google_signup", {"email": claims["email"], "org_id": user.org_id}, actor_of(user), {"org_id": user.org_id},
+         {"reason": "new workspace created with Google sign-in"})
+    token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "google"})
+    return {"access_token": token, "org": result["org"], "user": result["user"]}

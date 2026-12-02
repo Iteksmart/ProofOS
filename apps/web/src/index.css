@@ -1065,3 +1065,9 @@ html.light { --am-path: #3b5bdb; --am-res: #0ea5c6; --am-scope: #94a3b8; --am-ca
 @media (prefers-reduced-motion: reduce) { .load-bar::after { animation: none; width: 100%; opacity: .5; } }
 /* Room for the floating Ask Vybe button so it never covers the last row of a page. */
 .workspace-main { padding-bottom: 96px; }
+
+.signup-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(8,12,24,.55); backdrop-filter: blur(3px); }
+.signup-card { width: min(440px, 100%); display: grid; gap: 12px; padding: 24px; border-radius: 16px; background: var(--surface-1, #111827); color: var(--w, #f8fafc); box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+html.light .signup-card { background: #fff; color: #0f172a; }
+.signup-card h2 { margin: 0; font-size: 22px; font-weight: 600; }
+.signup-card a { text-decoration: underline; }

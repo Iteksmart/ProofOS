@@ -208,11 +208,9 @@ def bootstrap(payload: WorkspaceBootstrap, db: Session = Depends(get_db)):
     name = payload.name.strip()
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="workspace name must contain at least 2 characters")
-    existing = db.query(Org).filter(func.lower(Org.name) == name.lower()).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="workspace already exists; sign in or ask its administrator")
+    # Workspace names are labels, not identities: two companies may both be "Acme IT". The admin email is unique.
     if payload.email and db.query(User).filter(func.lower(User.email) == str(payload.email).lower()).first():
-        raise HTTPException(status_code=409, detail="email is already registered")
+        raise HTTPException(status_code=409, detail="That email already has a ProofOS account. Sign in instead, or use another email.")
 
     org = Org(name=name, plan=_default_plan())
     db.add(org)

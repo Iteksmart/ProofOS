@@ -93,7 +93,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
     except PyJWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     sub = claims.get("sub")
-    if not sub:
+    if not sub or claims.get("purpose"):
         raise HTTPException(status_code=401, detail="Invalid token payload")
 
     from app.models.models import User

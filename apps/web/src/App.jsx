@@ -192,6 +192,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [googleSignup, setGoogleSignup] = useState(null); // { token, email, name } after a new person signs in with Google
   const [setupCredentials, setSetupCredentials] = useState(null);
   const [search, setSearch] = useState("");
   const [fleetText, setFleetText] = useState("");
@@ -339,10 +340,12 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.hash.slice(1));
     const ssoToken = params.get("sso_token");
-    if (ssoToken) {
-      window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
-      activateSession(ssoToken);
-    }
+    const signup = params.get("google_signup");
+    const ssoError = params.get("sso_error");
+    if (ssoToken || signup || ssoError) window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+    if (ssoToken) activateSession(ssoToken);
+    if (signup) setGoogleSignup({ token: signup, email: params.get("email") || "", name: "" });
+    if (ssoError) setErr(ssoError);
   }, []);
 
   // Live sync via WebSocket events.
@@ -505,6 +508,23 @@ export default function App() {
       setAuthBusy(false);
       setWorkspaceAdmin((current) => ({ ...current, password: "" }));
     }
+  }
+
+  async function finishGoogleSignup(e) {
+    e.preventDefault();
+    if (!googleSignup || googleSignup.name.trim().length < 2) { setErr("Enter a workspace name (your company or team)."); return; }
+    setErr(""); setAuthBusy(true);
+    try {
+      const response = await fetch(`${API}/v1/sso/google/signup`, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signup_token: googleSignup.token, workspace_name: googleSignup.name.trim() }) });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.access_token) { setErr(errorText(result.detail, "Could not create the workspace. Try Continue with Google again.")); return; }
+      setGoogleSignup(null);
+      setOrgName(result.org.name);
+      await activateSession(result.access_token);
+    } catch {
+      setErr("Could not reach the ProofOS server. Try again in a moment.");
+    } finally { setAuthBusy(false); }
   }
 
   async function changePassword() {
@@ -784,6 +804,19 @@ export default function App() {
   if (!authToken) {
     return (
       <div className="auth-shell min-h-screen text-slate-100 flex flex-col items-center justify-center p-6 pt-20">
+      {googleSignup && <div className="signup-overlay" role="dialog" aria-modal="true" aria-labelledby="gs-title">
+        <form className="signup-card" onSubmit={finishGoogleSignup}>
+          <p className="ops-eyebrow">Welcome to ProofOS</p>
+          <h2 id="gs-title">Create your workspace</h2>
+          <p className="ops-muted">You signed in with Google as <strong>{googleSignup.email}</strong>. Name your workspace (usually your company or team) and you are in. You can invite your team afterwards.</p>
+          <label className="field"><span>Workspace name</span><input className="field-input" autoFocus required minLength={2} maxLength={120} value={googleSignup.name} placeholder="Acme IT"
+            onChange={(e) => setGoogleSignup({ ...googleSignup, name: e.target.value })} /></label>
+          {err && <p role="alert" className="text-rose-300 text-sm">{err}</p>}
+          <button className="ops-button primary" disabled={authBusy}>{authBusy ? "Creating workspace…" : "Create workspace"}</button>
+          <button type="button" className="ops-link" onClick={() => { setGoogleSignup(null); setErr(""); }}>Cancel</button>
+          <p className="ops-muted text-xs">By creating a workspace you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.</p>
+        </form>
+      </div>}
         <nav className="auth-sitenav" aria-label="Main">
           <a className="auth-sitenav-brand" href="/">ProofOS</a>
           <span className="auth-sitenav-links"><a href="/">Home</a><a href="/#features">Features</a><a href="/#pricing">Pricing</a><a href="/value.html">Value calculator</a></span>

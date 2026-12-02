@@ -135,8 +135,6 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
         posture.evaluate(db, dev)
     except Exception as exc:  # noqa: BLE001 - posture must never block inventory ingestion
         db.rollback()
-        import logging
-
         logging.getLogger("proofos").warning("posture evaluation failed for device %s: %s", device_id, exc)
     return {"ok": True, "collected_at": snap.collected_at}
 
