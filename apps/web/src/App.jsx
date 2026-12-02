@@ -19,7 +19,7 @@ import { AccessMapPage } from "./AccessMap";
 import { NetworkDevicesPage } from "./NetworkDevices";
 import { BackupsPage, StoragePage } from "./StorageBackups";
 import { AutoFixPage } from "./AutoFix";
-import { VybePage } from "./Vybe";
+import { VybeDock, VybePage } from "./Vybe";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -66,6 +66,30 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(formatApiError(r.status, path, data));
   return data;
 }
+
+// Streamed answers: newline-delimited JSON events. `onStop` receives a function that aborts the request.
+api.stream = async function stream(path, body, onEvent, onStop) {
+  const ctrl = new AbortController();
+  if (onStop) onStop(() => ctrl.abort());
+  const r = await fetch(API + path, { method: "POST", body: JSON.stringify(body), signal: ctrl.signal,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` } });
+  if (!r.ok || !r.body) {
+    let data = {}; try { data = await r.json(); } catch { /* not JSON */ }
+    throw new Error(formatApiError(r.status, path, data));
+  }
+  const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line) { try { onEvent(JSON.parse(line)); } catch { /* partial or bad line */ } }
+    }
+  }
+  if (buf.trim()) { try { onEvent(JSON.parse(buf)); } catch { /* ignore */ } }
+};
 
 function Stat({ label, value, sub }) {
   return (
@@ -954,6 +978,9 @@ export default function App() {
   return (
     <div className="min-h-screen app-bg text-slate-100">
       <a className="skip-link" href="#workspace-main">Skip to content</a>
+      {view !== "vybe" && <VybeDock api={api} devices={devices} canWrite={canWrite} orgId={orgId} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }}
+        pageLabel={view === "devices" && selDevice ? selDevice.hostname : view === "tickets" && selTicket ? `ticket #${selTicket.id}` : activeLabel}
+        context={{ page: view, device_id: view === "devices" && selDevice ? selDevice.id : null, ticket_id: view === "tickets" && selTicket ? selTicket.id : null }} />}
       {commandOpen && <CommandMenu pages={nav} api={api} onClose={() => setCommandOpen(false)} onSelect={(result) => { setCommandOpen(false); if (result.kind === "page") setView(result.id); else if (result.kind === "device") { setView("devices"); openDevice(result.id); } else if (result.kind === "ticket") { setView("tickets"); openTicket(result.id); } else { setView("knowledge"); } }} />}
       <header className="workspace-header glass sticky top-0 z-20 h-[65px] px-4 md:px-6 flex items-center gap-4">
         <div className="workspace-brand flex items-center gap-2.5 lg:w-[216px] shrink-0">

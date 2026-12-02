@@ -4,10 +4,12 @@ from __future__ import annotations
 import datetime as dt
 import ipaddress
 import json
+import re
 import socket
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -20,6 +22,7 @@ from app.services import llm, vault, vybe
 from app.services.execution import queue_command
 
 router = APIRouter()
+PLACEHOLDER = re.compile(r"<[a-z][a-z0-9_-]*>")
 
 
 def _writer(user):
@@ -33,23 +36,46 @@ class Msg(BaseModel):
     content: str = Field(max_length=8000)
 
 
+class PageContext(BaseModel):
+    page: str = Field(default="", max_length=40)
+    device_id: int | None = None
+    ticket_id: int | None = None
+
+
 class AskIn(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     history: list[Msg] = Field(default_factory=list, max_length=30)
+    context: PageContext = Field(default_factory=PageContext)
 
 
 @router.post("/ask")
 def ask(payload: AskIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    result = vybe.ask(db, user.org_id, payload.question, [m.model_dump() for m in payload.history])
-    emit(db, "vybe.ask", {"question": payload.question[:300], "engine": result["engine"], "actions": [a["type"] for a in result["actions"]]},
-         actor_of(user), {"org_id": user.org_id}, {"reason": "IT assistant"})
+    result = vybe.ask(db, user.org_id, payload.question, [m.model_dump() for m in payload.history], payload.context.model_dump())
+    emit(db, "vybe.ask", {"question": payload.question[:300], "engine": result["engine"], "actions": [a["type"] for a in result["actions"]],
+                          "page": payload.context.page}, actor_of(user), {"org_id": user.org_id}, {"reason": "IT assistant"})
     return result
+
+
+@router.post("/ask/stream")
+def ask_stream(payload: AskIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The same answer as /ask, streamed as newline-delimited JSON events (status, delta, done)."""
+    pre = vybe.prepare(db, user.org_id, payload.question, [m.model_dump() for m in payload.history], payload.context.model_dump())
+    emit(db, "vybe.ask", {"question": payload.question[:300], "engine": "stream", "page": payload.context.page}, actor_of(user),
+         {"org_id": user.org_id}, {"reason": "IT assistant"})
+    org_id = user.org_id
+
+    def events():
+        for ev in vybe.stream(org_id, pre):
+            yield json.dumps(ev, default=str) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 # ------------------------------------------------------------------ command vault
 @router.get("/commands")
-def commands(q: str = "", os: str = "", user=Depends(get_current_user)):
-    return {"commands": cv.search(q, os, 200), "walkthroughs": cv.WALKTHROUGHS}
+def commands(q: str = "", os: str = "", role: str = "", user=Depends(get_current_user)):
+    return {"commands": cv.search(q, os, 300, role), "walkthroughs": cv.WALKTHROUGHS,
+            "roles": [{"key": k, "label": v["label"], "starters": v["starters"]} for k, v in cv.ROLES.items()]}
 
 
 class RunIn(BaseModel):
@@ -71,7 +97,7 @@ def run_command(payload: RunIn, db: Session = Depends(get_db), user=Depends(get_
         raise HTTPException(status_code=404, detail="endpoint not found")
     if cv.os_family(dev.os) != c["os"]:
         raise HTTPException(status_code=422, detail=f"this command is for {c['os']}; {dev.hostname} runs {dev.os}")
-    if "<" in c["command"] and ">" in c["command"].split("<", 1)[1]:
+    if PLACEHOLDER.search(c["command"]):
         raise HTTPException(status_code=422, detail="this command has placeholders; open it in the command console and fill them in")
     if c["risk"] == "read":
         run = queue_command(db, user.org_id, dev.id, c["command"], actor_of(user))
@@ -103,6 +129,26 @@ def write_script(payload: ScriptIn, db: Session = Depends(get_db), user=Depends(
         raise HTTPException(status_code=502, detail=f"the AI model did not answer: {str(exc)[:150]}") from exc
     emit(db, "vybe.script.drafted", {"os": payload.os, "goal": payload.goal[:300], "warnings": out["warnings"]}, actor_of(user),
          {"org_id": user.org_id}, {"reason": "script draft (not run)"})
+    return out
+
+
+class TransformIn(BaseModel):
+    script: str = Field(min_length=3, max_length=50000)
+    mode: str = Field(pattern="^(explain|convert|review)$")
+    to_os: str = Field(default="linux", pattern="^(windows|linux|macos)$")
+
+
+@router.post("/scripts/transform")
+def transform(payload: TransformIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Explain a script or error, convert a script to another OS, or review it for bugs and risks. Nothing runs."""
+    try:
+        out = vybe.transform_script(payload.script, payload.mode, payload.to_os, user.org_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"the AI model did not answer: {str(exc)[:150]}") from exc
+    emit(db, f"vybe.script.{payload.mode}", {"chars": len(payload.script), "to_os": payload.to_os if payload.mode == "convert" else ""},
+         actor_of(user), {"org_id": user.org_id}, {"reason": "script help (not run)"})
     return out
 
 

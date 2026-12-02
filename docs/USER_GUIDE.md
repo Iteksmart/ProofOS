@@ -261,6 +261,21 @@ ticket opens when you press it. Every question is recorded as proof.
   notes and the signed proof records of what was done, and attaches those records (with their digests) as evidence.
   It is saved unpublished; review and publish it under Knowledge.
 
+**Ask Vybe on every page.** The round Vybe button at the bottom right (or **Ctrl+J**) opens Vybe beside whatever
+you are looking at. It knows the page, and the endpoint or ticket you have open, so "what is wrong here?" works.
+Answers stream in as they are written where the AI model supports it; **Stop** ends an answer early.
+
+**Roles.** Tell Vybe what you do (system administrator, systems engineer, network administrator, network
+engineer, DevOps or developer). Its suggested questions and the command vault follow that role.
+
+- **Command vault:** 100 reviewed commands, including traceroute, DNS lookups, ARP, link speed and interface
+  errors, Wi-Fi, certificates, pending reboots, failed scheduled tasks, IIS, Hyper-V, SQL Server, nginx, Docker,
+  Kubernetes and runtime versions.
+- **Script helper:** write a script, **explain** a script or an error message, **convert** a script to another
+  operating system, or **review** it for bugs and risks (with a corrected version).
+- **Network tools:** subnet calculator (mask, wildcard for ACLs, host range, private or public), splitting a
+  network into smaller subnets, and sizing a subnet for a number of hosts. These run in your browser.
+
 ### 3.14 Choosing the AI model
 
 **Admin → AI model.** ProofOS uses Nemotron unless an admin chooses another provider for the workspace: Claude

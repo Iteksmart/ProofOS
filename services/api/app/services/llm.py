@@ -88,6 +88,37 @@ class OpenAICompatClient:
             self.last_backend = (data.get("x_bridge") or {}).get("backend")
         return data["choices"][0]["message"]["content"].strip()
 
+    def chat_stream(self, messages: list[dict], model: str | None = None, max_tokens: int | None = None):
+        """Yield the answer as it is generated (OpenAI-style server-sent events). Raises on failure."""
+        import json as _json
+
+        payload = {
+            "model": model or self.model, "stream": True,
+            "messages": [{"role": "system", "content": ("detailed thinking off\n" if "nemotron" in (model or self.model).lower() else "") + SYSTEM_PROMPT}, *messages],
+        }
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
+        with httpx.Client(transport=self._transport, timeout=self.timeout) as client:
+            with client.stream("POST", f"{self.base_url}/chat/completions", headers=self._headers(), json=payload) as r:
+                r.raise_for_status()
+                if "text/event-stream" not in r.headers.get("content-type", ""):
+                    # The gateway ignored "stream": answer arrives whole.
+                    data = _json.loads(r.read())
+                    yield data["choices"][0]["message"]["content"]
+                    return
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    chunk = line[5:].strip()
+                    if chunk == "[DONE]":
+                        break
+                    try:
+                        delta = (_json.loads(chunk).get("choices") or [{}])[0].get("delta", {}).get("content")
+                    except ValueError:
+                        continue
+                    if delta:
+                        yield delta
+
     def models(self) -> list[dict]:
         """List models the gateway can currently route to."""
         with httpx.Client(transport=self._transport, timeout=self.timeout) as client:

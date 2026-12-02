@@ -24,53 +24,105 @@ export function VybePage({ api, devices, canWrite, onOpenTicket, orgId }) {
   return (
     <div className="ops-page">
       <PageHead eyebrow="Assistant" title="Vybe" description="Your IT assistant. Vybe answers from this workspace's live alerts, tickets, endpoints, changes, backups and knowledge, cites what it used, and suggests next steps as buttons. It never runs anything by itself: commands that change an endpoint go through approval, and everything is recorded as proof."><img src="/vybe-mascot.webp" alt="Vybe, the iTechSmart AI assistant" className="vybe-mascot" width="150" height="157" /></PageHead>
-      <div className="ops-toolbar" role="tablist">{[["chat", "Ask Vybe"], ["vault", "Command vault"], ["scripts", "Script helper"], ["walk", "Walkthroughs"], ["kb", "Knowledge from tickets"]].map(([k, l]) =>
+      <div className="ops-toolbar" role="tablist">{[["chat", "Ask Vybe"], ["vault", "Command vault"], ["scripts", "Script helper"], ["tools", "Network tools"], ["walk", "Walkthroughs"], ["kb", "Knowledge from tickets"]].map(([k, l]) =>
         <button key={k} role="tab" aria-selected={tab === k} className={`ops-button ${tab === k ? "primary" : ""}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === "chat" && <Chat api={api} devices={devices} canWrite={canWrite} onOpenTicket={onOpenTicket} orgId={orgId} />}
       {tab === "vault" && <Vault api={api} devices={devices} canWrite={canWrite} />}
       {tab === "scripts" && <Scripts api={api} canWrite={canWrite} orgId={orgId} />}
+      {tab === "tools" && <NetTools />}
       {tab === "walk" && <Walkthroughs api={api} />}
       {tab === "kb" && <Knowledge api={api} canWrite={canWrite} />}
     </div>
   );
 }
 
-function Chat({ api, devices, canWrite, onOpenTicket, orgId }) {
-  const [msgs, setMsgs] = useState(() => { try { return JSON.parse(sessionStorage.getItem("vybe.chat") || "[]"); } catch { return []; } });
+function useRoles(api) {
+  const [roles, setRoles] = useState([]);
+  const [role, setRoleState] = useState(() => { try { return localStorage.getItem("vybe.role") || ""; } catch { return ""; } });
+  useEffect(() => { api("/v1/vybe/commands?os=none").then((r) => setRoles(r.roles || [])).catch(() => setRoles([])); }, []);
+  const setRole = (r) => { setRoleState(r); try { localStorage.setItem("vybe.role", r); } catch { /* private mode */ } };
+  return [roles, role, setRole];
+}
+
+const PAGE_HINTS = {
+  devices: ["What is wrong with this endpoint?", "What changed on this endpoint in the last 24 hours?", "Is this endpoint backed up and patched?"],
+  tickets: ["Summarise this ticket and suggest next steps", "Draft a reply to the requester", "What is the likely cause, and how do I fix it?"],
+  network: ["Which network devices or ports are down?", "Why would SNMP stop answering on a switch?"],
+  storage: ["Which volumes will fill up first, and what can I clean safely?"],
+  backups: ["Which endpoints are not protected, and why?", "Explain the last backup failure"],
+  patches: ["Plan a safe rollout of this month's updates with a rollback plan"],
+  monitor: ["What needs my attention right now?", "Which alerts are related to each other?"],
+  vulnerabilities: ["Which vulnerabilities should we fix first, and how?"],
+  accessmap: ["Who has more access than they need?"],
+};
+
+export function Chat({ api, devices, canWrite, onOpenTicket, orgId, context, compact, storageKey = "vybe.chat" }) {
+  const [msgs, setMsgs] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || "[]"); } catch { return []; } });
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [roles, role, setRole] = useRoles(api);
+  const stopRef = useRef(null);
   const end = useRef(null);
-  useEffect(() => { try { sessionStorage.setItem("vybe.chat", JSON.stringify(msgs.slice(-30))); } catch { /* private mode */ } end.current?.scrollIntoView({ block: "end" }); }, [msgs]);
+  useEffect(() => { try { sessionStorage.setItem(storageKey, JSON.stringify(msgs.filter((m) => !m.streaming).slice(-30))); } catch { /* private mode */ } end.current?.scrollIntoView({ block: "end" }); }, [msgs]);
+  const starters = (context?.page && PAGE_HINTS[context.page]) || roles.find((r) => r.key === role)?.starters || STARTERS;
   async function send(text) {
     const question = (text ?? q).trim(); if (!question || busy) return;
-    setQ(""); setBusy(true);
-    const history = msgs.map((m) => ({ role: m.role, content: m.content }));
-    setMsgs((m) => [...m, { role: "user", content: question }]);
-    try { const r = await api("/v1/vybe/ask", { method: "POST", body: JSON.stringify({ question, history }) });
-      setMsgs((m) => [...m, { role: "assistant", content: r.answer, actions: r.actions, engine: r.engine, facts: r.facts }]); }
-    catch (e) { setMsgs((m) => [...m, { role: "assistant", content: `Sorry, that failed: ${e.message}`, actions: [] }]); }
-    finally { setBusy(false); }
+    setQ(""); setBusy(true); setStatus("Looking at your workspace…");
+    const history = msgs.filter((m) => !m.streaming).map((m) => ({ role: m.role, content: m.content }));
+    const roleLabel = roles.find((r) => r.key === role)?.label;
+    const body = { question: roleLabel ? `(I am a ${roleLabel.toLowerCase()}.) ${question}` : question, history, context: context || {} };
+    setMsgs((m) => [...m, { role: "user", content: question }, { role: "assistant", content: "", streaming: true, actions: [] }]);
+    const patch = (f) => setMsgs((m) => { const c = [...m]; c[c.length - 1] = f(c[c.length - 1]); return c; });
+    try {
+      await api.stream("/v1/vybe/ask/stream", body, (ev) => {
+        if (ev.type === "status") setStatus(ev.text);
+        else if (ev.type === "delta") { setStatus(""); patch((last) => ({ ...last, content: last.content + ev.text })); }
+        else if (ev.type === "done") patch(() => ({ role: "assistant", content: ev.answer, actions: ev.actions || [], engine: ev.engine, facts: ev.facts }));
+      }, (stop) => { stopRef.current = stop; });
+    } catch (e) {
+      if (e.name === "AbortError") patch((last) => ({ ...last, streaming: false, content: (last.content || "") + "\n\n_(stopped)_" }));
+      else patch(() => ({ role: "assistant", content: `Sorry, that failed: ${e.message}`, actions: [] }));
+    } finally { setBusy(false); setStatus(""); stopRef.current = null; }
   }
   return (
-    <section className="card ops-section vybe-chat" aria-label="Chat with Vybe">
-      {!msgs.length && <div><p className="ops-muted">Ask about an outage, an endpoint, a report, an audit, a change or rollback, backups, tickets or a script. Try:</p>
-        <div className="ops-toolbar">{STARTERS.map((s) => <button key={s} className="ops-link" onClick={() => send(s)}>{s}</button>)}</div></div>}
-      {msgs.map((m, i) => <div key={i} className={`vybe-msg ${m.role}`}>
-        <div className="vybe-who">{m.role === "assistant" && <img src="/vybe-avatar.webp" alt="" className="vybe-avatar" width="28" height="28" />}{m.role === "user" ? "You" : "Vybe"}{m.engine && m.engine !== "nemotron" && <small> · {m.engine}</small>}</div>
-        <Md text={m.content} />
+    <section className={`card ops-section vybe-chat ${compact ? "compact" : ""}`} aria-label="Chat with Vybe">
+      {!compact && roles.length > 0 && <label className="ops-muted vybe-role">I work as <select className="field-input" value={role} onChange={(e) => setRole(e.target.value)}><option value="">anyone in IT</option>{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>}
+      {!msgs.length && <div><p className="ops-muted">{context?.page ? "Ask about what you are looking at, or anything else in IT. Try:" : "Ask about an outage, an endpoint, a report, an audit, a change or rollback, backups, tickets, the network or a script. Try:"}</p>
+        <div className="ops-toolbar">{starters.map((s) => <button key={s} className="ops-link" onClick={() => send(s)}>{s}</button>)}</div></div>}
+      <div className="vybe-log" aria-live="polite">{msgs.map((m, i) => <div key={i} className={`vybe-msg ${m.role}`}>
+        <div className="vybe-who">{m.role === "assistant" && <img src="/vybe-avatar.webp" alt="" className={`vybe-avatar ${m.streaming ? "vybe-thinking" : ""}`} width="28" height="28" />}{m.role === "user" ? "You" : "Vybe"}{m.engine && !["nemotron", "stream"].includes(m.engine) && <small> · {m.engine}</small>}</div>
+        {m.streaming && !m.content ? <p className="ops-muted">{status || "Thinking…"}</p> : <Md text={m.content} />}
         {m.engine === "facts-only" && m.facts && <pre className="ops-code">{JSON.stringify({ alerts: m.facts.open_alerts?.length, tickets: m.facts.open_tickets?.length, offline: m.facts.endpoints?.not_online }, null, 1)}</pre>}
         {m.actions?.length > 0 && <div className="ops-toolbar">{m.actions.map((a, j) => <ActionButton key={j} a={a} api={api} devices={devices} canWrite={canWrite} onOpenTicket={onOpenTicket} orgId={orgId} />)}</div>}
-      </div>)}
-      {busy && <p className="ops-muted vybe-who" role="status"><img src="/vybe-avatar.webp" alt="" className="vybe-avatar vybe-thinking" width="28" height="28" />Vybe is looking at your workspace…</p>}
+      </div>)}</div>
       <div ref={end} />
-      <form className="ops-toolbar" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <form className="ops-toolbar vybe-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea className="field-input" rows={2} value={q} placeholder="Ask Vybe… (Enter to send, Shift+Enter for a new line)" aria-label="Message to Vybe"
           onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} style={{ flex: 1 }} />
-        <button className="ops-button primary" disabled={busy || !q.trim()}>Send</button>
-        {msgs.length > 0 && <button type="button" className="ops-link" onClick={() => setMsgs([])}>New chat</button>}
+        {busy ? <button type="button" className="ops-button" onClick={() => stopRef.current && stopRef.current()}>Stop</button>
+          : <button className="ops-button primary" disabled={!q.trim()}>Send</button>}
+        {msgs.length > 0 && !busy && <button type="button" className="ops-link" onClick={() => setMsgs([])}>New chat</button>}
       </form>
     </section>
   );
+}
+
+/* The floating "Ask Vybe" button and drawer, on every page. Knows which page, endpoint or ticket is open. */
+export function VybeDock({ api, devices, canWrite, onOpenTicket, orgId, context, pageLabel }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") { e.preventDefault(); setOpen((o) => !o); } if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return <>
+    {!open && <button className="vybe-fab" onClick={() => setOpen(true)} aria-label="Ask Vybe (Ctrl+J)" title="Ask Vybe (Ctrl+J)"><img src="/vybe-avatar.webp" alt="" width="40" height="40" /><span>Ask Vybe</span></button>}
+    {open && <aside className="vybe-drawer" role="dialog" aria-label="Ask Vybe">
+      <div className="vybe-drawer-head"><img src="/vybe-avatar.webp" alt="" width="32" height="32" className="vybe-avatar" /><div><strong>Vybe</strong><small className="ops-muted">{pageLabel ? `Looking at: ${pageLabel}` : "Your IT assistant"}</small></div>
+        <button className="ops-link" onClick={() => setOpen(false)} aria-label="Close Vybe">✕</button></div>
+      <Chat api={api} devices={devices} canWrite={canWrite} onOpenTicket={onOpenTicket} orgId={orgId} context={context} compact storageKey="vybe.dock" />
+    </aside>}
+  </>;
 }
 
 function ActionButton({ a, api, devices, canWrite, onOpenTicket, orgId }) {
@@ -90,28 +142,66 @@ function ActionButton({ a, api, devices, canWrite, onOpenTicket, orgId }) {
     {note && <small> {note}</small>}</span>;
 }
 
+const PLACEHOLDER = /<[a-z][a-z0-9_-]*>/;
+
 function Vault({ api, devices, canWrite }) {
   const [os, setOs] = useState("windows");
+  const [roles, role, setRole] = useRoles(api);
   const [q, setQ] = useState("");
   const [list, setList] = useState([]);
   const [copied, setCopied] = useState("");
-  useEffect(() => { const t = setTimeout(() => api(`/v1/vybe/commands?os=${os}&q=${encodeURIComponent(q)}`).then((r) => setList(r.commands)).catch(() => setList([])), 200); return () => clearTimeout(t); }, [os, q]);
+  useEffect(() => { const t = setTimeout(() => api(`/v1/vybe/commands?os=${os}&q=${encodeURIComponent(q)}&role=${role}`).then((r) => setList(r.commands)).catch(() => setList([])), 200); return () => clearTimeout(t); }, [os, q, role]);
   return (
     <section className="card ops-section" aria-label="Command vault">
       <p className="ops-muted">Reviewed commands. <Status tone="good">read</Status> only looks and runs straight away; <Status tone="warn">change</Status> alters the endpoint and needs an approval. Commands with &lt;placeholders&gt; are for the command console.</p>
       <div className="ops-toolbar"><select className="field-input" value={os} onChange={(e) => setOs(e.target.value)} aria-label="Operating system"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select>
-        <input className="field-input" placeholder="Search: dns, disk, service, update…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search commands" /></div>
+        <select className="field-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role"><option value="">All roles</option>{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
+        <input className="field-input" placeholder="Search: dns, trace, docker, certificate, service…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search commands" /></div>
       {list.length ? <DataTable columns={["Command", "", ""]}>{list.map((c) => <tr key={c.id}>
         <td><strong>{c.title}</strong> <small>{c.category}</small><pre className="ops-code">{c.command.replace(/^#proofos:shell=powershell\n/, "")}</pre>{c.note && <small>{c.note}</small>}</td>
         <td><Status tone={c.risk === "read" ? "good" : "warn"}>{c.risk}</Status></td>
         <td><button className="ops-link" onClick={() => { navigator.clipboard?.writeText(c.command.replace(/^#proofos:shell=powershell\n/, "")); setCopied(c.id); }}>{copied === c.id ? "Copied" : "Copy"}</button>
-          {!c.command.includes("<") && <ActionButton a={{ type: "command", id: c.id, title: "", risk: c.risk, command: c.command }} api={api} devices={devices} canWrite={canWrite} />}</td></tr>)}</DataTable>
+          {!PLACEHOLDER.test(c.command) && <ActionButton a={{ type: "command", id: c.id, title: "", risk: c.risk, command: c.command }} api={api} devices={devices} canWrite={canWrite} />}</td></tr>)}</DataTable>
         : <Empty title="No matching commands">Try another word, or ask Vybe.</Empty>}
     </section>
   );
 }
 
-function Scripts({ api, canWrite, orgId }) {
+function Scripts(props) {
+  const [mode, setMode] = useState("write");
+  return <div>
+    <div className="ops-toolbar">{[["write", "Write a script"], ["explain", "Explain a script or error"], ["convert", "Convert to another OS"], ["review", "Review for bugs and risks"]].map(([k, l]) =>
+      <button key={k} className={`ops-link ${mode === k ? "active" : ""}`} aria-pressed={mode === k} onClick={() => setMode(k)}>{l}</button>)}</div>
+    {mode === "write" ? <WriteScript {...props} /> : <Transform {...props} mode={mode} />}
+  </div>;
+}
+
+function Transform({ api, canWrite, orgId, mode }) {
+  const [text, setText] = useState("");
+  const [to, setTo] = useState("linux");
+  const [out, setOut] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go(e) {
+    e.preventDefault(); setBusy(true); setError(""); setOut(null);
+    try { setOut(await api("/v1/vybe/scripts/transform", { method: "POST", body: JSON.stringify({ script: text, mode, to_os: to }) })); } catch (x) { setError(x.message); } finally { setBusy(false); }
+  }
+  return (
+    <section className="card ops-section" aria-label="Script tools">
+      <form onSubmit={go} className="ops-form-grid">
+        <label className="field"><span>{mode === "explain" ? "Paste a script, command, log or error message" : "Paste the script"}</span><textarea className="field-input font-mono" rows={10} required value={text} onChange={(e) => setText(e.target.value)} /></label>
+        {mode === "convert" && <label className="field"><span>Convert to</span><select className="field-input" value={to} onChange={(e) => setTo(e.target.value)}><option value="windows">Windows (PowerShell)</option><option value="linux">Linux (bash)</option><option value="macos">macOS (zsh/bash)</option></select></label>}
+        <button className="ops-button primary" disabled={busy}>{busy ? "Working…" : mode === "explain" ? "Explain" : mode === "convert" ? "Convert" : "Review"}</button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {out && <div>{out.warnings?.length > 0 && <p role="alert" className="ops-note"><strong>Check before running:</strong> this script {out.warnings.join(", ")}.</p>}
+        <Md text={out.text.replace(/```[a-zA-Z0-9]*\n[\s\S]*?```/, out.script ? "(script below)" : "")} />
+        {out.script && <textarea className="field-input font-mono" rows={16} value={out.script} onChange={(e) => setOut({ ...out, script: e.target.value })} aria-label="Result script" />}</div>}
+    </section>
+  );
+}
+
+function WriteScript({ api, canWrite, orgId }) {
   const [goal, setGoal] = useState("");
   const [os, setOs] = useState("windows");
   const [out, setOut] = useState(null);
@@ -202,6 +292,48 @@ export function AiModelSettings({ api, isAdmin }) {
           <button type="button" className="ops-link" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api("/v1/vybe/ai-provider/test", { method: "POST", body: "{}" }); setMsg(r.ok ? `Working: ${r.detail}` : `Not working: ${r.detail}`); } catch (x) { setMsg(x.message); } finally { setBusy(false); } }}>Test current</button></div>
       </form> : <p className="ops-muted">Only admins can change the AI model.</p>}
       {msg && <p role="status">{msg}</p>}
+    </section>
+  );
+}
+
+/* ---------------------------------------------------------------- Network tools (run in the browser; nothing is sent) */
+function ipToInt(ip) { const p = ip.split(".").map(Number); if (p.length !== 4 || p.some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return null; return ((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3]; }
+function intToIp(n) { return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join("."); }
+export function subnet(cidr) {
+  const m = String(cidr).trim().match(/^(\d+\.\d+\.\d+\.\d+)\s*\/\s*(\d{1,2})$/); if (!m) return null;
+  const ip = ipToInt(m[1]); const bits = Number(m[2]); if (ip === null || bits > 32) return null;
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0; const net = (ip & mask) >>> 0; const bc = (net | (~mask >>> 0)) >>> 0;
+  const size = 2 ** (32 - bits); const hosts = bits >= 31 ? size : size - 2;
+  const priv = [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16]].some(([a, b]) => ((ip & ((0xffffffff << (32 - b)) >>> 0)) >>> 0) === ipToInt(a));
+  return { network: intToIp(net), broadcast: bits >= 31 ? "—" : intToIp(bc), mask: intToIp(mask), wildcard: intToIp(~mask >>> 0), first: bits >= 31 ? intToIp(net) : intToIp(net + 1),
+    last: bits >= 31 ? intToIp(bc) : intToIp(bc - 1), hosts, bits, private: priv };
+}
+export function splitSubnet(cidr, newBits) {
+  const s = subnet(cidr); if (!s || newBits <= s.bits || newBits > 30) return [];
+  const count = Math.min(2 ** (newBits - s.bits), 256); const step = 2 ** (32 - newBits); const base = ipToInt(s.network);
+  return Array.from({ length: count }, (_, i) => `${intToIp(base + i * step)}/${newBits}`);
+}
+
+function NetTools() {
+  const [cidr, setCidr] = useState("192.168.10.0/24");
+  const [split, setSplit] = useState(26);
+  const [need, setNeed] = useState(120);
+  const s = subnet(cidr);
+  const fit = Math.max(0, 32 - Math.ceil(Math.log2(Number(need || 0) + 2)));
+  return (
+    <section className="card ops-section" aria-label="Network tools">
+      <h2 className="ops-section-title">Subnet calculator</h2>
+      <div className="ops-toolbar"><input className="field-input font-mono" value={cidr} onChange={(e) => setCidr(e.target.value)} aria-label="Network in CIDR form" placeholder="10.20.0.0/22" /></div>
+      {s ? <DataTable columns={["", ""]}>{[["Network", `${s.network}/${s.bits}`], ["Mask", s.mask], ["Wildcard (ACLs)", s.wildcard], ["Usable hosts", s.hosts.toLocaleString()],
+        ["First – last host", `${s.first} – ${s.last}`], ["Broadcast", s.broadcast], ["Private range", s.private ? "yes (RFC 1918)" : "no: public address space"]].map(([k, v]) => <tr key={k}><td>{k}</td><td className="font-mono">{v}</td></tr>)}</DataTable>
+        : <p className="ops-muted">Enter an address and prefix, for example 10.20.0.0/22.</p>}
+      {s && <><h3 className="ops-section-title">Split into smaller subnets</h3>
+        <label className="ops-muted">Prefix /<input className="field-input" type="number" min={s.bits + 1} max="30" value={split} onChange={(e) => setSplit(Number(e.target.value))} style={{ width: 70 }} /></label>
+        <p className="font-mono vybe-subnets">{splitSubnet(cidr, split).join("  ")}</p></>}
+      <h3 className="ops-section-title">Size a subnet</h3>
+      <label className="ops-muted">Hosts needed <input className="field-input" type="number" min="1" value={need} onChange={(e) => setNeed(e.target.value)} style={{ width: 100 }} /></label>
+      <p>Smallest fit: <strong className="font-mono">/{fit}</strong> ({(2 ** (32 - fit) - 2).toLocaleString()} usable hosts). Leave room to grow: many teams plan for twice today's count.</p>
+      <p className="ops-muted">For DNS, traceroute, ports, link speed and certificates from a real endpoint, use the Command vault (role: Network administrator or engineer).</p>
     </section>
   );
 }

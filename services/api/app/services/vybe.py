@@ -21,7 +21,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.models import (Alert, Article, AutoFix, BackupAssignment, BackupPolicy, BackupRun, ChangeRequest, Device,
-                               ProofRecord, Rollout, ScriptRun, Ticket, TicketComment)
+                               NetworkDevice, ProofRecord, Rollout, ScriptRun, Ticket, TicketComment)
 from app.services import command_vault as vault
 
 PERSONA = (
@@ -76,7 +76,7 @@ def mentioned_devices(db: Session, org_id: int, text: str) -> list[Device]:
     return [d for d in devs if d.hostname and len(d.hostname) >= 3 and d.hostname.lower() in low][:3]
 
 
-def facts(db: Session, org_id: int, question: str) -> dict:
+def facts(db: Session, org_id: int, question: str, context: dict | None = None) -> dict:
     """The workspace's live state that a question could need. Small, factual, and scoped to the tenant."""
     now = _now()
     day = now - dt.timedelta(days=1)
@@ -109,9 +109,32 @@ def facts(db: Session, org_id: int, question: str) -> dict:
         "backups": {"endpoints_covered": b_total, "failed_runs_7d": [{"device": names.get(r.device_id, ""), "kind": r.kind, "error": (r.error or "")[:160],
                                                                      "when": _iso(r.created_at)} for r in b_fail]},
     }
-    # Endpoint-level detail for any endpoint named in the question.
+    context = context or {}
+    # Network devices: always summarised (small), so network questions have facts to work from.
+    nds = db.query(NetworkDevice).filter(NetworkDevice.org_id == org_id).limit(40).all()
+    if nds:
+        out["network_devices"] = [{"device": names.get(n.device_id, n.host), "host": n.host, "vendor": n.vendor, "model": n.model[:60],
+                                   "reachable": n.reachable, "snmp_ok": n.snmp_ok, "ports_up": n.if_up, "ports_down": n.if_down,
+                                   "latency_ms": n.latency_ms, "error": n.last_error[:120], "polled": _iso(n.last_polled_at)} for n in nds]
+    # The page the person is looking at.
+    if context.get("page"):
+        out["page_in_view"] = str(context["page"])[:40]
+    tid = context.get("ticket_id")
+    if tid:
+        tk = db.query(Ticket).filter(Ticket.id == int(tid), Ticket.org_id == org_id).first()
+        if tk:
+            notes = db.query(TicketComment).filter(TicketComment.ticket_id == tk.id).order_by(TicketComment.id.desc()).limit(8).all()
+            out["ticket_in_view"] = {"id": tk.id, "title": tk.title, "status": tk.status, "priority": tk.priority, "device": names.get(tk.device_id, ""),
+                                     "body": tk.body[:1500], "notes": [{"by": c.author, "text": c.body[:600]} for c in reversed(notes)]}
+    # Endpoint-level detail for any endpoint named in the question or open on screen.
     detail = []
-    for d in mentioned_devices(db, org_id, question):
+    targets = mentioned_devices(db, org_id, question)
+    did = context.get("device_id")
+    if did:
+        d0 = db.query(Device).filter(Device.id == int(did), Device.org_id == org_id).first()
+        if d0 and d0 not in targets:
+            targets.insert(0, d0)
+    for d in targets[:3]:
         runs = db.query(ScriptRun).filter(ScriptRun.device_id == d.id, ScriptRun.created_at >= day).order_by(ScriptRun.id.desc()).limit(5).all()
         pols = (db.query(BackupPolicy.name, BackupAssignment.last_status, BackupAssignment.last_success_at)
                 .join(BackupPolicy, BackupPolicy.id == BackupAssignment.policy_id).filter(BackupAssignment.device_id == d.id).all())
@@ -178,21 +201,40 @@ def parse_actions(db: Session, org_id: int, text: str) -> tuple[str, list[dict]]
     return clean, out[:6]
 
 
-def ask(db: Session, org_id: int, question: str, history: list[dict]) -> dict:
+def prepare(db: Session, org_id: int, question: str, history: list[dict], context: dict | None = None) -> dict:
+    """Everything a Vybe answer needs, gathered while the database session is open."""
     from app.services import llm
 
-    f = facts(db, org_id, question)
+    f = facts(db, org_id, question, context)
     devs = mentioned_devices(db, org_id, question)
+    if (context or {}).get("device_id"):
+        devs = [d for d in db.query(Device).filter(Device.id == int(context["device_id"]), Device.org_id == org_id)] + devs
     hits = vault_hits(question, devs)
-    client = llm.get_llm_client(org_id)
-    if client is None:
-        return {"answer": "Vybe needs Nemotron to answer, and it is not reachable right now. Here is what ProofOS can show you directly.",
-                "engine": "facts-only", "facts": f, "vault": hits, "actions": []}
     msgs = [{"role": m["role"], "content": str(m["content"])[:4000]} for m in history[-MAX_HISTORY:] if m.get("role") in ("user", "assistant")]
     msgs.append({"role": "user", "content": (
         f"{PERSONA}\n\nFACTS (live, this workspace only):\n{json.dumps(f, default=str)}\n\n"
         f"COMMAND VAULT (reviewed; full text is shown to the user when you cite an id):\n{json.dumps(hits)}\n"
         f"WALKTHROUGHS: {json.dumps([{'id': w['id'], 'title': w['title']} for w in vault.WALKTHROUGHS])}\n\nQUESTION: {question}")})
+    return {"facts": f, "vault": hits, "msgs": msgs, "client": llm.get_llm_client(org_id)}
+
+
+def finish(org_id: int, text: str, hits: list[dict]) -> dict:
+    from app.core.db import SessionLocal
+
+    with SessionLocal() as db:
+        answer, actions = parse_actions(db, org_id, text)
+    return {"answer": answer, "engine": "nemotron", "vault": hits, "actions": actions,
+            "cited": sorted(set(re.findall(r"\[(?:alert|ticket|kb) \d+\]", answer)))}
+
+
+NO_AI = "The AI model is not reachable right now. Here is what ProofOS can show you directly."
+
+
+def ask(db: Session, org_id: int, question: str, history: list[dict], context: dict | None = None) -> dict:
+    pre = prepare(db, org_id, question, history, context)
+    client, msgs, f, hits = pre["client"], pre["msgs"], pre["facts"], pre["vault"]
+    if client is None:
+        return {"answer": NO_AI, "engine": "facts-only", "facts": f, "vault": hits, "actions": []}
     text = None
     try:
         for attempt in range(2):  # one retry when the model only "thinks aloud"
@@ -208,9 +250,66 @@ def ask(db: Session, org_id: int, question: str, history: list[dict]) -> dict:
     if not text:
         return {"answer": "The AI model did not produce a usable answer. Try asking again, perhaps more specifically.", "engine": "error",
                 "facts": f, "vault": hits, "actions": []}
-    answer, actions = parse_actions(db, org_id, text)
-    return {"answer": answer, "engine": "nemotron", "vault": hits, "actions": actions,
-            "cited": sorted(set(re.findall(r"\[(?:alert|ticket|kb) \d+\]", answer)))}
+    return finish(org_id, text, hits)
+
+
+MARK = "FINAL ANSWER:"
+HOLD = len("```actions")  # keep back a tail so a starting actions block is never shown
+
+
+def stream(org_id: int, pre: dict):
+    """Yield events: {"type": "status"} while the model works, {"type": "delta", "text"} for visible answer text,
+    and one {"type": "done", ...} with the cleaned answer and validated actions. Leaked reasoning is never shown."""
+    client, msgs, f, hits = pre["client"], pre["msgs"], pre["facts"], pre["vault"]
+    if client is None:
+        yield {"type": "done", "answer": NO_AI, "engine": "facts-only", "facts": f, "vault": hits, "actions": []}
+        return
+    yield {"type": "status", "text": "Looking at your workspace…"}
+    raw, shown, started = "", 0, False
+    try:
+        for piece in client.chat_stream(msgs, max_tokens=3500):
+            raw += piece
+            if not started:
+                if MARK in raw:
+                    started = True
+                    base = raw.index(MARK) + len(MARK)
+                    shown = base
+                elif len(raw) > 40 and not REASONING.match(raw.lstrip()) and "<think>" not in raw:
+                    started, shown = True, 0  # the model answered directly without the marker
+                else:
+                    continue
+            if MARK in raw[shown:]:  # a second marker: the real answer starts again after it
+                shown = raw.rindex(MARK) + len(MARK)
+            visible_end = raw.find("```actions", shown)
+            limit = visible_end if visible_end >= 0 else max(shown, len(raw) - HOLD)
+            if limit > shown:
+                chunk = raw[shown:limit]
+                if shown == 0 or raw[:shown].endswith(MARK):
+                    chunk = chunk.lstrip()
+                if chunk:
+                    yield {"type": "delta", "text": chunk}
+                shown = limit
+    except Exception as exc:  # noqa: BLE001 - fall back to one plain request
+        raw = ""
+        try:
+            raw = client.chat(msgs, max_tokens=3500)
+        except Exception:  # noqa: BLE001
+            yield {"type": "done", "answer": f"The AI model did not answer ({str(exc)[:120]}). Try again in a moment.", "engine": "error",
+                   "facts": f, "vault": hits, "actions": []}
+            return
+    text = final_text(raw)
+    if not text:  # only reasoning came back: ask once more for the answer itself
+        try:
+            again = client.chat([*msgs, {"role": "assistant", "content": raw[-1500:]},
+                                 {"role": "user", "content": "Now write only the final answer for the user. Start with FINAL ANSWER:"}], max_tokens=3500)
+            text = final_text(again)
+        except Exception:  # noqa: BLE001
+            text = None
+    if not text:
+        yield {"type": "done", "answer": "The AI model did not produce a usable answer. Try asking again, perhaps more specifically.",
+               "engine": "error", "facts": f, "vault": hits, "actions": []}
+        return
+    yield {"type": "done", **finish(org_id, text, hits)}
 
 
 # ------------------------------------------------------------ knowledge from tickets, with proof
@@ -298,3 +397,28 @@ def write_script(goal: str, os_name: str, org_id: int | None = None) -> dict:
     if os_name == "windows" and not code.startswith("#proofos:shell="):
         code = vault.PS + code
     return {"script": code, "notes": notes, "warnings": review_script(code), "reviewed": False}
+
+
+def transform_script(text: str, mode: str, to_os: str, org_id: int | None = None) -> dict:
+    """Explain, convert or review a script (or an error message). Output is advice or a draft; nothing runs."""
+    from app.services import llm
+
+    client = llm.get_llm_client(org_id)
+    if client is None:
+        raise RuntimeError("the AI model is not reachable")
+    lang = {"windows": "PowerShell 5.1", "linux": "bash", "macos": "zsh/bash for macOS"}[to_os]
+    ask_for = {
+        "explain": "Explain what this script or error message does or means, step by step, for an IT professional. Point out anything risky. "
+                   "If it is an error, give the most likely causes and how to fix each. No code unless needed for a fix.",
+        "convert": f"Convert this script to {lang}, keeping the behaviour the same. Reply with ONE fenced code block, then short notes on "
+                   "anything that cannot be converted exactly.",
+        "review": "Review this script like a senior engineer: bugs, edge cases, security problems, missing error handling, and idempotency. "
+                  "List findings by severity, then give a corrected version in ONE fenced code block.",
+    }[mode]
+    out = client.chat([{"role": "user", "content": f"{ask_for}\n\n----\n{text[:40000]}\n----\nStart your reply with FINAL ANSWER:"}], max_tokens=3000)
+    body = final_text(out) or out
+    m = re.search(r"```[a-zA-Z0-9]*\n(.*?)```", body, re.S)
+    code = m.group(1).strip() if m else ""
+    if code and to_os == "windows" and mode == "convert" and not code.startswith("#proofos:shell="):
+        code = vault.PS + code
+    return {"text": body, "script": code, "warnings": review_script(code) if code else []}

@@ -1028,3 +1028,18 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .am-enter { animation: am-in .45s ease-out both; }
 @keyframes am-in { from { opacity: 0; transform: translateY(6px); } }
 .am-scroll:focus-visible { outline: 2px solid var(--acc-text, #6366f1); outline-offset: -2px; }
+
+.vybe-role { display: flex; gap: 8px; align-items: center; }
+.vybe-role select { width: auto; }
+.vybe-log { display: grid; gap: 10px; }
+.vybe-fab { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid rgba(59,130,246,.5); background: #0b1220; color: #fff; font-weight: 600; box-shadow: 0 8px 24px rgba(37,99,235,.35); cursor: pointer; }
+.vybe-fab img { width: 40px; height: 40px; border-radius: 50%; }
+.vybe-fab:hover, .vybe-fab:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.vybe-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 70; width: min(460px, 100vw); display: flex; flex-direction: column; background: var(--bg, #fff); border-left: 1px solid var(--line, rgba(148,163,184,.3)); box-shadow: -12px 0 32px rgba(0,0,0,.18); }
+.vybe-drawer-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line, rgba(148,163,184,.3)); }
+.vybe-drawer-head > div { flex: 1; display: grid; }
+.vybe-drawer .vybe-chat { flex: 1; overflow: auto; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.vybe-chat.compact .vybe-input { position: sticky; bottom: 0; background: inherit; padding-top: 8px; }
+.vybe-subnets { word-spacing: 6px; line-height: 1.8; }
+@media (max-width: 640px) { .vybe-fab span { display: none; } .vybe-fab { padding: 6px; } }
+@media print { .vybe-fab, .vybe-drawer { display: none; } }

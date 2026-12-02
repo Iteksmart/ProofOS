@@ -75,6 +75,52 @@ COMMANDS = [
     _c("mac.upd.list", "macos", "Updates", "Available software updates", "softwareupdate --list"),
     _c("mac.sec.status", "macos", "Security", "FileVault, firewall and Gatekeeper", "fdesetup status; /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate; spctl --status"),
     _c("mac.log.errors", "macos", "Logs", "Errors in the last hour", "log show --last 1h --predicate 'messageType == error' --style compact | tail -100"),
+    # ---------------- Network (all OSs)
+    _c("win.net.trace", "windows", "Network", "Trace the route to a host", "tracert -d -w 1000 <host>", note="Replace <host>."),
+    _c("win.net.dns-lookup", "windows", "Network", "Look up a name (DNS)", PS + "Resolve-DnsName -Name '<name>' | Select-Object Name,Type,IPAddress,NameHost", note="Replace <name>."),
+    _c("win.net.arp", "windows", "Network", "Neighbour (ARP) table", "arp -a"),
+    _c("win.net.adapters", "windows", "Network", "Adapters, link speed and status", PS + "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status,LinkSpeed,MacAddress"),
+    _c("win.net.adapter-errors", "windows", "Network", "Adapter errors and discards", PS + "Get-NetAdapterStatistics | Select-Object Name,ReceivedPacketErrors,OutboundPacketErrors,ReceivedDiscardedPackets,OutboundDiscardedPackets"),
+    _c("win.net.wifi", "windows", "Network", "Wi-Fi signal, channel and band", "netsh wlan show interfaces"),
+    _c("win.net.connections", "windows", "Network", "Established connections by remote address", PS + "Get-NetTCPConnection -State Established | Group-Object RemoteAddress | Sort-Object Count -Descending | Select-Object -First 15 Count,Name"),
+    _c("win.net.proxy", "windows", "Network", "System proxy settings", "netsh winhttp show proxy"),
+    _c("win.net.dhcp-renew", "windows", "Network", "Renew the DHCP lease", "ipconfig /renew", "change", "The endpoint may drop off the network for a few seconds."),
+    _c("lin.net.trace", "linux", "Network", "Trace the route to a host", "tracepath -n <host> 2>/dev/null || traceroute -n <host>", note="Replace <host>."),
+    _c("lin.net.dns-lookup", "linux", "Network", "Look up a name (DNS)", "dig +short <name> 2>/dev/null || getent hosts <name>", note="Replace <name>."),
+    _c("lin.net.arp", "linux", "Network", "Neighbour (ARP) table", "ip neigh"),
+    _c("lin.net.link", "linux", "Network", "Link speed, duplex and errors", "for i in $(ls /sys/class/net | grep -v lo); do echo \"== $i\"; ethtool $i 2>/dev/null | grep -E 'Speed|Duplex|Link detected'; ip -s link show $i | tail -4; done"),
+    _c("lin.net.connections", "linux", "Network", "Established connections by remote address", "ss -tn state established | awk 'NR>1{split($4,a,\":\"); print a[1]}' | sort | uniq -c | sort -rn | head -15"),
+    _c("lin.net.mtu", "linux", "Network", "Path MTU to a host", "tracepath -n <host> | tail -3", note="Replace <host>."),
+    _c("mac.net.trace", "macos", "Network", "Trace the route to a host", "traceroute -n <host>", note="Replace <host>."),
+    _c("mac.net.wifi", "macos", "Network", "Wi-Fi details", "system_profiler SPAirPortDataType | sed -n '1,60p'"),
+    # ---------------- Certificates
+    _c("win.cert.expiring", "windows", "Certificates", "Machine certificates expiring within 30 days", PS + "Get-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.NotAfter -lt (Get-Date).AddDays(30) } | Select-Object Subject,NotAfter,Thumbprint"),
+    _c("lin.cert.remote", "linux", "Certificates", "A website's certificate dates", "echo | openssl s_client -servername <host> -connect <host>:443 2>/dev/null | openssl x509 -noout -subject -issuer -dates", note="Replace <host>."),
+    _c("lin.cert.local", "linux", "Certificates", "Certificates on disk expiring within 30 days", "for f in /etc/ssl/certs/*.pem /etc/letsencrypt/live/*/cert.pem; do [ -f \"$f\" ] && openssl x509 -checkend 2592000 -noout -in \"$f\" >/dev/null || echo \"expiring or expired: $f\"; done 2>/dev/null | head -30"),
+    # ---------------- Servers and roles
+    _c("win.sys.pending-reboot", "windows", "Updates", "Is a reboot pending?", PS + "$p=@(); if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending') {$p+='Component Servicing'}; if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired') {$p+='Windows Update'}; if ((Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue)) {$p+='File renames'}; if ($p) {'Reboot pending: ' + ($p -join ', ')} else {'No reboot pending'}"),
+    _c("win.task.failed", "windows", "Services", "Scheduled tasks that failed last time", PS + "Get-ScheduledTask | Where-Object State -ne 'Disabled' | Get-ScheduledTaskInfo | Where-Object { $_.LastTaskResult -notin 0,267009,267011 } | Select-Object TaskName,LastRunTime,LastTaskResult -First 25"),
+    _c("win.iis.pools", "windows", "Web servers", "IIS application pools and state", PS + "Import-Module WebAdministration; Get-ChildItem IIS:\\AppPools | Select-Object Name,State,ManagedRuntimeVersion", note="On IIS servers."),
+    _c("win.iis.recycle", "windows", "Web servers", "Recycle an IIS application pool", PS + "Import-Module WebAdministration; Restart-WebAppPool -Name '<pool>'", "change", "Replace <pool>. Users of that site may see one slow request."),
+    _c("win.hv.vms", "windows", "Virtualisation", "Hyper-V virtual machines", PS + "Get-VM | Select-Object Name,State,CPUUsage,@{n='MemGB';e={[math]::Round($_.MemoryAssigned/1GB,1)}},Uptime,Status", note="On Hyper-V hosts."),
+    _c("win.sql.services", "windows", "Databases", "SQL Server services", PS + "Get-Service | Where-Object { $_.Name -like 'MSSQL*' -or $_.Name -like 'SQLAgent*' } | Select-Object Name,Status,StartType"),
+    _c("lin.sys.reboot-required", "linux", "Updates", "Is a reboot pending?", "[ -f /var/run/reboot-required ] && cat /var/run/reboot-required* || (needs-restarting -r 2>/dev/null || echo 'No reboot pending')"),
+    _c("lin.sys.timers", "linux", "Services", "Scheduled jobs (systemd timers and cron)", "systemctl list-timers --all --no-pager | head -30; ls /etc/cron.d 2>/dev/null; crontab -l 2>/dev/null"),
+    _c("lin.web.nginx-test", "linux", "Web servers", "Check the nginx configuration", "nginx -t"),
+    _c("lin.web.nginx-reload", "linux", "Web servers", "Reload nginx (no downtime)", "nginx -t && systemctl reload nginx", "change", "Only reloads if the configuration test passes."),
+    # ---------------- Containers and DevOps
+    _c("lin.docker.ps", "linux", "Containers", "Containers and their state", "docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'"),
+    _c("lin.docker.stats", "linux", "Containers", "Container CPU and memory", "docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}'"),
+    _c("lin.docker.logs", "linux", "Containers", "A container's last 100 log lines", "docker logs --tail 100 <container> 2>&1", note="Replace <container>."),
+    _c("lin.docker.df", "linux", "Containers", "Docker disk use", "docker system df"),
+    _c("lin.docker.restart", "linux", "Containers", "Restart a container", "docker restart <container>", "change", "Replace <container>."),
+    _c("lin.docker.prune", "linux", "Containers", "Remove stopped containers and dangling images", "docker container prune -f && docker image prune -f", "change", "Does not touch volumes or images in use."),
+    _c("lin.k8s.unhealthy", "linux", "Kubernetes", "Pods that are not running or ready", "kubectl get pods -A --no-headers | awk '$4!=\"Running\" && $4!=\"Completed\" || $3 !~ /^([0-9]+)\\/\\1$/'", note="Needs kubectl access on the endpoint."),
+    _c("lin.k8s.events", "linux", "Kubernetes", "Recent warning events", "kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -30"),
+    _c("lin.k8s.nodes", "linux", "Kubernetes", "Node status and pressure", "kubectl get nodes -o wide; kubectl top nodes 2>/dev/null"),
+    _c("lin.dev.git", "linux", "Code", "Git state of a deployed checkout", "cd <path> && git status -sb && git log --oneline -5", note="Replace <path>."),
+    _c("lin.dev.env", "linux", "Code", "Runtime versions", "for c in python3 node java go dotnet php ruby; do command -v $c >/dev/null && echo \"$c: $($c --version 2>&1 | head -1)\"; done"),
+    _c("win.dev.env", "windows", "Code", "Runtime versions", PS + "foreach ($c in 'python','node','java','go','dotnet','git') { $p = Get-Command $c -ErrorAction SilentlyContinue; if ($p) { \"$c: $((& $c --version 2>&1 | Select-Object -First 1))\" } }"),
 ]
 BY_ID = {c["id"]: c for c in COMMANDS}
 
@@ -116,12 +162,43 @@ WALKTHROUGHS = [
 ]
 
 
-def search(q: str = "", os_name: str = "", limit: int = 100) -> list[dict]:
+
+ROLES = {
+    "sysadmin": {"label": "System administrator",
+                 "starters": ["What needs my attention right now?", "Which endpoints need a reboot or are missing updates?",
+                              "Which services are stopped that should be running?", "Write this week's IT report for management"],
+                 "categories": ["Services", "Updates", "Disk", "Logs", "Security", "Active Directory", "Printing", "Repair"]},
+    "sysengineer": {"label": "Systems engineer",
+                    "starters": ["Plan a safe rollout of this month's updates with a rollback plan", "Where are we short of capacity: disk, CPU, memory?",
+                                 "Review backups: what is not protected, what failed?", "Audit admin access and security posture"],
+                    "categories": ["Performance", "Virtualisation", "Databases", "Web servers", "Certificates", "Updates"]},
+    "netadmin": {"label": "Network administrator",
+                 "starters": ["Which network devices or ports are down?", "Users at one site cannot reach the internet: what do I check?",
+                              "Show me DNS and DHCP checks for a Windows client", "Is any switch port flapping or showing errors?"],
+                 "categories": ["Network", "Time", "Certificates"]},
+    "neteng": {"label": "Network engineer",
+               "starters": ["Plan a firewall change with a rollback and a test plan", "Help me design VLANs and subnets for a new site of 120 users",
+                            "Trace a slow path between two sites: which commands and where?", "Which devices expose RDP, SMB or VNC?"],
+               "categories": ["Network", "Security", "Certificates"]},
+    "devops": {"label": "DevOps",
+               "starters": ["Which containers are unhealthy or restarting?", "Check certificates expiring in the next 30 days",
+                            "Write a zero-downtime deploy runbook with rollback for a Docker service", "Why might a Kubernetes pod be in CrashLoopBackOff?"],
+               "categories": ["Containers", "Kubernetes", "Web servers", "Certificates", "Logs", "Code"]},
+    "coder": {"label": "Developer",
+              "starters": ["Explain this error and how to fix it: (paste it)", "Convert my PowerShell script to bash",
+                           "Write a script that checks an API endpoint and alerts if it is slow", "What runtime versions are on our servers?"],
+              "categories": ["Code", "Containers", "Logs", "Certificates"]},
+}
+
+
+def search(q: str = "", os_name: str = "", limit: int = 100, role: str = "") -> list[dict]:
     words = [w for w in (q or "").lower().split() if w]
     osn = (os_name or "").lower()
     out = []
     for c in COMMANDS:
         if osn and c["os"] != osn:
+            continue
+        if role in ROLES and c["category"] not in ROLES[role]["categories"]:
             continue
         hay = f"{c['title']} {c['category']} {c['note']} {c['id']}".lower()
         if all(w in hay for w in words):

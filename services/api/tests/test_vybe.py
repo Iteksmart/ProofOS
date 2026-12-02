@@ -139,3 +139,89 @@ def test_leaked_reasoning_is_never_shown(auth_client, monkeypatch):
     monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM("Okay, let me think about this..."))
     r = c.post("/v1/vybe/ask", json={"question": "Write a short status report"}).json()
     assert r["engine"] == "error" and "think" not in r["answer"]
+
+
+class StreamLLM(FakeLLM):
+    def __init__(self, pieces, whole=""):
+        super().__init__(whole)
+        self.pieces = pieces
+
+    def chat_stream(self, messages, max_tokens=None, model=None):
+        self.seen.append(messages)
+        yield from self.pieces
+
+
+def _events(c, body):
+    import json as _j
+
+    r = c.post("/v1/vybe/ask/stream", json=body)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/x-ndjson")
+    return [_j.loads(x) for x in r.text.splitlines() if x.strip()]
+
+
+def test_streaming_hides_reasoning_and_actions_block(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    from app.services import llm
+
+    _dev(c, org_id, "dc-01", "Windows Server 2022")
+    pieces = ["The user wants to know. I need to check facts...", "\nFINAL ANSWER:", " DNS on **dc-01** ", "looks fine [cmd win.net.ipconfig].",
+              "\n```act", 'ions\n[{"type": "command", "id": "win.net.ipconfig", "device": "dc-01"}]\n```']
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: StreamLLM(pieces))
+    ev = _events(c, {"question": "check dns on dc-01"})
+    shown = "".join(e["text"] for e in ev if e["type"] == "delta")
+    assert "user wants" not in shown and "```" not in shown and "actions" not in shown
+    assert shown.startswith("DNS on **dc-01**")
+    done = ev[-1]
+    assert done["type"] == "done" and done["answer"].startswith("DNS on") and "```" not in done["answer"]
+    assert done["actions"][0]["id"] == "win.net.ipconfig" and done["actions"][0]["device"] == "dc-01"
+
+
+def test_streaming_direct_answer_and_fallbacks(auth_client, monkeypatch):
+    c, _, _ = auth_client
+    from app.services import llm
+
+    direct = ["All quiet: no open alerts and every endpoint is online. ", "Nothing needs you today."]
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: StreamLLM(direct))
+    ev = _events(c, {"question": "status?"})
+    assert "".join(e["text"] for e in ev if e["type"] == "delta").startswith("All quiet") and ev[-1]["answer"].endswith("today.")
+
+    class Broken(StreamLLM):
+        def chat_stream(self, messages, max_tokens=None, model=None):
+            raise RuntimeError("stream not supported")
+            yield  # pragma: no cover
+
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: Broken([], "FINAL ANSWER: fine via the plain request"))
+    assert _events(c, {"question": "status?"})[-1]["answer"] == "fine via the plain request"
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: None)
+    assert _events(c, {"question": "status?"})[-1]["engine"] == "facts-only"
+
+
+def test_page_context_reaches_the_model(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    from app.services import llm
+
+    d = _dev(c, org_id, "app-07", "Ubuntu 24.04")
+    t = c.post("/v1/tickets", json={"org_id": org_id, "title": "Website returns 502", "body": "since 9:00", "device_id": d["id"]}).json()
+    fake = FakeLLM("FINAL ANSWER: ok")
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: fake)
+    c.post("/v1/vybe/ask", json={"question": "what is wrong here?", "context": {"page": "tickets", "ticket_id": t["id"], "device_id": d["id"]}})
+    prompt = fake.seen[-1][-1]["content"]
+    assert "Website returns 502" in prompt and '"device": "app-07"' in prompt and '"page_in_view": "tickets"' in prompt
+    other = c.post("/v1/auth/bootstrap", json={"name": "Ctx other tenant"}).json()
+    c.post("/v1/vybe/ask", json={"question": "what is wrong here?", "context": {"ticket_id": t["id"], "device_id": d["id"]}},
+           headers={"Authorization": f"Bearer {other['access_token']}"})
+    assert "Website returns 502" not in fake.seen[-1][-1]["content"] and "app-07" not in fake.seen[-1][-1]["content"]  # tenant-scoped
+
+
+def test_roles_and_script_transform(auth_client, monkeypatch):
+    c, _, _ = auth_client
+    from app.services import llm
+
+    r = c.get("/v1/vybe/commands?role=devops&os=linux").json()
+    assert {x["category"] for x in r["commands"]} <= {"Containers", "Kubernetes", "Web servers", "Certificates", "Logs", "Code"}
+    assert {x["key"] for x in r["roles"]} == {"sysadmin", "sysengineer", "netadmin", "neteng", "devops", "coder"}
+    assert any(x["id"] == "lin.net.trace" for x in c.get("/v1/vybe/commands?role=netadmin&os=linux").json()["commands"])
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM("FINAL ANSWER: Converted.\n```bash\nls -la /tmp\n```\nNotes."))
+    out = c.post("/v1/vybe/scripts/transform", json={"script": "Get-ChildItem C:\Temp", "mode": "convert", "to_os": "linux"}).json()
+    assert out["script"] == "ls -la /tmp" and out["text"].startswith("Converted")
+    assert c.post("/v1/vybe/scripts/transform", json={"script": "x", "mode": "delete"}).status_code == 422
