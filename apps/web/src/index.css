@@ -1043,3 +1043,15 @@ textarea.mono { font-family: ui-monospace, monospace; }
 .vybe-subnets { word-spacing: 6px; line-height: 1.8; }
 @media (max-width: 640px) { .vybe-fab span { display: none; } .vybe-fab { padding: 6px; } }
 @media print { .vybe-fab, .vybe-drawer { display: none; } }
+
+/* Vybe page: title, mascot and tabs stay in view below the top bar while the page scrolls. */
+.vybe-sticky { position: sticky; top: 65px; z-index: 15; margin: -8px -24px 0; padding: 8px 24px 10px; background: var(--bg); border-bottom: 1px solid var(--line, rgba(148,163,184,.25)); }
+.vybe-sticky .vybe-mascot { height: 96px; }
+.vybe-sticky .ops-description { max-width: 72ch; }
+@media (max-width: 767px) { .vybe-sticky { margin: -8px -16px 0; padding: 8px 16px 8px; } .vybe-sticky .vybe-mascot { display: none; } .vybe-sticky .ops-description { display: none; } .vybe-sticky [role=tablist] { overflow-x: auto; flex-wrap: nowrap; } }
+
+.vybe-page { min-width: 0; max-width: 100%; }
+.vybe-page .ops-code { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.vybe-page .ops-table { table-layout: auto; width: 100%; }
+.vybe-page .ops-table td { vertical-align: top; }
+.vybe-sticky [role=tablist] { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }

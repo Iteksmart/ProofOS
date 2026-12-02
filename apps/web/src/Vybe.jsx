@@ -22,10 +22,12 @@ const STARTERS = ["What needs my attention right now?", "Write this week's IT re
 export function VybePage({ api, devices, canWrite, onOpenTicket, orgId }) {
   const [tab, setTab] = useState("chat");
   return (
-    <div className="ops-page">
+    <div className="ops-page vybe-page">
+      <div className="vybe-sticky">
       <PageHead eyebrow="Assistant" title="Vybe" description="Your IT assistant. Vybe answers from this workspace's live alerts, tickets, endpoints, changes, backups and knowledge, cites what it used, and suggests next steps as buttons. It never runs anything by itself: commands that change an endpoint go through approval, and everything is recorded as proof."><img src="/vybe-mascot.webp" alt="Vybe, the iTechSmart AI assistant" className="vybe-mascot" width="150" height="157" /></PageHead>
       <div className="ops-toolbar" role="tablist">{[["chat", "Ask Vybe"], ["vault", "Command vault"], ["scripts", "Script helper"], ["tools", "Network tools"], ["walk", "Walkthroughs"], ["kb", "Knowledge from tickets"]].map(([k, l]) =>
         <button key={k} role="tab" aria-selected={tab === k} className={`ops-button ${tab === k ? "primary" : ""}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      </div>
       {tab === "chat" && <Chat api={api} devices={devices} canWrite={canWrite} onOpenTicket={onOpenTicket} orgId={orgId} />}
       {tab === "vault" && <Vault api={api} devices={devices} canWrite={canWrite} />}
       {tab === "scripts" && <Scripts api={api} canWrite={canWrite} orgId={orgId} />}
