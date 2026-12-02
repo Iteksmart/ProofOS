@@ -3,6 +3,21 @@
 The single list of what is being built, what is done and what is deliberately later. Updated as work lands.
 Last updated 2 December 2026. Status: ✅ done · 🔨 in progress · ⏳ next · 🧪 needs a real-world run · 🚫 not in ProofOS (and why)
 
+## 0. 90-day validation program (before claiming the lead)
+
+From the independent review (7.4/10 overall: concept 9.2, production and commercial readiness 6.5, enterprise 5.0).
+Lead with verifiable IT operations, not feature counts. Priority over new features.
+
+| Days | Work | Status |
+| --- | --- | --- |
+| 1–15 | Off the single PC: redundant hosting, independent uptime monitoring, automated off-site database backups, tested restore, written uptime and recovery targets | ⏳ |
+| 16–30 | Real-world validation: Windows/macOS/Linux, a Dell or HPE server via iDRAC/iLO, a Cisco or Aruba switch (LLDP, SSH backups), real phones, a patch cycle, S3/Wasabi backup and restore | ⏳ |
+| 31–45 | Independent penetration test, permission review, outside verification of the proof ledger, security and architecture page | ⏳ |
+| 46–60 | 3–5 pilot MSPs or businesses, supervised deployments | ⏳ |
+| 61–90 | Measured results (deployment, agent reliability, patch success, alert accuracy, recovery, time saved), case studies, pricing from real usage | ⏳ |
+| Website | Real screenshots, a 2–3 minute demo (manage, patch, verify the proof), security and architecture page | ⏳ |
+| Pricing | State the $99 monthly minimum wherever per-endpoint prices appear; value calculator applies it | calculator ✅ |
+
 ## 1. Network depth (bar set by N-able and Auvik)
 
 | Item | Status | Notes |

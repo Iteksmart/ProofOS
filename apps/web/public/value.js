@@ -62,11 +62,17 @@ function render() {
   }
   $("rows").innerHTML = html;
   const total = rows.reduce((s, r) => s + r.value, 0);
-  const cost = i.endpoints * i.price * 12;
+  // Paid plans have a $99 monthly minimum (see Pricing); the free Community tier has none.
+  const MONTHLY_MINIMUM = 99;
+  const monthly = i.endpoints * i.price;
+  const minApplies = i.price > 0 && monthly < MONTHLY_MINIMUM;
+  const cost = (minApplies ? MONTHLY_MINIMUM : monthly) * 12;
   const hours = rows.reduce((s, r) => s + r.hours, 0);
   $("t-value").textContent = money(total);
   $("t-cost").textContent = money(cost);
-  $("t-cost-sub").textContent = `${i.endpoints} endpoints × $${i.price.toFixed(2)} × 12`;
+  $("t-cost-sub").textContent = minApplies
+    ? `$99 monthly minimum × 12 (${i.endpoints} endpoints × $${i.price.toFixed(2)} would be $${monthly.toFixed(2)} a month)`
+    : `${i.endpoints} endpoints × $${i.price.toFixed(2)} × 12`;
   $("t-roi").textContent = cost > 0 ? `${(total / cost).toFixed(1)}×` : "—";
   $("t-hours").textContent = hrs(hours);
   $("t-hours-sub").textContent = `About ${Math.round(hours / Math.max(1, i.techs) / 47)} h per technician per week`;
