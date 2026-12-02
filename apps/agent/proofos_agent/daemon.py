@@ -9,12 +9,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, backups, executor, inventory, jobs, monitors, netconfig, netdev, updater
+from proofos_agent import __version__, backups, executor, inventory, jobs, monitors, netconfig, netdev, power, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -227,6 +227,10 @@ class Agent:
                 "latency_ms": result.latency_ms, "detail": result.detail[:300],
                 "value": None if result.value is None else str(result.value)[:300]})
         self.run_netpolls()
+        try:
+            self.run_power()
+        except Exception as exc:  # noqa: BLE001 - never let power control stop monitoring
+            log.warning("power tasks failed: %s", exc)
 
     # ---------------------------------------------------------------- backups
     def _backups_and_configs(self) -> None:
@@ -270,6 +274,22 @@ class Agent:
             log.info("config backup task=%s host=%s", task["task_id"], task.get("host"))
             result = netconfig.run_task(task)
             self.http.post(f"/v1/agent/netconfig-tasks/{task['task_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
+
+    # ---------------------------------------------------------------- remote power (collector)
+    def run_power(self) -> None:
+        r = self.http.get("/v1/agent/power-tasks", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            tasks = jobs.check_power(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("power task list rejected: %s", exc)
+            return
+        for task in tasks:
+            log.info("power task=%s method=%s action=%s", task["task_id"], task.get("method"), task.get("action"))
+            result = power.run_task(task)
+            self.http.post(f"/v1/agent/power-tasks/{task['task_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
 
     # ---------------------------------------------------------------- network devices (collector)
     def run_netpolls(self) -> None:

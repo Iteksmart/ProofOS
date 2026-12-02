@@ -134,6 +134,25 @@ def check_netconfig(msg: dict, *, public_key_hex: str, device_id: int, now: dt.d
     return [t for t in env.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("task_id"), int)][:20]
 
 
+POWER_PURPOSE = "proofos.power.v1"
+
+
+def check_power(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> list[dict]:
+    """Verify the server-signed list of power actions (status, on, off, restart, cycle) this collector should perform."""
+    env, sig = msg.get("envelope"), msg.get("signature", "")
+    if not isinstance(env, dict) or not isinstance(sig, str) or not verify_signature(env, sig, public_key_hex):
+        raise Rejected("power task list signature does not verify against the pinned server key")
+    if env.get("purpose") != POWER_PURPOSE or env.get("device_id") != device_id:
+        raise Rejected("power task list is not addressed to this device")
+    try:
+        expires = dt.datetime.fromisoformat(env["expires_at"])
+    except (KeyError, ValueError) as exc:
+        raise Rejected("missing expiry") from exc
+    if (now or dt.datetime.now(dt.timezone.utc)) > expires:
+        raise Rejected("power task list expired")
+    return [t for t in env.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("task_id"), int)][:20]
+
+
 def check_terminal(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> dict:
     """Verify a server-signed request to open an interactive terminal on this device."""
     env, sig = msg.get("envelope"), msg.get("signature", "")

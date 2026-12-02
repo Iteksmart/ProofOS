@@ -73,7 +73,8 @@ def _value(tag: int, body: bytes):
 
 
 def _pdu(kind: int, request_id: int, oids: list[str], repetitions: int = 0) -> bytes:
-    varbinds = b"".join(_tlv(0x30, _oid(o) + _tlv(0x05, b"")) for o in oids)
+    # An entry may be (oid, integer) for SET; plain OIDs are read with a NULL value.
+    varbinds = b"".join(_tlv(0x30, _oid(o[0]) + _int(o[1])) if isinstance(o, tuple) else _tlv(0x30, _oid(o) + _tlv(0x05, b"")) for o in oids)
     second, third = (0, repetitions) if kind == 0xA5 else (0, 0)  # GETBULK: non-repeaters, max-repetitions
     return _tlv(kind, _int(request_id) + _int(second) + _int(third) + _tlv(0x30, varbinds))
 

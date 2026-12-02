@@ -1371,3 +1371,43 @@ class ContinuumDrill(Base):
     requested_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PowerTarget(Base):
+    """Something ProofOS can switch on remotely through a collector: a server's management controller (Redfish:
+    iDRAC, iLO, Supermicro, XCC), a Wake-on-LAN network card, or a PoE switch port."""
+
+    __tablename__ = "power_targets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_power_targets_org"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    method: Mapped[str] = mapped_column(String(10))  # redfish | wol | poe
+    collector_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_power_targets_collector"), index=True)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", name="fk_power_targets_device"), nullable=True)
+    network_device_id: Mapped[int | None] = mapped_column(ForeignKey("network_devices.id", name="fk_power_targets_nd", ondelete="CASCADE"), nullable=True)
+    host: Mapped[str] = mapped_column(String(255), default="")  # controller address (redfish)
+    mac: Mapped[str] = mapped_column(String(32), default="")
+    broadcast: Mapped[str] = mapped_column(String(64), default="")
+    poe_index: Mapped[str] = mapped_column(String(20), default="")  # group.port
+    secret_enc: Mapped[str] = mapped_column(Text, default="")  # controller username/password, encrypted
+    keep_on: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_state: Mapped[str] = mapped_column(String(40), default="")
+    last_detail: Mapped[str] = mapped_column(String(300), default="")
+    last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class PowerAction(Base):
+    """One power action: who asked, approval if needed, what the collector reported."""
+
+    __tablename__ = "power_actions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_power_actions_org"), index=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("power_targets.id", name="fk_power_actions_target", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(24))  # status | on | off | force_off | restart | force_restart | cycle | restore_policy_on
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)  # awaiting_approval | queued | running | success | failed | denied
+    requested_by: Mapped[str] = mapped_column(String(255), default="")
+    approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result: Mapped[str] = mapped_column(String(400), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -318,6 +318,38 @@ def agent_netpoll_result(nd_id: int, device_id: int, payload: dict, request: Req
 BACKUP_PURPOSE = "proofos.backup.v1"
 
 
+@router.get("/power-tasks")
+def power_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """Signed list of power actions for this collector (controller credentials included, sent only here)."""
+    from app.services import power
+
+    dev = db.get(Device, device_id)
+    tasks = power.tasks_for(db, dev) if dev else []
+    env = {"purpose": "proofos.power.v1", "device_id": device_id, "tasks": tasks,
+           "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+class PowerResult(BaseModel):
+    status: str = Field(pattern="^(success|failed)$")
+    power_state: str = Field(default="", max_length=60)
+    detail: str = Field(default="", max_length=500)
+    error: str = Field(default="", max_length=500)
+
+
+@router.post("/power-tasks/{task_id}/result")
+def power_result(task_id: int, device_id: int, payload: PowerResult, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    from app.models.models import PowerAction, PowerTarget
+    from app.services import power
+
+    a = db.get(PowerAction, task_id)
+    t = db.get(PowerTarget, a.target_id) if a else None
+    if a is None or t is None or t.collector_id != device_id or a.status != "running":
+        raise HTTPException(status_code=404, detail="task not found for this collector")
+    a = power.apply_result(db, a, payload.model_dump())
+    return {"status": a.status}
+
+
 @router.get("/netconfig-tasks")
 def netconfig_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
     """Signed list of network configuration backups for this collector (includes the workspace SSH key)."""

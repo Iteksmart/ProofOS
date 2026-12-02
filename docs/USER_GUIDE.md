@@ -332,6 +332,26 @@ On iPhone, notifications work once ProofOS is added to the Home Screen and opene
 Continuum never moves production traffic or promotes databases by itself; failover between sites or clouds is
 planned as a later addition (see `docs/BUILD_LIST.md`).
 
+### 3.18 Power: switch servers on remotely
+
+**Power** switches servers and devices on through the agent at the site (the collector), for example after a
+power cut. Add each one with how it can be switched on:
+
+- **Server management controller** (Dell iDRAC, HPE iLO, Supermicro, Lenovo XCC and others, using the Redfish
+  standard): the controller's address and a user with power rights. ProofOS shows whether the server is on, and can
+  power it on, shut it down, restart it or power-cycle it. **Turn on automatically after a power cut** sets the
+  server to start by itself when power returns.
+- **Wake-on-LAN**: the network card's MAC address (ProofOS suggests the ones the agent reported). Wake-on-LAN must
+  be on in the BIOS and on the network card.
+- **PoE port**: a switch already added under Network devices (with SNMP write access) and the port, as group.port
+  (for example 1.12). For access points, cameras, phones and other PoE devices.
+
+Switching **on** runs straight away; **shutting down, restarting and power cycling need an approval**. Mark a
+server **Keep on** and ProofOS checks it every 5 minutes and switches it back on if it is found off, with an alert.
+For this to work after an outage, the collector itself must come back first: put it, the switch and the firewall
+on a UPS and set them to power on when power returns. Commands to do the same by hand are in **Vybe → Command
+vault**, category **Power**.
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

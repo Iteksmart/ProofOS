@@ -77,6 +77,10 @@ def deny(aid: int, db: Session = Depends(get_db), user=Depends(get_current_user)
     a.decided_by = user.email
     a.decided_at = datetime.now(timezone.utc)
     db.commit()
+    if a.kind == "power":
+        from app.services import power
+
+        power.denied(db, a)
     db.refresh(a)
     emit(
         db,

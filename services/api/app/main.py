@@ -25,6 +25,7 @@ from app.api import backups as backups_api
 from app.api import autofix as autofix_api
 from app.api import vybe as vybe_api
 from app.api import continuum as continuum_api
+from app.api import power as power_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
@@ -477,3 +478,4 @@ app.include_router(backups_api.router, prefix="/v1/backups", tags=["backups"], d
 app.include_router(autofix_api.router, prefix="/v1/autofix", tags=["autofix"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(vybe_api.router, prefix="/v1/vybe", tags=["vybe"])
 app.include_router(continuum_api.router, prefix="/v1/continuum", tags=["continuum"], dependencies=[Depends(plans_svc.gate("rmm"))])
+app.include_router(power_api.router, prefix="/v1/power", tags=["power"], dependencies=[Depends(plans_svc.gate("rmm"))])

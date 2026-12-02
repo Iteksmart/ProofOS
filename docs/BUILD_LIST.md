@@ -45,6 +45,20 @@ Recovery steps that change production always go through policy and approval; det
 | Control plane | 3–5 controller quorum, fencing, Temporal workflows | 🚫 for now | A separate service; ProofOS is one server today |
 | Cloud adapters | AWS, Azure, GCP, VMware, Proxmox, Kubernetes | later | After the drills prove the plans |
 
+## 3b. Remote power (bring servers back after a power cut)
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Redfish power control from the collector (iDRAC, iLO, Supermicro, Lenovo XCC): status, on, off, restart, cycle | ✅ 🧪 | Credentials encrypted, sent only to the collector |
+| "Turn on after a power cut" policy (Redfish PowerRestorePolicy AlwaysOn) | ✅ 🧪 | |
+| Wake-on-LAN from the collector, MACs suggested from inventory | ✅ 🧪 | |
+| PoE port off / on / cycle (POWER-ETHERNET-MIB, SNMP SET) | ✅ 🧪 | Needs SNMP write access on the switch |
+| Keep-on: status every 5 min, switched back on if found off, alert | ✅ | |
+| Off / restart / cycle only after approval | ✅ | |
+| Manual commands (PowerShell, ipmitool, racadm, Redfish curl, wakeonlan, pmset) in the command vault | ✅ | |
+| IPMI over LAN without Redfish (older servers) | later | Needs ipmitool on the collector |
+| Smart PDU outlets (APC, Raritan) | later | |
+
 ## 4. Earlier gaps still open
 
 | Item | Status |

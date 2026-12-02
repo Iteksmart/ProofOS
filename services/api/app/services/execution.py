@@ -77,4 +77,8 @@ def execute_approval(db: Session, approval: Approval) -> dict:
             {"reason": "approved execution"},
         )
         return {"run_id": run.id}
+    if approval.kind == "power":
+        from app.services import power
+
+        return power.approved(db, approval)
     return {"skipped": approval.kind}
