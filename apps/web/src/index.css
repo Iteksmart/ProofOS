@@ -1032,7 +1032,7 @@ html.light { --am-path: #3b5bdb; --am-res: #0ea5c6; --am-scope: #94a3b8; --am-ca
 .vybe-role { display: flex; gap: 8px; align-items: center; }
 .vybe-role select { width: auto; }
 .vybe-log { display: grid; gap: 10px; }
-.vybe-fab { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid rgba(59,130,246,.5); background: #0b1220; color: #fff; font-weight: 600; box-shadow: 0 8px 24px rgba(37,99,235,.35); cursor: pointer; }
+.vybe-fab { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid rgba(59,130,246,.5); background: #0b1220; color: #fff; font-weight: 600; box-shadow: 0 8px 24px rgba(37,99,235,.35); cursor: pointer; }
 .vybe-fab img { width: 40px; height: 40px; border-radius: 50%; }
 .vybe-fab:hover, .vybe-fab:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
 .vybe-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 70; width: min(460px, 100vw); display: flex; flex-direction: column; background: var(--bg, #fff); border-left: 1px solid var(--line, rgba(148,163,184,.3)); box-shadow: -12px 0 32px rgba(0,0,0,.18); }
@@ -1071,3 +1071,12 @@ html.light { --am-path: #3b5bdb; --am-res: #0ea5c6; --am-scope: #94a3b8; --am-ca
 html.light .signup-card { background: #fff; color: #0f172a; }
 .signup-card h2 { margin: 0; font-size: 22px; font-weight: 600; }
 .signup-card a { text-decoration: underline; }
+
+.vybe-fab-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; align-items: center; }
+.vybe-fab-wrap.mini .vybe-fab { padding: 4px; }
+.vybe-fab-wrap.mini .vybe-fab img { width: 44px; height: 44px; }
+.vybe-fab-toggle { position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+  font-size: 15px; line-height: 1; font-weight: 700; color: #fff; background: #1e293b; border: 1px solid rgba(59,130,246,.6); cursor: pointer;
+  opacity: 0; transition: opacity .15s; }
+.vybe-fab-wrap:hover .vybe-fab-toggle, .vybe-fab-toggle:focus-visible { opacity: 1; }
+@media (hover: none) { .vybe-fab-toggle { opacity: 1; } }
