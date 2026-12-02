@@ -20,6 +20,7 @@ import { NetworkDevicesPage } from "./NetworkDevices";
 import { BackupsPage, StoragePage } from "./StorageBackups";
 import { AutoFixPage } from "./AutoFix";
 import { VybeDock, VybePage } from "./Vybe";
+import { Icon } from "./icons";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
@@ -138,56 +139,8 @@ const inputCls = "field-input";
 const TRIGGER_LABELS = { "ticket.opened": "A ticket is opened", "ticket.closed": "A ticket is closed", "device.offline": "An endpoint goes offline" };
 const ACTION_LABELS = { notify: "Notify the team", alert: "Raise an alert", remediate: "Run a fix (script)" };
 
-const ICONS = {
-  dash: "M4 4h7v7H4z M13 4h7v4h-7z M13 11h7v9h-7z M4 14h7v6H4z",
-  analytics: "M3 20h18 M7 20v-9 M12 20V5 M17 20v-6",
-  devices: "M3 5h18v11H3z M8 20h8 M12 16v4",
-  inventory: "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
-  integrations: "M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4",
-  reports: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3 M12 17v-6 M15 17v-4",
-  monitor: "M3 12h4l3-8 4 16 3-8h4",
-  topology: "M9 4h6v5H9z M3 15h6v5H3z M15 15h6v5h-6z M12 9v3 M6 15v-3h12v3",
-  software: "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
-  dashboards: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z",
-  telemetry: "M4 6h16 M4 12h11 M4 18h7 M17 15l4 3-4 3",
-  access: "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 11h9 M17 11v3 M20 11v2",
-  tickets: "M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z M14 7v10",
-  scripts: "M4 5h16v14H4z M8 10l3 2-3 2 M13 14h3",
-  automations: "M13 3 5 14h6l-1 7 8-11h-6z",
-  vms: "M12 3 3 8l9 5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5",
-  patches: "M12 3v12 M7 10l5 5 5-5 M4 20h16",
-  posture: "M12 3 4 6v6c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V6z M9 12l2 2 4-4",
-  agents: "M7 7h10v10H7z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4",
-  vulnerabilities: "M12 3 4 6v6c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V6z M12 8v5 M12 16h.01",
-  proof: "M12 3 5 6v6c0 4.4 3 7.6 7 9 4-1.4 7-4.6 7-9V6z M9 12l2 2 4-4",
-  audit: "M9 4h6v3H9z M7 5H5v16h14V5h-2 M9 14l2 2 4-4",
-  changes: "M4 8h13 M14 5l3 3-3 3 M20 16H7 M10 13l-3 3 3 3",
-  vault: "M6 11h12v9H6z M9 11V8a3 3 0 0 1 6 0v3",
-  enclaves: "M3 5h18v14H3z M3 9h18 M9 14h6",
-  knowledge: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11",
-  cmdb: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3z M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6 M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3",
-  time: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2",
-  onboarding: "M5 21V4 M5 4h12l-2 4 2 4H5",
-  consulting: "M3 8h18v12H3z M9 8V5h6v3 M3 13h18",
-  customers: "M4 21V7l8-4 8 4v14 M9 21v-5h6v5 M8 10h2 M14 10h2 M8 13h2 M14 13h2",
-  billing: "M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z M9 8h6 M9 12h6 M9 16h3",
-  ai: "M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z M18 15v5 M15.5 17.5h5",
-  admin: "M4 7h10 M18 7h2 M14 5v4 M4 17h4 M12 17h8 M8 15v4",
-  itechsmart: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",
-  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
-  refresh: "M20 11a8 8 0 0 0-14.3-4.3L4 9 M4 4v5h5 M4 13a8 8 0 0 0 14.3 4.3L20 15 M20 20v-5h-5",
-  search: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M15 15l6 6",
-  logout: "M9 4H5v16h4 M16 8l4 4-4 4 M20 12H10",
-};
 
-function Icon({ name, size = 16 }) {
-  return (
-    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d={ICONS[name]} />
-    </svg>
-  );
-}
+
 
 function BrandMark({ size = 32 }) {
   return (
@@ -1014,7 +967,7 @@ export default function App() {
       </section>}
       {err && <div role="alert" className="mx-4 md:mx-6 mt-3 flex items-center justify-between gap-3 text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2"><span>{err}</span><button type="button" aria-label="Dismiss error" onClick={() => setErr("")} className="text-xs text-red-200 hover:text-white shrink-0">✕</button></div>}
       {notice && <div role="status" className="mx-4 md:mx-6 mt-3 flex items-center justify-between gap-3 text-sm text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2"><span>{notice}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice("")} className="text-xs text-emerald-200 hover:text-white shrink-0">✕</button></div>}
-      {loading && <div role="status" className="mx-4 md:mx-6 mt-3 text-xs text-slate-500">Loading workspace…</div>}
+      {loading && <div role="status" className="load-bar"><span className="sr-only">Loading workspace…</span></div>}
 
       <div className="lg:flex lg:items-start">
         <aside aria-label="Main navigation" className="sidebar hidden lg:flex lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto px-3 py-5">
@@ -1284,13 +1237,13 @@ export default function App() {
                 </div>
                 <div className="flex flex-wrap gap-1 border-b border-slate-800 mb-3" role="tablist" aria-label="Device sections">
                   {[
-                    ["overview", "Overview"],
-                    ["monitoring", "Monitoring"],
-                    ["inventory", "Inventory"],
-                    ["patches", `Patches (${devicePatches.filter((p) => p.status !== "installed").length})`],
-                    ["operations", "Operations"],
-                    ["activity", "Activity"],
-                  ].map(([id, label]) => <button key={id} role="tab" aria-selected={devicePanelTab === id} className={`px-3 py-2 text-xs border-b-2 ${devicePanelTab === id ? "border-violet-400 text-violet-200" : "border-transparent text-slate-500 hover:text-slate-300"}`} onClick={() => setDevicePanelTab(id)}>{label}</button>)}
+                    ["overview", "Overview", "dash"],
+                    ["monitoring", "Monitoring", "monitor"],
+                    ["inventory", "Inventory", "inventory"],
+                    ["patches", `Patches (${devicePatches.filter((p) => p.status !== "installed").length})`, "patches"],
+                    ["operations", "Operations", "scripts"],
+                    ["activity", "Activity", "audit"],
+                  ].map(([id, label, icon]) => <button key={id} role="tab" aria-selected={devicePanelTab === id} className={`px-3 py-2 text-xs border-b-2 ${devicePanelTab === id ? "border-violet-400 text-violet-200" : "border-transparent text-slate-500 hover:text-slate-300"}`} onClick={() => setDevicePanelTab(id)}><span className="tab-ico"><Icon name={icon} size={14} />{label}</span></button>)}
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-sm mb-3">
                   <div><span className="text-slate-500">Type</span><div>{selDevice.device_type || "—"}</div></div>

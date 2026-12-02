@@ -172,3 +172,25 @@ def test_settings_admin_only_and_validated(auth_client):
     view = c.get("/v1/autofix").json()
     assert view["enabled"] is False and {p["key"] for p in view["playbooks"]} >= {"disk_temp", "firewall_block"}
     assert next(p for p in view["playbooks"] if p["key"] == "firewall_block")["mode"] == "approval"
+
+
+def test_repeat_escalation_is_recorded_once(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    from app.core.db import SessionLocal
+    from app.models.models import Alert, AutoFix
+    from app.services import llm
+
+    _enable(c)
+    d = _dev(c, org_id, "ws-77")
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM('{"fix": "disk_temp", "reason": "r"}'))
+    _alert(org_id, d["id"], "storage.full", "ws-77 C: 96% full")
+    _sweep()
+    for msg in ("ws-77 C: 97% full", "ws-77 Disk at 97%", "ws-77 C: 98% full"):
+        with SessionLocal() as db:
+            db.query(Alert).filter(Alert.device_id == d["id"]).update({"acked": True})
+            db.commit()
+        _alert(org_id, d["id"], "storage.full", msg)
+        _sweep()
+    with SessionLocal() as db:
+        rows = db.query(AutoFix).filter(AutoFix.device_id == d["id"]).all()
+    assert sorted(r.status for r in rows) == ["running", "skipped"]  # one fix, one "left for a person", not one per alert

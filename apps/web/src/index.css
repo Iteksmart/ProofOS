@@ -1055,3 +1055,13 @@ html.light { --am-path: #3b5bdb; --am-res: #0ea5c6; --am-scope: #94a3b8; --am-ca
 .vybe-page .ops-table { table-layout: auto; width: 100%; }
 .vybe-page .ops-table td { vertical-align: top; }
 .vybe-sticky [role=tablist] { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+
+.tab-ico { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Data refresh: a thin bar on the top edge instead of a line that pushes the page down. */
+.load-bar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 80; overflow: hidden; pointer-events: none; }
+.load-bar::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--acc, #6366f1), transparent); animation: load-slide 1.1s ease-in-out infinite; }
+@keyframes load-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .load-bar::after { animation: none; width: 100%; opacity: .5; } }
+/* Room for the floating Ask Vybe button so it never covers the last row of a page. */
+.workspace-main { padding-bottom: 96px; }

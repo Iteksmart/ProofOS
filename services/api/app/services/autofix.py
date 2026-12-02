@@ -182,6 +182,9 @@ def start(db: Session, alert: Alert, s: AutoFixSetting) -> AutoFix | None:
         return None
     now = _now()
     if _recently_fixed_here(db, alert, options):
+        if db.query(AutoFix.id).filter(AutoFix.device_id == device.id, AutoFix.status == "skipped", AutoFix.playbook.in_(options),
+                                       AutoFix.created_at >= now - LOOKBACK).first():
+            return None  # already recorded today that a person should look; do not repeat it for every new alert
         fix = AutoFix(org_id=alert.org_id, alert_id=alert.id, device_id=device.id, playbook=options[0], mode="auto", status="skipped",
                       reason="The same problem came back within 24 hours of an automatic fix; left for a person.", finished_at=now)
         db.add(fix)
