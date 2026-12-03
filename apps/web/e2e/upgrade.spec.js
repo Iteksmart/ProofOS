@@ -31,10 +31,21 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("covers up to 25 endpoints");
   await expect(dialog).toContainText("You are on Community with 25 endpoints");
-  await expect(dialog.getByRole("article", { name: "Upgrade to Professional" })).toContainText("$150");  // 30 x $5
+  await expect(dialog.getByRole("article", { name: "Upgrade to Professional" })).toContainText("$125");  // 25 x $5
   await dialog.getByRole("article", { name: "Upgrade to Professional" }).getByRole("button", { name: "Request upgrade" }).click();
   await expect(dialog).toContainText("Request recorded");
   await dialog.getByRole("button", { name: "Not now" }).click();
   await expect(dialog).toHaveCount(0);
+  const conn = await request.post(`${API}/v1/integrations/connections?org_id=${auth.org.id}`, { headers, data: { name: "Pilot metrics", provider: "metrics" } });
+  expect(conn.ok()).toBeTruthy();
+  await page.getByRole("button", { name: "Overview", exact: true }).filter({ visible: true }).first().click();
+  await expect(page.locator(".setup-steps li.done", { hasText: "Connect alerts and data" })).toBeVisible();
+  await expect(page.getByText("2 of 4 done.", { exact: false })).toBeVisible();
+  for (const name of ["Time", "Dashboards", "Access", "Audit"]) {
+    await page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
+    await expect(page.getByRole("region", { name: "Plan required" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Plan required" })).toContainText("This workspace is on Community");
+    await expect(page.locator("#workspace-main form")).toHaveCount(0);
+  }
   expect(errors).toEqual([]);
 });

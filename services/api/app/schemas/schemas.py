@@ -110,6 +110,9 @@ class DeviceOut(BaseModel):
     reboot_required: bool = False
     customer_id: int | None = None
     remote_node_id: str = ""
+    cloud_provider: str = ""
+    cloud_id: str = ""
+    cloud_region: str = ""
 
     model_config = ConfigDict(from_attributes=True)
 

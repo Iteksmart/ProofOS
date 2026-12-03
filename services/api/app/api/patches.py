@@ -15,7 +15,27 @@ router = APIRouter()
 
 SCAN_CMD = {
     "windows": patching.encoded_powershell(patching.WINDOWS_UPDATE_SCAN),
-    "linux": "apt list --upgradable 2>/dev/null || yum check-update 2>/dev/null || true",
+    "linux": """set -e
+if command -v apt-get >/dev/null 2>&1; then
+  refreshed=1
+  apt-get update -qq -o APT::Update::Error-Mode=any || refreshed=0
+  LC_ALL=C apt list --upgradable
+  if [ "$refreshed" -ne 1 ]; then
+    echo 'PROOFOS_PATCH_SCAN_PARTIAL'
+    echo 'Repository refresh incomplete. Listed updates are candidates; compliance is unverified.'
+    exit 0
+  fi
+elif command -v dnf >/dev/null 2>&1; then
+  code=0; LC_ALL=C dnf check-update --refresh || code=$?
+  [ "$code" -eq 0 ] || [ "$code" -eq 100 ]
+elif command -v yum >/dev/null 2>&1; then
+  code=0; LC_ALL=C yum check-update || code=$?
+  [ "$code" -eq 0 ] || [ "$code" -eq 100 ]
+else
+  echo 'No supported patch provider (apt, dnf or yum)' >&2; exit 2
+fi
+echo PROOFOS_PATCH_SCAN_COMPLETE
+""",
     "macos": patching.MAC_SCAN,
 }
 
@@ -97,7 +117,7 @@ def scan_device(device_id: int, org_id: int, db: Session = Depends(get_db), user
     dev = db.query(Device).filter(Device.id == device_id, Device.org_id == org_id).first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
-    os_key = "windows" if (dev.os or "").lower().startswith("windows") else "macos" if patching.is_mac(dev) else "linux"
+    os_key = "windows" if (dev.os or "").lower().startswith("win") else "macos" if patching.is_mac(dev) else "linux"
     kill_switch.require_disengaged(db)
     # The script name marks the run so the agent's result is parsed into patch records.
     script = Script(org_id=org_id, name="patch-scan", body=SCAN_CMD[os_key], version="1.0.0")

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { deviceStatus, relative, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
-import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, TelemetryChart } from "./Operations";
+import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, ScriptHistory, TelemetryChart } from "./Operations";
 import CommandMenu from "./CommandMenu";
 import InvestigationPanel from "./InvestigationPanel";
 import { AccessPage, RecoveryPanel, TelemetryPage, TopologyPage } from "./Evidence";
@@ -29,6 +29,7 @@ import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
 // browser traffic on the current origin. Local Vite dev keeps localhost:8000.
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const VIEW_FEATURES = { customers: "psa", billing: "psa", changes: "psa", time: "psa", onboarding: "psa", consulting: "psa", access: "security", posture: "security", enclaves: "security", telemetry: "telemetry", dashboards: "telemetry", reports: "compliance", audit: "compliance" };
 
 function token() {
   return localStorage.getItem("proofos_token") || "";
@@ -195,6 +196,18 @@ export default function App() {
   const [runs, setRuns] = useState([]);
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
+  const [plan, setPlan] = useState(null);
+  const [planError, setPlanError] = useState("");
+  useEffect(() => { setErr(""); setNotice(""); }, [view]);
+  useEffect(() => {
+    if (!authToken) return;
+    let active = true;
+    setPlan(null); setPlanError("");
+    const refresh = () => api("/v1/plans/current").then((p) => { if (active) setPlan(p); }).catch((e) => { if (active) setPlanError(e.message); });
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, [authToken, orgId]);
   const [loading, setLoading] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [googleSignup, setGoogleSignup] = useState(null); // { token, email, name } after a new person signs in with Google
@@ -335,6 +348,27 @@ export default function App() {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (!authToken) return;
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, [authToken, load]);
+  useEffect(() => {
+    if (!authToken || view !== "devices" || !selDevice?.id) return;
+    let active = true;
+    const id = selDevice.id;
+    async function refresh() {
+      try {
+        const [dev, metrics, patches, inventory] = await Promise.all([
+          api(`/v1/devices/${id}`), api(`/v1/devices/${id}/metrics`),
+          api(`/v1/patches?org_id=${orgId}&device_id=${id}`), api(`/v1/devices/${id}/inventory`),
+        ]);
+        if (active) { setSelDevice(dev); setDeviceMetrics(metrics); setDevicePatches(patches); setDeviceInventory(inventory); }
+      } catch (e) { if (active) setErr(e.message); }
+    }
+    const timer = setInterval(refresh, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [authToken, orgId, view, selDevice?.id]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("light", theme === "light");
@@ -726,7 +760,7 @@ export default function App() {
     } catch { setClientProfile(null); setProjects([]); }
   }
 
-  async function loadCmdb() { try { setCis(await api(`/v1/cmdb?org_id=${orgId}`)); } catch { setCis([]); } }
+  async function loadCmdb() { try { if (canWrite) await api("/v1/cmdb/sync", { method: "POST" }); setCis(await api(`/v1/cmdb?org_id=${orgId}`)); } catch (e) { setErr(e.message); } }
   async function loadKb() { try { setArticles(await api(`/v1/knowledge?org_id=${orgId}${kbSearch ? `&q=${encodeURIComponent(kbSearch)}` : ""}`)); } catch { setArticles([]); } }
   async function loadVault() { try { setSecrets(await api(`/v1/secrets?org_id=${orgId}`)); } catch { setSecrets([]); } }
   async function loadTime() {
@@ -770,6 +804,7 @@ export default function App() {
   async function loadVms() { try { setVms(await api(`/v1/vms?org_id=${orgId}`)); } catch { setVms([]); } }
 
   useEffect(() => {
+    if (VIEW_FEATURES[view] && (!plan || !plan.features[VIEW_FEATURES[view]])) return;
     if (view === "audit") loadAudits();
     if (view === "onboarding") loadOnboarding();
     if (view === "consulting") loadConsulting();
@@ -784,7 +819,7 @@ export default function App() {
     if (["devices", "tickets", "patches", "customers"].includes(view)) loadCustomers();
     if (view === "admin") loadPush();
     if (view === "enclaves") loadEnclaves();
-  }, [view]);
+  }, [view, plan?.plan]);
 
   if (!authToken && resetToken) {
     return (
@@ -880,7 +915,7 @@ export default function App() {
     );
   }
 
-  const offline = devices.filter((d) => d.status !== "online");
+  const offline = devices.filter((d) => ["offline", "stale"].includes(deviceStatus(d)));
   const openTickets = tickets.filter((t) => t.status === "open");
   const alertsByDevice = {};
   alerts.filter((a) => !a.acked && a.device_id).forEach((a) => {
@@ -893,15 +928,15 @@ export default function App() {
     bucket.pending += 1;
     if (p.severity === "critical") bucket.critical += 1;
   });
-  const matchesStatus = (d) => deviceStatusFilter === "all" || (deviceStatusFilter === "online" ? d.status === "online" : deviceStatusFilter === "attention" ? d.status !== "online" : deviceStatusFilter === "patches" ? Boolean(patchesByDevice[d.id]) : Boolean(alertsByDevice[d.id]));
+  const matchesStatus = (d) => deviceStatusFilter === "all" || (deviceStatusFilter === "online" ? deviceStatus(d) === "online" : deviceStatusFilter === "attention" ? deviceStatus(d) !== "online" : deviceStatusFilter === "patches" ? Boolean(patchesByDevice[d.id]) : Boolean(alertsByDevice[d.id]));
   const filteredDevices = devices.filter((d) => (!fleetQuery || fleetQuery.ids.has(d.id)) && d.hostname.toLowerCase().includes(search.toLowerCase()) && (!deviceTypeFilter || d.device_type === deviceTypeFilter) && matchesStatus(d));
   const isBreached = (t) => t.due_at && new Date(t.due_at) < Date.now() && !["closed", "cancelled"].includes(t.status);
 
   const deviceHealth = [
-    { label: "Online", value: devices.filter((d) => d.status === "online").length, color: "bg-emerald-500" },
-    { label: "Offline", value: devices.filter((d) => d.status === "offline").length, color: "bg-red-500" },
-    { label: "Stale", value: devices.filter((d) => d.status === "stale").length, color: "bg-amber-500" },
-    { label: "Other", value: devices.filter((d) => !["online", "offline", "stale"].includes(d.status)).length, color: "bg-slate-500" },
+    { label: "Online", value: devices.filter((d) => deviceStatus(d) === "online").length, color: "bg-emerald-500" },
+    { label: "Offline", value: devices.filter((d) => deviceStatus(d) === "offline").length, color: "bg-red-500" },
+    { label: "Stale", value: devices.filter((d) => deviceStatus(d) === "stale").length, color: "bg-amber-500" },
+    { label: "Awaiting / other", value: devices.filter((d) => !["online", "offline", "stale"].includes(deviceStatus(d))).length, color: "bg-slate-500" },
   ];
   const ticketStatus = ["open", "in_progress", "pending", "resolved", "closed", "cancelled"].map((s) => ({ label: s.replace("_", " "), value: tickets.filter((t) => t.status === s).length }));
   const alertSev = [
@@ -1024,6 +1059,8 @@ export default function App() {
             <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
+        <UpgradeDialog api={api} canWrite={canWrite} />
+        {VIEW_FEATURES[view] && !plan ? <p role="status">{planError || "Checking workspace plan…"}</p> : VIEW_FEATURES[view] && !plan.features[VIEW_FEATURES[view]] ? <section className="card ops-section" aria-label="Plan required"><h1>{activeLabel}</h1><p className="ops-muted">{activeLabel} requires the {["telemetry", "compliance"].includes(VIEW_FEATURES[view]) ? "Assured" : "Professional"} plan. This workspace is on {plan.name}.</p><button className="ops-button primary" onClick={() => setView("admin")}>Review plans in Admin</button></section> : <>
         {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe", "malerts", "mapprovals", "continuum", "power"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "sales" && isOperator && <SalesPage api={api} />}
@@ -1037,7 +1074,7 @@ export default function App() {
         {view === "mapprovals" && <MobileApprovals api={api} approvals={approvals} canApprove={["admin", "manager"].includes(claims.role)} reload={load} />}
         {view === "vybe" && <VybePage api={api} orgId={orgId} devices={devices} canWrite={canWrite} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }} />}
         {view === "autofix" && <AutoFixPage api={api} isAdmin={claims.role === "admin"} go={(v, id) => { setView(v); if (v === "tickets" && id) openTicket(id); }} />}
-        {view === "integrations" && <><IntegrationsPage api={api} orgId={orgId} apiBase={API} /><ConnectorsPanel api={api} apiBase={API} canWrite={canWrite} /></>}
+        {view === "integrations" && <><IntegrationsPage api={api} orgId={orgId} apiBase={API} />{plan?.features.integrations ? <ConnectorsPanel api={api} apiBase={API} canWrite={canWrite} /> : <p className="ops-note">Named service connectors require Professional. Inbound email, metrics, Grafana, Prometheus and OpenTelemetry connections above are included.</p>}</>}
         {view === "reports" && <ReportsPage api={api} orgId={orgId} apiBase={API} onNavigate={setView} />}
         {view === "topology" && <TopologyPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "dashboards" && <DashboardsPage api={api} canWrite={canWrite} />}
@@ -1049,9 +1086,8 @@ export default function App() {
         {view === "customers" && <CustomersPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} onChanged={() => { load(); loadCustomers(); }} />}
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
-        <UpgradeDialog api={api} canWrite={canWrite} />
         {(view === "dash" || view === "devices") && <UsageBanner api={api} devices={devices} />}
-        {view === "dash" && canWrite && <SetupGuide api={api} devices={devices} customers={customers} users={users} onNavigate={setView} />}
+        {view === "dash" && canWrite && <SetupGuide api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} users={users} onNavigate={setView} />}
         {view === "dash" && (
           <>
             <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus"><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{alerts.filter((a) => !a.acked).length + approvals.filter((a) => a.status === "pending").length}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("monitor")}><span>Open alerts</span><strong>{alerts.filter((a) => !a.acked).length} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Awaiting approval</span><strong>{approvals.filter((a) => a.status === "pending").length} <small>↗</small></strong></button></div></div></section>
@@ -1264,9 +1300,9 @@ export default function App() {
                   </div>
                   <HealthPill status={deviceStatus(selDevice)} />
                 </div>
-                {!selDevice.agent_version && <div className="setup-callout" role="status">
-                  <div><strong>Install the agent to bring this endpoint to life.</strong>
-                    <span>Until it checks in, there is no health data, and the terminal and remote desktop are unavailable. Commands you queue now run when it connects.</span></div>
+                {<div className="setup-callout" role="status">
+                  <div><strong>{selDevice.agent_version ? "Reinstall or reconnect this endpoint." : "Install the agent to bring this endpoint to life."}</strong>
+                    <span>{selDevice.agent_version ? "A new install command replaces the current enrollment secret. Run it on the endpoint to reconnect the service." : "Commands you queue now run when the agent connects. Install it to start collecting health and inventory."}</span></div>
                   {canWrite && <button className="ops-button primary" onClick={() => { if (!window.confirm(`Create a new install command for ${selDevice.hostname}? It replaces any earlier one.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); window.scrollTo({ top: 0, behavior: "smooth" }); }, "Install command ready at the top of the page."); }}>Get install command</button>}
                 </div>}
                 <div className="device-status-strip">
@@ -1317,13 +1353,15 @@ export default function App() {
                 {devicePanelTab === "operations" && <><div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
                   <CommandConsole api={api} device={selDevice} canWrite={canWrite} />
-                  {selDevice.agent_version && <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />}
+                  <DeviceActivity api={api} deviceId={selDevice.id} />
+                  {selDevice.agent_version && plan?.features.remote && <RemoteTerminal api={api} apiBase={API} authToken={authToken} device={selDevice} canWrite={canWrite} />}
                   <Diagnostics api={api} device={selDevice} canWrite={canWrite} />
-                  {selDevice.agent_version && <RemoteDesktop api={api} device={selDevice} canWrite={canWrite} isAdmin={["admin", "manager"].includes(claims?.role)} />}
+                  {selDevice.agent_version && plan?.features.remote && <RemoteDesktop api={api} device={selDevice} canWrite={canWrite} isAdmin={["admin", "manager"].includes(claims?.role)} />}
+                  {plan && !plan.features.remote && <p className="ops-note">Interactive terminal, remote desktop, console sessions and KVM require Professional. One-shot commands are included in your plan.</p>}
                 </div>
                 <div className="flex gap-4 mb-2 flex-wrap">
-                  <button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
-                  <button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); })}>Open KVM (VNC)</button>
+                  {plan?.features.remote && <><button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
+                  <button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); })}>Open KVM (VNC)</button></>}
                   <button className="ops-link" onClick={() => { if (!window.confirm(`Rotate the agent secret for ${selDevice.hostname}? Any agent using the old secret stops working.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); }, "Agent secret rotated. Copy the new enrollment command above."); }}>Rotate agent secret</button>
                   <button className="ops-link danger" onClick={() => { if (!window.confirm(`Delete endpoint "${selDevice.hostname}"? Historical proof receipts remain in the ledger.`)) return; runAction(async () => { await api(`/v1/devices/${selDevice.id}`, { method: "DELETE" }); setSelDevice(null); load(); }, `Deleted ${selDevice.hostname}.`); }}>Delete device</button>
                 </div>
@@ -1455,6 +1493,7 @@ export default function App() {
 
         {view === "scripts" && (
           <>
+            <ScriptHistory api={api} orgId={orgId} devices={devices} scripts={scripts} />
             <form className="card form-row script-form" aria-label="New script" onSubmit={(e) => { e.preventDefault(); runAction(async () => { await api(`/v1/scripts`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newScript }) }); setNewScript({ name: "", body: "echo ok", version: "1.0.0" }); load(); }, "Script created."); }}>
               <h2 className="ops-section-title">New script</h2>
               <Field label="Name"><input className={inputCls} required placeholder="name e.g. disk-check" value={newScript.name} onChange={(e) => setNewScript({ ...newScript, name: e.target.value })} /></Field>
@@ -1727,6 +1766,8 @@ export default function App() {
                 {["server", "switch", "application", "service", "database", "network", "other"].map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
               <input className={inputCls} placeholder='attributes JSON e.g. {"location":"DC1"}' value={newCi.attributes} onChange={(e) => setNewCi({ ...newCi, attributes: e.target.value })} />
+              <Field label="Status"><select className={inputCls} value={newCi.status} onChange={(e) => setNewCi({ ...newCi, status: e.target.value })}>{["operational", "degraded", "offline", "retired", "unknown"].map((s) => <option key={s}>{s}</option>)}</select></Field>
+              <Field label="Description"><input className={inputCls} value={newCi.description} onChange={(e) => setNewCi({ ...newCi, description: e.target.value })} /></Field>
               <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/cmdb`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newCi }) }); setNewCi({ name: "", ci_type: "server", status: "operational", description: "", attributes: "{}" }); loadCmdb(); }, "Configuration item added.")}>Add CI</button>
             </div>
             <Table head={["ID", "Name", "Type", "Status", "Description"]}>
@@ -1983,6 +2024,7 @@ export default function App() {
             </Table>
           </>
         )}
+        </>}
       </main>
         </div>
       </div>

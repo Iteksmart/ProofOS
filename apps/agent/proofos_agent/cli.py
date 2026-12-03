@@ -78,6 +78,9 @@ def enroll(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
+    from proofos_agent.network import prepare_proxy_environment
+
+    prepare_proxy_environment()
     ap = argparse.ArgumentParser(prog="proofos-agent", description="ProofOS endpoint agent")
     ap.add_argument("--config", default=str(default_config_path()))
     ap.add_argument("-v", "--verbose", action="store_true")

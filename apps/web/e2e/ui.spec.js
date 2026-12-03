@@ -129,7 +129,7 @@ test("AI copilot + admin (user, push)", async ({ page }) => {
   await bootstrap(page);
   await nav("AI Copilot")(page);
   await page.getByPlaceholder("e.g. offline devices").fill("offline devices");
-  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(page.getByText(/engine:/)).toBeVisible({ timeout: 15000 });
 
   await nav("Admin")(page);

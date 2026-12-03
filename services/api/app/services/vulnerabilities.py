@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
+import ssl
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FutureTimeout
 
 import httpx
 from sqlalchemy.orm import Session
@@ -118,50 +122,104 @@ def _fixed(vuln: dict, package: str, eco: str) -> str:
     return ""
 
 
+def _request(client, method, url, **kwargs):
+    # TCP transport retries do not cover failures during the TLS handshake.
+    # OSV requests are read-only, including POST querybatch, so replay is safe.
+    for attempt in range(3):
+        try:
+            return client.request(method, url, **kwargs)
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+            if attempt == 2:
+                raise
+            time.sleep(.25 * (attempt + 1))
+
+
+def _transport(transport):
+    if transport is not None:
+        return transport
+    context = ssl.create_default_context()
+    if os.getenv("OSV_TLS_MAX_VERSION") == "1.2":
+        # An opt-in compatibility setting for TLS-1.3-broken egress gateways.
+        # Certificate and hostname verification remain enabled.
+        context.maximum_version = ssl.TLSVersion.TLSv1_2
+    return httpx.HTTPTransport(verify=context, retries=0)  # _request covers TCP, TLS and response failures
+
+
 def query(eco: str, pkgs: list[tuple[str, str]], transport: httpx.BaseTransport | None = None) -> dict[tuple[str, str], list[str]]:
     hits: dict[tuple[str, str], list[str]] = {}
-    with httpx.Client(timeout=30, transport=transport) as client:
+    with httpx.Client(timeout=30, transport=_transport(transport)) as client:
         for start in range(0, len(pkgs), 1000):
             chunk = pkgs[start:start + 1000]
             body = {"queries": [{"package": {"name": n, "ecosystem": eco}, "version": v} for n, v in chunk]}
-            r = client.post(f"{OSV}/querybatch", json=body)
+            r = _request(client, "POST", f"{OSV}/querybatch", json=body)
             r.raise_for_status()
-            for (name, version), result in zip(chunk, r.json().get("results") or []):
+            results = r.json().get("results")
+            if not isinstance(results, list) or len(results) != len(chunk):
+                raise ValueError("OSV returned incomplete package coverage")
+            for (name, version), result in zip(chunk, results):
                 ids = [v["id"] for v in (result or {}).get("vulns") or [] if v.get("id")]
                 if ids:
                     hits[(name, version)] = ids
     return hits
 
 
-def details(ids: set[str], transport: httpx.BaseTransport | None = None, limit: int = 2000) -> dict[str, dict]:
+def details(ids: set[str], transport: httpx.BaseTransport | None = None, limit: int = 2000, progress=None, budget_seconds=120) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    with httpx.Client(timeout=30, transport=transport) as client:
-        for vuln_id in sorted(ids)[:limit]:
-            r = client.get(f"{OSV}/vulns/{vuln_id}")
-            if r.status_code == 200:
-                out[vuln_id] = r.json()
+    with httpx.Client(timeout=15, transport=_transport(transport)) as client:
+        def fetch(vuln_id):
+            try:
+                r = _request(client, "GET", f"{OSV}/vulns/{vuln_id}")
+                r.raise_for_status()
+                return vuln_id, r.json()
+            except (httpx.HTTPError, ValueError):
+                # querybatch already established the affected package. Missing
+                # enrichment must not erase that finding or assert a clean scan.
+                return vuln_id, None
+
+        # Hundreds of sequential advisory requests exceeded the web proxy's
+        # request deadline. Bound concurrency while sharing the connection pool.
+        pool = ThreadPoolExecutor(max_workers=8)
+        selected = sorted(ids)[:limit]
+        try:
+            futures = [pool.submit(fetch, vuln_id) for vuln_id in selected]
+            for index, future in enumerate(as_completed(futures, timeout=budget_seconds), 1):
+                vuln_id, value = future.result()
+                if value is not None:
+                    out[vuln_id] = value
+                if progress and (index == 1 or index % 50 == 0 or index == len(selected)):
+                    progress(f"Reading advisory details: {index} of {len(selected)}")
+        except FutureTimeout:
+            pass  # all affected IDs are retained below, with unknown enrichment
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
     return out
 
 
-def scan(db: Session, org_id: int, transport: httpx.BaseTransport | None = None) -> dict:
+def scan(db: Session, org_id: int, transport: httpx.BaseTransport | None = None, progress=None) -> dict:
     """Refresh findings for every endpoint with a usable inventory. Findings that disappear are resolved."""
     now = dt.datetime.now(dt.timezone.utc)
     devices = {d.id: d for d in db.query(Device).filter(Device.org_id == org_id).all()}
-    covered, uncovered, per_device = [], [], {}
+    covered, per_device = [], {}
+    uncovered = set(devices)
     for snap in db.query(DeviceInventory).filter(DeviceInventory.org_id == org_id).all():
         payload = json.loads(snap.payload or "{}")
         eco = ecosystem(payload.get("os_release") or {})
         pkgs = packages(payload)
         if not eco or not pkgs:
-            uncovered.append(snap.device_id)
             continue
         covered.append(snap.device_id)
+        uncovered.discard(snap.device_id)
         per_device[snap.device_id] = (eco, pkgs)
     by_eco: dict[str, set[tuple[str, str]]] = {}
     for eco, pkgs in per_device.values():
         by_eco.setdefault(eco, set()).update(pkgs)
+    if progress:
+        progress(f"Matching packages on {len(covered)} supported endpoints")
     hits = {eco: query(eco, sorted(pkgs), transport) for eco, pkgs in by_eco.items()}
-    info = details({i for eco_hits in hits.values() for ids in eco_hits.values() for i in ids}, transport)
+    advisory_ids = {i for eco_hits in hits.values() for ids in eco_hits.values() for i in ids}
+    info = details(advisory_ids, transport, progress=progress)
+    if progress:
+        progress(f"Saving matched findings; {len(info)} of {len(advisory_ids)} advisory details available")
     opened = 0
     for device_id, (eco, pkgs) in per_device.items():
         current = set()
@@ -176,13 +234,15 @@ def scan(db: Session, org_id: int, transport: httpx.BaseTransport | None = None)
                     db.add(row)
                     opened += 1
                 row.version, row.ecosystem, row.status, row.last_seen = version, eco, "open", now
-                row.summary = (vuln.get("summary") or vuln.get("details") or "")[:2000]
-                row.aliases = json.dumps([a for a in vuln.get("aliases") or [] if isinstance(a, str)][:20])
-                row.severity = _severity(vuln, name)
-                row.fixed_version = _fixed(vuln, name, eco)
+                if vuln_id in info:
+                    row.summary = (vuln.get("summary") or vuln.get("details") or "")[:2000]
+                    row.aliases = json.dumps([a for a in vuln.get("aliases") or [] if isinstance(a, str)][:20])
+                    row.severity = _severity(vuln, name)
+                    row.fixed_version = _fixed(vuln, name, eco)
         for row in db.query(VulnerabilityFinding).filter(VulnerabilityFinding.device_id == device_id, VulnerabilityFinding.status == "open").all():
             if (row.vuln_id, row.package) not in current:
                 row.status, row.last_seen = "resolved", now
     db.commit()
     return {"devices_covered": len(covered), "devices_not_covered": [devices[i].hostname for i in uncovered if i in devices],
-        "new_findings": opened, "scanned_at": now.isoformat()}
+        "new_findings": opened, "scanned_at": now.isoformat(), "advisories_matched": len(advisory_ids),
+        "advisory_details_available": len(info), "advisory_details_unavailable": len(advisory_ids) - len(info)}

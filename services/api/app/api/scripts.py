@@ -116,7 +116,7 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
         raise HTTPException(status_code=409, detail=f"run {r.status}")
     r.status = "cancelled" if r.status == "cancelling" else "completed"
     script_name = db.query(Script.name).filter(Script.id == r.script_id).scalar() or ""
-    limit = 1_500_000 if script_name == "ad-collect" else 20000  # the AD collection is a compressed snapshot
+    limit = 1_500_000 if script_name in {"ad-collect", "patch-scan"} else 20000
     r.output = (payload.output or "")[:limit]
     r.exit_code = payload.exit_code
     r.completed_at = datetime.now(timezone.utc)
@@ -135,14 +135,21 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
     if script and script.name == "patch-scan" and payload.exit_code == 0:
         from app.services import patch_scan
 
-        scan_result = patch_scan.apply(db, r.org_id, r.device_id, patch_scan.parse(r.output))
+        rows = patch_scan.parse(r.output)
+        verified = patch_scan.authoritative(r.output)
+        if rows or verified:
+            scan_result = {**patch_scan.apply(db, r.org_id, r.device_id, rows), "inventory_verified": verified,
+                "scan_state": "assessed" if verified else "partial",
+                "warning": None if verified else "Update candidates retained; repository/provider coverage is incomplete. Review this run's output."}
+        else:
+            scan_result = {"inventory_verified": False, "error": "Scan output did not establish patch inventory. Refresh package metadata and rerun the scan."}
     db.flush()
     emit(
         db,
         "script.completed",
         {"run_id": r.id, "device_id": r.device_id, "exit_code": r.exit_code,
          "command_sha256": hashlib.sha256((script.body if script else "").encode()).hexdigest(),
-         "output_sha256": hashlib.sha256(r.output.encode()).hexdigest(), "output_truncated": len(payload.output or "") > 20000},
+         "output_sha256": hashlib.sha256(r.output.encode()).hexdigest(), "output_truncated": len(payload.output or "") > limit},
         agent_actor(r.device_id),
         {"org_id": r.org_id, "device_id": r.device_id},
         {"reason": "agent exec"},

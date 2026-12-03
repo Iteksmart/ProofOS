@@ -20,7 +20,7 @@ STALE_AFTER_S = 600    # heartbeat within 10 min → stale
 def _desired_status(dev: Device, now: dt.datetime) -> str:
     last = dev.last_seen
     if last is None:
-        return "online"
+        return "unknown"
     try:
         age = (now - last).total_seconds()
     except TypeError:
@@ -30,6 +30,16 @@ def _desired_status(dev: Device, now: dt.datetime) -> str:
     if age > ONLINE_AFTER_S:
         return "stale"
     return "online"
+
+
+def effective_status(dev: Device, now: dt.datetime | None = None) -> str:
+    if dev.status in {"maintenance", "retired"}:
+        return dev.status
+    if not dev.agent_version:
+        if dev.cloud_provider or dev.device_type == "network":
+            return dev.status or "unknown"  # provider / collector observations, not agent heartbeats
+        return "awaiting_agent"
+    return _desired_status(dev, now or dt.datetime.now(dt.timezone.utc))
 
 
 def sync_device_statuses(db: Session, org_id: int | None = None) -> dict:
@@ -45,9 +55,19 @@ def sync_device_statuses(db: Session, org_id: int | None = None) -> dict:
     # Only consider devices that have heartbeated at least once (agent enrolled). One query, not one per device.
     reporting = {i for (i,) in db.query(DeviceMetric.device_id).filter(DeviceMetric.device_id.in_([d.id for d in devices])).distinct().all()} if devices else set()
     for dev in devices:
-        if dev.id not in reporting:
+        if not dev.agent_version and (dev.cloud_provider or dev.device_type == "network"):
+            continue
+        if dev.id not in reporting and not dev.agent_version:
+            if dev.status not in {"maintenance", "retired", "awaiting_agent"}:
+                dev.status = "awaiting_agent"
+                changed += 1
+            continue
+        if dev.status in {"maintenance", "retired"}:
             continue
         desired = _desired_status(dev, now)
+        if desired == "online":
+            db.query(Alert).filter(Alert.org_id == dev.org_id, Alert.device_id == dev.id,
+                Alert.kind.in_(["device_stale", "device_offline"]), Alert.acked.is_(False)).update({"acked": True}, synchronize_session=False)
         if desired == dev.status:
             continue
         dev.status = desired

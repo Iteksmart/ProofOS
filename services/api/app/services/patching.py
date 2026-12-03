@@ -32,8 +32,12 @@ try {
     $cats = ($u.Categories | ForEach-Object { $_.Name }) -join ';'
     Write-Output ("WU|KB{0}|{1}|{2}|{3}" -f $kb, $u.MsrcSeverity, $cats, $u.Title)
   }
-} catch { Write-Output ("WU-ERROR|" + $_.Exception.Message) }
-winget upgrade --include-unknown --accept-source-agreements | Out-String -Width 400
+} catch { Write-Output ("WU-ERROR|" + $_.Exception.Message); exit 1 }
+if (Get-Command winget -ErrorAction SilentlyContinue) {
+  winget upgrade --include-unknown --accept-source-agreements | Out-String -Width 400
+  if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { exit 1 }
+}
+Write-Output 'PROOFOS_PATCH_SCAN_COMPLETE'
 """
 # Installs only the listed KBs; {kbs} is filled with validated KB numbers.
 WINDOWS_UPDATE_INSTALL = """$approved = @({kbs})
@@ -52,7 +56,7 @@ if ($selected.Count -gt 0) {
 
 
 _MAC_LABEL = re.compile(r"\[mac:([A-Za-z0-9][A-Za-z0-9 ._()+,\-]{0,199})\]\s*$")
-MAC_SCAN = "softwareupdate --list --all 2>&1 || true"
+MAC_SCAN = "set -e\nsoftwareupdate --list --all 2>&1\necho PROOFOS_PATCH_SCAN_COMPLETE"
 
 
 def is_mac(device: Device) -> bool:
@@ -65,7 +69,7 @@ def targets(device: Device, patch: Patch) -> tuple[str, str] | None:
     if is_mac(device):
         label = _MAC_LABEL.search(patch.name or "")
         return ("mac", label.group(1)) if label else None
-    if (device.os or "").lower().startswith("windows"):
+    if (device.os or "").lower().startswith("win"):
         kb = _KB.search(f"{patch.available_version} {patch.name}")
         if kb:
             return ("kb", f"KB{kb.group(1)}")
@@ -157,7 +161,7 @@ def deploy_command(device: Device, reboot: str, patches: list[Patch]) -> str:
     picked = [t for t in (targets(device, p) for p in patches) if t]
     if not picked:
         raise ValueError("none of these patches can be targeted precisely")
-    if (device.os or "").lower().startswith("windows"):
+    if (device.os or "").lower().startswith("win"):
         lines = []
         kbs = [value for kind, value in picked if kind == "kb"]
         if kbs:
@@ -246,6 +250,7 @@ def run_due_policies(db: Session, now: dt.datetime | None = None) -> int:
 
 
 def compliance(db: Session, org_id: int) -> dict:
+    from app.services.patch_scan import authoritative, PARTIAL_MARKER
     devices = db.query(Device).filter(Device.org_id == org_id).order_by(Device.hostname).all()
     open_patches = db.query(Patch).filter(Patch.org_id == org_id, Patch.status.in_(OPEN_STATUSES + ("deploying",))).all()
     per: dict[int, dict] = {d.id: {"device_id": d.id, "hostname": d.hostname, "os": d.os, "pending": 0, "critical": 0,
@@ -262,14 +267,27 @@ def compliance(db: Session, org_id: int) -> dict:
         row["critical"] += p.severity == "critical"
         row["awaiting_approval"] += p.approval == "unreviewed"
     rows = list(per.values())
+    scans = {}
+    for run in db.query(ScriptRun).join(Script, Script.id == ScriptRun.script_id).filter(
+            ScriptRun.org_id == org_id, Script.name == "patch-scan").order_by(ScriptRun.id.desc()):
+        scans.setdefault(run.device_id, run)
+    by_id = {d.id: d for d in devices}
+    assessed = 0
     for row in rows:
-        row["compliant"] = row["pending"] == 0 and row["deploying"] == 0 and not row["reboot_required"]
+        scan = scans.get(row["device_id"])
+        fresh = bool(scan and scan.completed_at and scan.exit_code == 0 and authoritative(scan.output or "") and
+            dt.datetime.now(dt.timezone.utc) - _utc(scan.completed_at) < dt.timedelta(hours=24) and by_id[row["device_id"]].agent_version)
+        row["scan_state"] = "assessed" if fresh else "queued" if scan and scan.completed_at is None else "partial" if scan and PARTIAL_MARKER in (scan.output or "").splitlines() else "unverified"
+        row["last_scan"] = _utc(scan.completed_at).isoformat() if scan and scan.completed_at else None
+        assessed += int(fresh)
+        row["compliant"] = fresh and row["pending"] == 0 and row["deploying"] == 0 and not row["reboot_required"]
     total = len(rows)
     return {
         "devices": rows,
         "total_devices": total,
         "compliant_devices": sum(r["compliant"] for r in rows),
-        "compliance_rate": round(sum(r["compliant"] for r in rows) / total, 4) if total else None,
+        "compliance_rate": round(sum(r["compliant"] for r in rows) / total, 4) if total and assessed else None,
+        "assessed_devices": assessed, "unassessed_devices": total - assessed,
         "pending_patches": sum(r["pending"] for r in rows),
         "critical_patches": sum(r["critical"] for r in rows),
         "failed_patches": sum(r["failed"] for r in rows),

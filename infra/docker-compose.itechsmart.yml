@@ -1,0 +1,24 @@
+# Optional local-suite integration. Keep databases on their private network.
+# Run: docker compose -f infra/docker-compose.yml -f infra/docker-compose.itechsmart.yml up -d
+# Set ITECHSMART_PROOFLINK_PLUS_URL=http://prooflinkplus-bridge:8610 and the existing
+# suite's SEAL_TOKEN as ITECHSMART_SEAL_TOKEN in .env (never commit that token).
+services:
+  api:
+    environment:
+      ITECHSMART_PROOFLINK_PLUS_URL: http://prooflinkplus-bridge:8610
+  prooflinkplus-bridge:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    networks: [ai, itechsmart]
+    volumes:
+      - ./itechsmart/prooflink-plus.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8610/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  itechsmart:
+    external: true
+    name: ${ITECHSMART_DOCKER_NETWORK:-itechsmart-suite_itechsmart-net}

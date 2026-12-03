@@ -9,6 +9,7 @@ const STATUS_LABEL = { open: "Open", in_progress: "In progress", pending: "Waiti
 const statusTone = (s) => ({ open: "warn", in_progress: "neutral", pending: "neutral", resolved: "good", closed: "good", cancelled: "neutral" }[s] || "neutral");
 const priorityTone = (p) => ({ urgent: "bad", high: "warn" }[p] || "neutral");
 const ACTIVE = ["open", "in_progress", "pending"];
+const TRANSITIONS = { open: ["in_progress", "pending", "closed", "cancelled"], in_progress: ["open", "pending", "resolved", "closed"], pending: ["open", "in_progress", "closed", "cancelled"], resolved: ["closed", "open", "in_progress"], closed: ["open"], cancelled: ["open"] };
 const BLANK_TICKET = { title: "", body: "", priority: "normal", device_id: "", customer_id: "" };
 
 /* ------------------------------------------------------------------ */
@@ -89,7 +90,7 @@ export function TicketsPage(props) {
         <p className="ticket-body">{selTicket.body || "No description."}</p>
         <div className="ticket-fields">
           <label>Status<select disabled={!staff} value={selTicket.status} onChange={(e) => updateTicket({ status: e.target.value })}>
-            {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+            {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v} disabled={v !== selTicket.status && !TRANSITIONS[selTicket.status]?.includes(v)}>{l}</option>)}</select>{selTicket.status === "open" && <small>Move to In progress before resolving.</small>}</label>
           <label>Priority<select disabled={!staff} value={selTicket.priority} onChange={(e) => updateTicket({ priority: e.target.value })}>
             {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</select></label>
           <label>Owner<input disabled={!staff} placeholder="Unassigned" value={selTicket.assignee || ""} onChange={(e) => setSelTicket({ ...selTicket, assignee: e.target.value })}
@@ -354,7 +355,7 @@ export function UpgradeDialog({ api, canWrite }) {
       setReason(e.detail?.reason || ""); setNote(""); setOpen(true);
       try {
         const [c, k] = await Promise.all([api("/v1/plans/current"), api("/v1/plans/catalogue")]);
-        setCurrent(c); setCatalogue(k); setEndpoints(Math.max(c.endpoints + 5, 30));
+        setCurrent(c); setCatalogue(k); setEndpoints(Math.max(1, c.endpoints));
       } catch (err) { setNote(err.message); }
     };
     window.addEventListener("proofos:upgrade", show);

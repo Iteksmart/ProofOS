@@ -113,7 +113,9 @@ def _check_queries(payload: DashboardIn) -> None:
 def _fleet(db: Session, org_id: int, stat: str) -> int:
     devices = db.query(Device).filter(Device.org_id == org_id)
     if stat in ("online", "offline"):
-        return devices.filter(Device.status == stat).count()
+        from app.services.status_sync import effective_status
+
+        return sum(effective_status(d) == stat for d in devices.all())
     if stat == "reboot_required":
         return devices.filter(Device.reboot_required.is_(True)).count()
     if stat == "non_compliant":

@@ -34,6 +34,18 @@ def counted(disk: dict) -> bool:
     return disk.get("total_bytes", 0) >= MIN_BYTES and fs not in SKIP_FS and not mount.startswith(SKIP_PREFIX)
 
 
+def unique_volumes(disks: list[dict]) -> list[dict]:
+    """Bind mounts and btrfs subvolumes share capacity with their backing device."""
+    volumes = {}
+    for disk in sorted(disks, key=lambda d: (len(d.get("mountpoint", "")), d.get("mountpoint", ""))):
+        if not counted(disk):
+            continue
+        source = str(disk.get("device") or "").split("[", 1)[0]
+        key = (source, disk.get("filesystem")) if source else ("mount", disk.get("mountpoint"))
+        volumes.setdefault(key, disk)
+    return list(volumes.values())
+
+
 def growth(samples: list[StorageSample]) -> float | None:
     """Bytes per day by least squares over the samples, or None without at least 6 hours of history."""
     if len(samples) < 3:
@@ -67,7 +79,7 @@ def record(db: Session, device: Device, disks: list[dict], health: list[dict]) -
     """Store a sample per volume (at most one per 50 minutes), then raise or clear storage alerts."""
     t = now()
     views = []
-    for disk in [d for d in disks if counted(d)][:64]:
+    for disk in unique_volumes(disks)[:64]:
         last = db.query(StorageSample).filter(StorageSample.device_id == device.id, StorageSample.mountpoint == disk["mountpoint"]).order_by(
             StorageSample.at.desc()).first()
         if last is None or t - aware(last.at) >= dt.timedelta(minutes=50):
@@ -116,7 +128,7 @@ def fleet(db: Session, org_id: int) -> dict:
         if dev is None or dev.status == "retired":
             continue
         payload = json.loads(inv.payload or "{}")
-        volumes += [volume_view(db, dev, d) for d in payload.get("disks") or [] if counted(d)]
+        volumes += [volume_view(db, dev, d) for d in unique_volumes(payload.get("disks") or [])]
         disks += [{"device_id": dev.id, "hostname": dev.hostname, **d} for d in payload.get("disk_health") or []]
     order = {"critical": 0, "warning": 1, "ok": 2}
     volumes.sort(key=lambda v: (order[v["status"]], -(v["used_percent"])))

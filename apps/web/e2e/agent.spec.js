@@ -65,7 +65,8 @@ test("agents page shows fleet health and runs one command on many nodes", async 
     if (version) await request.post(`${API}/v1/devices/${d.id}/heartbeat`, { headers: { "X-Agent-Token": d.device_secret }, data: { agent_version: version, ...extra } });
     return d;
   };
-  const web = await make("FLEET-WEB-01", "2.6.2");
+  const latest = await (await request.get(`${API}/v1/agent/release`)).json();
+  const web = await make("FLEET-WEB-01", latest.version);
   const db = await make("FLEET-DB-01", "2.0.0", { agent_spooled: 2 });
   await make("FLEET-NEW-01", null);
 

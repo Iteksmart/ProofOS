@@ -21,28 +21,42 @@ export function VulnerabilitiesPage({ api, canWrite, onOpenDevice }) {
   const [severity, setSeverity] = useState("");
   const [exploitedOnly, setExploitedOnly] = useState(false);
   const [scan, setScan] = useState(null);
+  const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   async function load() {
     setError("");
-    try { setData(await api(`/v1/vulnerabilities?status=${status}${severity ? `&severity=${severity}` : ""}${exploitedOnly ? "&exploited_only=true" : ""}`)); } catch (e) { setError(e.message); }
+    try { const result = await api(`/v1/vulnerabilities?status=${status}${severity ? `&severity=${severity}` : ""}${exploitedOnly ? "&exploited_only=true" : ""}`); setData(result); setJob(result.scan_job || null); } catch (e) { setError(e.message); }
   }
   useEffect(() => { load(); }, [status, severity, exploitedOnly]);
+  useEffect(() => {
+    if (!job || !["queued", "running"].includes(job.status)) return;
+    let active = true;
+    const timer = setInterval(async () => {
+      try { const next = await api(`/v1/vulnerabilities/scans/${job.id}`); if (!active) return; setJob(next); if (next.status === "completed") { setScan(next.result); await load(); } }
+      catch (e) { if (active) setError(e.message); }
+    }, 3000);
+    return () => { active = false; clearInterval(timer); };
+  }, [job?.id, job?.status, status, severity, exploitedOnly]);
 
   async function runScan() {
     setBusy(true); setError("");
-    try { setScan(await api("/v1/vulnerabilities/scan", { method: "POST" })); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { setJob(await api("/v1/vulnerabilities/scan?background=true", { method: "POST" })); setScan(null); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
   const c = data.counts || {};
+  const coverage = scan || data.last_scan;
   const hosts = new Set(data.findings.map((f) => f.device_id)).size;
   return (
     <div className="ops-page">
       <PageHead eyebrow="Exposure" title="Know which endpoints are exploitable." description="Installed packages are matched against the OSV database of distribution security advisories. Covered today: Ubuntu, Debian, Alpine, Rocky Linux and AlmaLinux. Advisories on CISA's Known Exploited Vulnerabilities list are flagged and listed first.">
-        {canWrite && <button className="ops-button primary" onClick={runScan} disabled={busy}>{busy ? "Matching packages…" : "Scan now"}</button>}
+        {canWrite && <button className="ops-button primary" onClick={runScan} disabled={busy || ["queued", "running"].includes(job?.status)}>{busy ? "Queueing assessment…" : ["queued", "running"].includes(job?.status) ? "Matching packages…" : "Scan now"}</button>}
       </PageHead>
       {error && <p role="alert">{error}</p>}
+      {coverage?.advisory_details_unavailable > 0 && <p className="ops-note">{coverage.advisory_details_unavailable} matched advisories have unavailable details. New matches show an unknown severity; existing ratings are retained. Rerun the assessment to refresh their details.</p>}
+      {job && <p role={job.status === "failed" ? "alert" : "status"} className="ops-note">Scan #{job.id} · {job.status} · {job.progress}{job.error ? ` · ${job.error}` : ""}. You can leave this page; the job and result are saved.</p>}
+      <p className="ops-note">{coverage ? `${coverage.devices_covered} of ${data.total_endpoints ?? "registered"} endpoints assessed at ${date(coverage.scanned_at)}. Unassessed endpoints: ${coverage.devices_not_covered?.join(", ") || "none at scan time"}.${coverage.proof_id ? ` Proof receipt: ${coverage.proof_id}.` : ""}` : "No completed vulnerability assessment recorded. Zero findings does not establish that endpoints are free of vulnerabilities. Run a scan after collecting supported OS and package inventory."}</p>
       {scan && <p role="status" className="ops-muted">Scanned {scan.devices_covered} endpoint{scan.devices_covered === 1 ? "" : "s"}; {scan.new_findings} new finding{scan.new_findings === 1 ? "" : "s"}.{scan.devices_not_covered.length ? ` Not covered (unsupported OS or no package inventory yet): ${scan.devices_not_covered.slice(0, 6).join(", ")}${scan.devices_not_covered.length > 6 ? "…" : ""}.` : ""}</p>}
       <Metrics items={[
         ["Actively exploited", c.known_exploited || 0, data.kev_available ? "On CISA's Known Exploited list: fix first" : "CISA list unavailable right now"],

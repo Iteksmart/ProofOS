@@ -72,8 +72,8 @@ export function CustomersPage({ api, devices, canWrite, onOpenDevice, onChanged 
       <Metrics items={[
         ["Customers", rows.length, `${rows.filter((r) => r.contract).length} with an active contract`],
         ["Managed endpoints", rows.reduce((n, r) => n + r.devices, 0), `${devices.filter((d) => !d.customer_id).length} not assigned to a customer`],
-        ["Open tickets", rows.reduce((n, r) => n + r.open_tickets, 0), "Across all customers"],
-        ["Endpoints offline", rows.reduce((n, r) => n + r.devices_offline, 0), "Offline or stale"],
+        ["Customer open tickets", rows.reduce((n, r) => n + r.open_tickets, 0), "Assigned to customers only"],
+        ["Customer endpoints offline", rows.reduce((n, r) => n + r.devices_offline, 0), "Assigned endpoints that are offline or stale"],
       ]} />
       {open && <CustomerDetail api={api} id={open} devices={devices} canWrite={canWrite} onOpenDevice={onOpenDevice} onChanged={() => { load(); onChanged(); }} onClose={() => setOpen(null)} />}
       {shown.length ? <DataTable columns={["Customer", "Endpoints", "Open tickets", "Contract", ""]}>

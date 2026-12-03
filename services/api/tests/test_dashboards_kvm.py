@@ -4,7 +4,8 @@ from __future__ import annotations
 
 def test_dashboard_crud_and_data(auth_client):
     c, org_id, _ = auth_client
-    c.post("/v1/devices", json={"org_id": org_id, "hostname": "dash-01", "os": "Ubuntu 24.04"})
+    device = c.post("/v1/devices", json={"org_id": org_id, "hostname": "dash-01", "os": "Ubuntu 24.04"}).json()
+    c.post(f"/v1/devices/{device['id']}/heartbeat", headers={"X-Agent-Token": device["device_secret"]}, json={"agent_version": "2.6.2"})
     panels = [{"type": "fleet", "title": "Online", "stat": "online"},
               {"type": "query_count", "title": "Errors", "query": "severity:error", "minutes": 60},
               {"type": "metric", "title": "Queue", "name": "queue.depth", "minutes": 60},

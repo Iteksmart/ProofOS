@@ -8,6 +8,15 @@ from sqlalchemy.orm import Session
 from app.models.models import Patch
 
 SCAN_PREFIX = "patch-scan"
+COMPLETE_MARKER = "PROOFOS_PATCH_SCAN_COMPLETE"
+PARTIAL_MARKER = "PROOFOS_PATCH_SCAN_PARTIAL"
+
+
+def authoritative(output: str) -> bool:
+    # Rows from partial/legacy scans are useful candidates, but cannot attest
+    # that every repository/provider was checked successfully.
+    lines = output.splitlines()
+    return COMPLETE_MARKER in lines and PARTIAL_MARKER not in lines and "WU-ERROR|" not in output
 _APT = re.compile(r"^(?P<name>[a-z0-9][a-z0-9+.\-]*)/(?P<repo>\S+)\s+(?P<available>\S+)\s+\S+\s+\[upgradable from:\s*(?P<current>[^\]]+)\]")
 _YUM = re.compile(r"^(?P<name>[A-Za-z0-9][\w+.\-]*)\.(?P<arch>x86_64|noarch|i686|aarch64|ppc64le|s390x)\s+(?P<available>\S+)\s+(?P<repo>\S+)\s*$")
 

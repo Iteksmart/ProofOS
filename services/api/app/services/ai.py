@@ -5,17 +5,19 @@ import json
 
 from sqlalchemy.orm import Session
 
-from app.models.models import Device, Ticket
+from app.models.models import Device, ProofRecord, Ticket
 from app.services.llm import get_llm_client
+from app.services.status_sync import effective_status
 
 
 def device_risk(dev: Device) -> dict:
     """Offline heuristic risk score 0..100 (higher = riskier)."""
     score = 0
     reasons: list[str] = []
-    if (dev.status or "online") != "online":
+    status = effective_status(dev)
+    if status != "online":
         score += 40
-        reasons.append(f"status={dev.status}")
+        reasons.append(f"status={status}")
     if dev.cpu >= 90:
         score += 20
         reasons.append(f"cpu={dev.cpu}%")
@@ -60,13 +62,14 @@ def _snapshot(db: Session, org_id: int) -> dict:
     devices = db.query(Device).filter(Device.org_id == org_id).all()
     tickets = db.query(Ticket).filter(Ticket.org_id == org_id).all()
     return {
+        "proof_records": db.query(ProofRecord).filter(ProofRecord.org_id == org_id).count(),
         "devices": [
             {
                 "id": d.id,
                 "hostname": d.hostname,
                 "os": d.os,
                 "ip": d.ip,
-                "status": d.status,
+                "status": effective_status(d),
                 "cpu": d.cpu,
                 "disk": d.disk,
                 "mem": d.mem,
@@ -85,12 +88,12 @@ def _heuristic_answer(db: Session, org_id: int, query: str) -> dict:
     q = (query or "").lower()
     devices = db.query(Device).filter(Device.org_id == org_id).all()
     tickets = db.query(Ticket).filter(Ticket.org_id == org_id).all()
-    offline = [d for d in devices if (d.status or "online") != "online"]
+    offline = [d for d in devices if effective_status(d) in {"offline", "stale"}]
     open_t = [t for t in tickets if t.status == "open"]
     if "offline" in q:
         return {
             "answer": f"{len(offline)} offline device(s).",
-            "devices": [{"id": d.id, "hostname": d.hostname, "status": d.status} for d in offline],
+            "devices": [{"id": d.id, "hostname": d.hostname, "status": effective_status(d)} for d in offline],
             "risk": [device_risk(d) for d in devices],
         }
     if "ticket" in q or "open" in q:
@@ -140,7 +143,7 @@ def _heuristic_summarise(db: Session, org_id: int, scope: str = "open") -> dict:
     if scope == "open":
         tickets = tickets.filter(Ticket.status == "open")
     tickets = tickets.all()
-    offline = [d for d in devices if (d.status or "online") != "online"]
+    offline = [d for d in devices if effective_status(d) in {"offline", "stale"}]
     return {
         "scope": scope,
         "devices_total": len(devices),
@@ -187,7 +190,7 @@ def propose_action(db: Session, org_id: int, query: str) -> dict:
     if not devices:
         return {"reason": "No devices registered to act on.", "device_id": None, "command": ""}
 
-    offline = [d for d in devices if (d.status or "online") != "online"]
+    offline = [d for d in devices if effective_status(d) in {"offline", "stale"}]
     risky = sorted(devices, key=lambda d: max(d.cpu or 0, d.disk or 0, d.mem or 0), reverse=True)[0]
     win = lambda d: (d.os or "").lower().startswith("windows")
 

@@ -1,0 +1,141 @@
+"""Regression coverage for the December 2–3 pilot tester report."""
+import datetime as dt
+import json
+
+from app.core.db import SessionLocal
+from app.models.models import Alert, Device, ProofRecord, RecoveryObservation, RecoveryPolicy, ScriptRun
+from app.services import anomaly, command_vault, patch_scan, storage, vybe
+
+
+def endpoint(c, org_id, name="pilot-linux"):
+    response = c.post("/v1/devices", json={"org_id": org_id, "hostname": name, "os": "Ubuntu 22.04"})
+    assert response.status_code == 201, response.text
+    dev = response.json()
+    return dev, {"X-Agent-Token": dev["device_secret"]}
+
+
+def test_patch_compliance_requires_fresh_successful_inventory(auth_client):
+    c, org_id, _ = auth_client
+    dev, agent = endpoint(c, org_id)
+    endpoint(c, org_id, "awaiting-agent")
+    c.post(f"/v1/devices/{dev['id']}/heartbeat", headers=agent, json={"agent_version": "2.6.2"})
+    report = lambda: c.get("/v1/patching/compliance").json()
+    assert report()["compliance_rate"] is None
+    run = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}").json()
+    assert "apt-get update" in run["command"]
+    c.post(f"/v1/scripts/runs/{run['run_id']}/complete", headers=agent, json={"exit_code": 0, "output": "Listing... Done\n"})
+    assert report()["assessed_devices"] == 0
+    run = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}").json()
+    c.post(f"/v1/scripts/runs/{run['run_id']}/complete", headers=agent, json={"exit_code": 0, "output": "Listing... Done\n" + patch_scan.COMPLETE_MARKER})
+    assert report()["compliant_devices"] == 1
+    assert report()["unassessed_devices"] == 1
+    assert report()["compliance_rate"] == .5
+    with SessionLocal() as db:
+        db.get(ScriptRun, run["run_id"]).completed_at = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)
+        db.commit()
+    assert report()["compliant_devices"] == 0
+
+
+def test_storage_counts_btrfs_backing_capacity_once():
+    disks = [{"device": f"/dev/vda1[{sub}]", "mountpoint": mount, "filesystem": "btrfs", "total_bytes": 150 << 30, "free_bytes": 148 << 30}
+        for sub, mount in [("/@", "/"), ("/@home", "/home"), ("/@logs", "/var/log"), ("/@home", "/home")]]
+    volumes = storage.unique_volumes(disks)
+    assert len(volumes) == 1
+    assert sum(d["total_bytes"] for d in volumes) == 150 << 30
+
+
+def test_failed_third_party_repo_retains_update_candidates_without_claiming_compliance(auth_client):
+    c, org_id, _ = auth_client
+    dev, agent = endpoint(c, org_id)
+    c.post(f"/v1/devices/{dev['id']}/heartbeat", headers=agent, json={"agent_version": "2.6.4"})
+    run = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}").json()
+    output = "E: Failed to fetch https://deb.nodesource.com/node_24.x: proxy unavailable\nListing... Done\nopenssl/noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\n" + patch_scan.PARTIAL_MARKER
+    result = c.post(f"/v1/scripts/runs/{run['run_id']}/complete", headers=agent, json={"exit_code": 0, "output": output})
+    assert result.status_code == 200, result.text
+    patches = c.get(f"/v1/patches?org_id={org_id}").json()
+    assert len(patches) == 1 and patches[0]["name"] == "openssl"
+    coverage = c.get("/v1/patching/compliance").json()
+    assert coverage["compliance_rate"] is None and coverage["devices"][0]["scan_state"] == "partial"
+    assert coverage["pending_patches"] == 1
+
+
+def test_windows_alias_uses_native_patch_provider_and_support_is_not_2025(auth_client):
+    import base64
+
+    c, org_id, _ = auth_client
+    dev = c.post("/v1/devices", json={"org_id": org_id, "hostname": "pilot-windows", "os": "Win 11"}).json()
+    command = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}").json()["command"]
+    assert command.startswith("powershell ")
+    assert "Microsoft.Update.Session" in base64.b64decode(command.split()[-1]).decode("utf-16-le")
+    server = c.post("/v1/devices", json={"org_id": org_id, "hostname": "server-2022", "os": "Windows Server 2022"}).json()
+    support = c.get(f"/v1/devices/{server['id']}/inventory").json()["os_support"]
+    assert support["security_updates_through"] == "October 2031"
+
+
+def test_zero_mad_does_not_invent_extreme_significance():
+    assert anomaly._modified_z([2.5, 0, 0, 0, 0, 0]) == [0] * 6
+    assert anomaly._modified_z([1, 2, 3, 4, 100])[-1] > 10
+
+
+def test_counts_and_ticket_assistance_use_current_tenant_facts(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    dev, _ = endpoint(c, org_id)
+    ticket = c.post("/v1/tickets", json={"org_id": org_id, "title": "Patch scan stuck", "body": "Old run #1", "device_id": dev["id"]}).json()
+    run = c.post(f"/v1/devices/{dev['id']}/command", json={"body": "hostname"}).json()
+    with SessionLocal() as db:
+        facts = vybe.facts(db, org_id, "How many proof records and reviewed commands?")
+        assert facts["proof_records"]["total"] == db.query(ProofRecord).filter(ProofRecord.org_id == org_id).count()
+        assert facts["reviewed_command_vault"]["total"] == len(command_vault.COMMANDS)
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *a, **k: None)
+    assist = c.post(f"/v1/ai/tickets/{ticket['id']}/assist")
+    assert assist.status_code == 200, assist.text
+    assert f"Latest endpoint run #{run['run_id']}: pending" in assist.json()["summary"]
+
+
+def test_never_connected_status_and_reconnect_clear_outage_alerts(auth_client):
+    c, org_id, _ = auth_client
+    dev, agent = endpoint(c, org_id)
+    assert dev["status"] == "awaiting_agent"
+    with SessionLocal() as db:
+        for kind in ("device_stale", "device_offline", "disk_high"):
+            db.add(Alert(org_id=org_id, device_id=dev["id"], kind=kind, severity="warning", message=kind))
+        db.commit()
+    heartbeat = c.post(f"/v1/devices/{dev['id']}/heartbeat", headers=agent, json={"agent_version": "2.6.2", "status": "online"})
+    assert heartbeat.status_code == 200
+    with SessionLocal() as db:
+        alerts = {a.kind: a.acked for a in db.query(Alert).filter(Alert.device_id == dev["id"]).all()}
+        assert alerts["device_stale"] and alerts["device_offline"]
+        assert not alerts["disk_high"]
+        db.get(Device, dev["id"]).last_seen = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2)
+        db.commit()
+    assert c.get(f"/v1/devices/{dev['id']}").json()["status"] == "offline"
+
+
+def test_cmdb_discovers_and_refreshes_inventory_without_duplicates(auth_client):
+    c, org_id, _ = auth_client
+    dev, agent = endpoint(c, org_id)
+    inv = c.post(f"/v1/devices/{dev['id']}/inventory", headers=agent, json={"software": [{"name": "curl", "version": "1"}], "software_status": "complete"})
+    assert inv.status_code == 200, inv.text
+    for _ in range(2):
+        assert c.post("/v1/cmdb/sync").status_code == 200
+    rows = c.get(f"/v1/cmdb?org_id={org_id}").json()
+    assert len(rows) == 1 and rows[0]["name"] == dev["hostname"]
+    assert json.loads(rows[0]["attributes"])["software_count"] == 1
+
+
+def test_delete_endpoint_removes_nested_execution_dependencies_keeps_proof(auth_client):
+    c, org_id, _ = auth_client
+    dev, _ = endpoint(c, org_id)
+    run = c.post(f"/v1/devices/{dev['id']}/command", json={"body": "hostname"}).json()
+    with SessionLocal() as db:
+        policy = RecoveryPolicy(org_id=org_id, run_id=run["run_id"], kind="http", target="https://example.com")
+        db.add(policy); db.flush()
+        db.add(RecoveryObservation(org_id=org_id, policy_id=policy.id, payload="{}", proof_id="proof-retained"))
+        db.commit()
+        proofs = db.query(ProofRecord).filter(ProofRecord.org_id == org_id).count()
+    response = c.delete(f"/v1/devices/{dev['id']}")
+    assert response.status_code == 204, response.text
+    assert c.get(f"/v1/devices/{dev['id']}").status_code == 404
+    with SessionLocal() as db:
+        assert db.query(RecoveryPolicy).count() == db.query(RecoveryObservation).count() == 0
+        assert db.query(ProofRecord).filter(ProofRecord.org_id == org_id).count() > proofs

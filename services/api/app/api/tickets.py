@@ -139,7 +139,7 @@ def update_ticket(tid: int, payload: TicketUpdate, db: Session = Depends(get_db)
     if payload.status and payload.status != t.status:
         allowed = TRANSITIONS.get(t.status, set())
         if payload.status not in allowed:
-            raise HTTPException(status_code=400, detail=f"cannot move {t.status} → {payload.status}")
+            raise HTTPException(status_code=400, detail="Move this ticket to In progress before resolving it." if payload.status == "resolved" else "Choose an available status for this ticket's current workflow.")
         t.status = payload.status
         emit(
             db,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,40 @@ from proofos_agent.updater import RESTART_EXIT, running_archive
 
 LABEL = "dev.proofos.agent"
 TASK = "ProofOS Agent"
+
+
+def persist_proxy_environment(config: pathlib.Path) -> None:
+    from proofos_agent.network import PROXY_NAMES, prepare_proxy_environment
+
+    prepare_proxy_environment()
+    exported = {k: os.environ[k] for k in PROXY_NAMES if k in os.environ}
+    if not exported:
+        return  # retain an existing service proxy on a repair without shell exports
+    path = config.parent / "proxy.env"
+    settings = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            parts = shlex.split(line, comments=True)
+            if len(parts) == 1 and "=" in parts[0]:
+                key, value = parts[0].split("=", 1)
+                if key in PROXY_NAMES:
+                    settings[key] = value
+    settings.update(exported)
+    if any("\n" in value or "\r" in value for value in settings.values()):
+        raise SystemExit("Proxy settings must not contain newlines.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            fd = None
+            for name, value in settings.items():
+                escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+                stream.write(f'{name}="{escaped}"\n')
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def install_dir() -> pathlib.Path:
@@ -52,6 +87,7 @@ Restart=always
 RestartSec=5
 SuccessExitStatus={RESTART_EXIT}
 Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-{config.parent / 'proxy.env'}
 
 [Install]
 WantedBy=multi-user.target
@@ -140,6 +176,7 @@ def install(config: pathlib.Path) -> str:
         subprocess.run(["launchctl", "bootout", f"system/{LABEL}"], capture_output=True)
         _run(["launchctl", "bootstrap", "system", str(plist)])
         return f"Installed launch daemon {LABEL}."
+    persist_proxy_environment(config)
     unit = pathlib.Path("/etc/systemd/system/proofos-agent.service")
     unit.write_text(systemd_unit(python, pyz, config), encoding="utf-8")
     _run(["systemctl", "daemon-reload"])

@@ -525,20 +525,19 @@ export function DashboardsPage({ api, canWrite }) {
 /* First-run setup guide                                               */
 /* ------------------------------------------------------------------ */
 
-export function SetupGuide({ api, devices, customers, users, onNavigate }) {
+export function SetupGuide({ api, orgId, features, devices, customers, users, onNavigate }) {
   const [extra, setExtra] = useState({ monitors: 0, connections: 0 });
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem("proofos_setup_hidden") === "1"; } catch { return false; } });
   useEffect(() => {
-    Promise.all([api("/v1/monitor/definitions").catch(() => []), api("/v1/integrations/connections").catch(() => [])])
+    Promise.all([api("/v1/monitor/definitions").catch(() => []), api(`/v1/integrations/connections?org_id=${orgId}`).catch(() => [])])
       .then(([m, i]) => setExtra({ monitors: Array.isArray(m) ? m.length : 0, connections: Array.isArray(i) ? i.length : 0 }));
-  }, [devices.length]);
+  }, [orgId, devices.length]);
   const steps = [
     ["devices", "Register your first endpoint", "Give a server or laptop an identity in ProofOS.", devices.length > 0],
     ["devices", "Install the agent", "Open the endpoint and choose Get install command.", devices.some((d) => d.agent_version)],
     ["monitor", "Add a monitor", "Ping, port, HTTP or SNMP check, with alerts on failure.", extra.monitors > 0],
     ["integrations", "Connect alerts and data", "Slack, email, webhooks or an OpenTelemetry collector.", extra.connections > 0],
-    ["admin", "Invite a teammate", "A second admin or manager also enables approvals.", (users || []).length > 1],
-    ["customers", "Add your first customer", "Group endpoints, tickets and billing by client.", (customers || []).length > 0],
+    ...(features?.psa ? [["customers", "Add your first customer", "Group endpoints, tickets and billing by client.", (customers || []).length > 0]] : []),
   ];
   const done = steps.filter((s) => s[3]).length;
   if (hidden || done === steps.length) return null;
@@ -556,6 +555,7 @@ export function SetupGuide({ api, devices, customers, users, onNavigate }) {
         <span><strong>{title}</strong><small>{hint}</small></span>
         {!ok && <button className={next[1] === title ? "ops-button primary" : "ops-button"} onClick={() => onNavigate(view)}>{next[1] === title ? "Start" : "Go"}</button>}
       </li>)}</ol>
+      <p className="ops-muted">Optional: <button className="ops-link" onClick={() => onNavigate("admin")}>invite a teammate</button> when you are ready to share the workspace.</p>
     </section>
   );
 }

@@ -21,6 +21,7 @@ from app.schemas.schemas import CommandIn, DeviceCreate, DeviceCreateOut, Device
 from app.services import diagnostics
 from app.services.execution import queue_command
 from app.services.privileged import authorize
+from app.services.status_sync import effective_status
 
 router = APIRouter()
 
@@ -47,11 +48,11 @@ def list_devices(
 ):
     _scope_check(db, user, org_id)
     query = db.query(Device).filter(Device.org_id == org_id)
-    if status:
-        query = query.filter(Device.status == status)
     if q:
         query = query.filter(Device.hostname.ilike(f"%{q}%"))
-    return query.limit(limit).all()
+    rows = query.all() if status else query.limit(limit).all()
+    return [DeviceOut.model_validate(d).model_copy(update={"status": effective_status(d)})
+        for d in rows if not status or effective_status(d) == status][:limit]
 
 
 @router.get("/inventory")
@@ -98,8 +99,11 @@ def device_activity(device_id: int, db: Session = Depends(get_db), user=Depends(
 def get_inventory(device_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     dev = get_device(device_id, db, user)
     snap = db.query(DeviceInventory).filter(DeviceInventory.device_id == dev.id).first()
+    from app.services.os_support import support_for
+
+    data = json.loads(snap.payload) if snap else None
     return {"device_id": dev.id, "collected_at": _utc(snap.collected_at) if snap else None,
-        "inventory": json.loads(snap.payload) if snap else None}
+        "inventory": data, "os_support": support_for(f"{dev.os} {(data or {}).get('os', '')}")}
 
 
 @router.post("/{device_id}/inventory")
@@ -117,6 +121,9 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
     drift = {"added": len(current - previous), "removed": len(previous - current)} if old.get("software_status") == "complete" and payload.software_status == "complete" else None
     snap.payload = payload.model_dump_json()
     snap.collected_at = datetime.now(timezone.utc)
+    from app.services.cmdb_sync import sync as sync_cmdb
+
+    sync_cmdb(db, dev.org_id, dev.id)
     db.commit()
     try:  # after the inventory is saved: storage tracking can never lose it
         from app.services import storage
@@ -177,7 +184,7 @@ def get_device(device_id: int, db: Session = Depends(get_db), user=Depends(get_c
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
     _scope_check(db, user, dev.org_id)
-    return dev
+    return DeviceOut.model_validate(dev).model_copy(update={"status": effective_status(dev)})
 
 
 @router.post("", response_model=DeviceCreateOut, status_code=201)
@@ -203,8 +210,13 @@ def create_device(payload: DeviceCreate, db: Session = Depends(get_db), user=Dep
         device_type=payload.device_type,
         customer_id=payload.customer_id,
         secret_hash=hashlib.sha256(secret.encode()).hexdigest(),
+        status="awaiting_agent",
     )
     db.add(dev)
+    db.flush()
+    from app.services.cmdb_sync import sync as sync_cmdb
+
+    sync_cmdb(db, dev.org_id, dev.id)
     db.commit()
     db.refresh(dev)
     emit(
@@ -281,6 +293,12 @@ def delete_device(device_id: int, db: Session = Depends(get_db), user=Depends(ge
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
     _scope_check(db, user, dev.org_id)
+    from app.services.cmdb_sync import retire
+
+    retire(db, dev)
+    _detach_dependents(db, dev.id)
+    db.delete(dev)
+    db.flush()  # a failed FK check must not leave a successful deletion receipt
     emit(
         db,
         "device.deleted",
@@ -289,8 +307,6 @@ def delete_device(device_id: int, db: Session = Depends(get_db), user=Depends(ge
         {"org_id": dev.org_id, "device_id": dev.id},
         {"reason": "manual delete"},
     )
-    _detach_dependents(db, dev.id)
-    db.delete(dev)
     db.commit()
 
 
@@ -302,15 +318,29 @@ def _detach_dependents(db: Session, device_id: int) -> None:
     """
     from app.models.models import Base
 
-    for table in reversed(Base.metadata.sorted_tables):
-        for fk in table.foreign_keys:
-            if fk.column.table.name != "devices" or table.name == "devices":
-                continue
-            column = table.c[fk.parent.name]
-            if fk.parent.nullable:
-                db.execute(table.update().where(column == device_id).values({fk.parent.name: None}))
-            else:
-                db.execute(table.delete().where(column == device_id))
+    from sqlalchemy import select
+
+    def detach(parent, ids, ancestry=()):
+        for table in Base.metadata.tables.values():
+            for fk in table.foreign_keys:
+                if fk.column.table is not parent or table is parent:
+                    continue
+                column = table.c[fk.parent.name]
+                condition = column.in_(ids)
+                if fk.parent.nullable:
+                    db.execute(table.update().where(condition).values({fk.parent.name: None}))
+                else:
+                    # Runs, recovery checks and other dependent rows have their own
+                    # children. Remove those before their parent on PostgreSQL too.
+                    pk = list(table.primary_key.columns)
+                    if len(pk) != 1 or table.name in ancestry:
+                        raise HTTPException(status_code=409, detail="Endpoint has dependent records that require manual cleanup.")
+                    child_ids = list(db.execute(select(pk[0]).where(condition)).scalars())
+                    if child_ids:
+                        detach(table, child_ids, (*ancestry, parent.name))
+                        db.execute(table.delete().where(pk[0].in_(child_ids)))
+
+    detach(Base.metadata.tables["devices"], [device_id])
 
 
 @router.post("/{device_id}/heartbeat")
@@ -334,6 +364,11 @@ def heartbeat(device_id: int, payload: DeviceHeartbeat, db: Session = Depends(ge
     if payload.agent_spooled is not None:
         dev.agent_spooled = payload.agent_spooled
     dev.last_seen = datetime.now(timezone.utc)
+    if dev.status == "online":
+        from app.models.models import Alert
+
+        db.query(Alert).filter(Alert.org_id == dev.org_id, Alert.device_id == dev.id,
+            Alert.kind.in_(["device_stale", "device_offline"]), Alert.acked.is_(False)).update({"acked": True}, synchronize_session=False)
     db.add(DeviceMetric(org_id=dev.org_id, device_id=dev.id, cpu=dev.cpu, disk=dev.disk, mem=dev.mem))
     db.commit()
     db.refresh(dev)

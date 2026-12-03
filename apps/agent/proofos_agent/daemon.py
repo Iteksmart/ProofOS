@@ -20,6 +20,9 @@ CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self
 
 class Agent:
     def __init__(self, cfg: Config) -> None:
+        from proofos_agent.network import prepare_proxy_environment
+
+        prepare_proxy_environment()
         self.cfg = cfg
         self.state = State(cfg.state)
         self.http = httpx.Client(base_url=cfg.api.rstrip("/"), timeout=20, verify=cfg.verify(),

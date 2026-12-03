@@ -41,4 +41,6 @@ def test_scan_command_for_mac(auth_client):
     dev = c.post("/v1/devices", json={"org_id": org_id, "hostname": "mbp-01", "os": "macOS 14.1"}).json()
     r = c.post(f"/v1/patches/scan?device_id={dev['id']}&org_id={org_id}")
     assert r.status_code in (200, 201), r.text
-    assert r.json()["command"].startswith("softwareupdate --list")
+    assert "softwareupdate --list" in r.json()["command"]
+    assert "|| true" not in r.json()["command"]  # failed providers cannot attest to a clean inventory
+    assert patch_scan.COMPLETE_MARKER in r.json()["command"]

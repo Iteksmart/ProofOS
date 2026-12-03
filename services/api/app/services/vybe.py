@@ -83,7 +83,9 @@ def facts(db: Session, org_id: int, question: str, context: dict | None = None) 
     week = now - dt.timedelta(days=7)
     devs = db.query(Device).filter(Device.org_id == org_id)
     total = devs.count()
-    offline = devs.filter(Device.status != "online").limit(15).all()
+    from app.services.status_sync import effective_status
+
+    offline = [d for d in devs.all() if effective_status(d) != "online"][:15]
     names = {d.id: d.hostname for d in db.query(Device.id, Device.hostname).filter(Device.org_id == org_id).limit(5000)}
     alerts = (db.query(Alert).filter(Alert.org_id == org_id, Alert.acked.is_(False)).order_by(Alert.severity, Alert.id.desc()).limit(20).all())
     tickets = (db.query(Ticket).filter(Ticket.org_id == org_id, Ticket.status.notin_(("closed", "resolved")))
@@ -95,8 +97,10 @@ def facts(db: Session, org_id: int, question: str, context: dict | None = None) 
     b_fail = (db.query(BackupRun).filter(BackupRun.org_id == org_id, BackupRun.status == "failed", BackupRun.created_at >= week)
               .order_by(BackupRun.id.desc()).limit(6).all())
     out = {
+        "proof_records": {"total": db.query(ProofRecord).filter(ProofRecord.org_id == org_id).count()},
+        "reviewed_command_vault": {"total": len(vault.COMMANDS), "by_os": {family: sum(c["os"] == family for c in vault.COMMANDS) for family in ("windows", "linux", "macos")}},
         "now_utc": _iso(now),
-        "endpoints": {"total": total, "not_online": [{"device": d.hostname, "status": d.status, "last_seen": _iso(d.last_seen)} for d in offline]},
+        "endpoints": {"total": total, "not_online": [{"device": d.hostname, "status": effective_status(d), "last_seen": _iso(d.last_seen) if d.agent_version else None} for d in offline]},
         "open_alerts": [{"id": a.id, "device": names.get(a.device_id, ""), "kind": a.kind, "severity": a.severity,
                          "message": a.message[:200], "since": _iso(a.created_at), "count": a.occurrences} for a in alerts],
         "open_tickets": [{"id": t.id, "title": t.title[:150], "status": t.status, "priority": t.priority, "device": names.get(t.device_id, ""),
@@ -120,16 +124,18 @@ def facts(db: Session, org_id: int, question: str, context: dict | None = None) 
     if context.get("page"):
         out["page_in_view"] = str(context["page"])[:40]
     tid = context.get("ticket_id")
+    ticket_device_id = None
     if tid:
         tk = db.query(Ticket).filter(Ticket.id == int(tid), Ticket.org_id == org_id).first()
         if tk:
+            ticket_device_id = tk.device_id
             notes = db.query(TicketComment).filter(TicketComment.ticket_id == tk.id).order_by(TicketComment.id.desc()).limit(8).all()
             out["ticket_in_view"] = {"id": tk.id, "title": tk.title, "status": tk.status, "priority": tk.priority, "device": names.get(tk.device_id, ""),
                                      "body": tk.body[:1500], "notes": [{"by": c.author, "text": c.body[:600]} for c in reversed(notes)]}
     # Endpoint-level detail for any endpoint named in the question or open on screen.
     detail = []
     targets = mentioned_devices(db, org_id, question)
-    did = context.get("device_id")
+    did = context.get("device_id") or ticket_device_id
     if did:
         d0 = db.query(Device).filter(Device.id == int(did), Device.org_id == org_id).first()
         if d0 and d0 not in targets:

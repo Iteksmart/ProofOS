@@ -12,6 +12,19 @@ from app.schemas.schemas import CiCreate, CiOut
 router = APIRouter()
 
 
+@router.post("/sync")
+def sync_endpoints(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    from app.services.cmdb_sync import sync
+
+    result = sync(db, user.org_id)
+    db.commit()
+    if result["created"] or result["updated"]:
+        emit(db, "cmdb.endpoints.synced", result, actor_of(user), {"org_id": user.org_id}, {"reason": "endpoint discovery"})
+    return result
+
+
 def _scope(user, org_id: int) -> None:
     if user.org_id != org_id:
         raise HTTPException(status_code=403, detail="org scope mismatch")

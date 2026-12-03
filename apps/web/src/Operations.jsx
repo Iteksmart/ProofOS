@@ -37,6 +37,7 @@ export function InventoryDetail({ snapshot }) {
       ["Architecture", hardware.architecture], ["Physical / logical cores", hardware.logical_cores == null ? null : `${hardware.physical_cores ?? "—"} / ${hardware.logical_cores}`],
       ["Installed memory", bytes(hardware.memory_bytes)], ["Last boot", hardware.boot_time ? date(hardware.boot_time) : null], ["Operating system", data.os],
     ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not reported"}</dd></div>)}</dl>
+    {snapshot.os_support && <p className="ops-note">{snapshot.os_support.product}: security updates through {snapshot.os_support.security_updates_through}. {snapshot.os_support.note} <a className="ops-link" href={snapshot.os_support.source} target="_blank" rel="noreferrer">Microsoft support lifecycle ↗</a></p>}
     <div><h3 className="ops-section-title">Storage</h3>{data.disks.length ? <DataTable columns={["Volume", "Filesystem", "Capacity", "Free"]}>{data.disks.map((d, i) => <tr key={i}><td><strong>{d.mountpoint}</strong><small>{d.device}</small></td><td>{d.filesystem || "—"}</td><td>{bytes(d.total_bytes)}</td><td>{bytes(d.free_bytes)}</td></tr>)}</DataTable> : <p className="ops-muted">No volumes reported.</p>}</div>
     <div><h3 className="ops-section-title">Network interfaces</h3><div className="ops-network-grid">{data.networks.map((n, i) => <div key={i}><strong>{n.name}</strong><code>{n.address}</code></div>)}</div></div>
     <div><div className="ops-toolbar"><div><h3 className="ops-section-title">Installed software</h3><p className="ops-muted">{data.software.length} packages · collection {data.software_status}</p></div><input aria-label="Search installed software" placeholder="Search name, version, publisher" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
@@ -86,8 +87,22 @@ export function DeviceActivity({ api, deviceId, renderRecovery }) {
   const [evidence, setEvidence] = useState(null);
   const [error, setError] = useState("");
   async function load() { try { setRows(await api(`/v1/devices/${deviceId}/activity`)); } catch (e) { setError(e.message); } }
-  useEffect(() => { load(); }, [deviceId]);
+  useEffect(() => { load(); const timer = setInterval(load, 10000); return () => clearInterval(timer); }, [deviceId]);
   return <div className="ops-section-stack"><div className="ops-toolbar"><div><h3 className="ops-section-title">Endpoint execution history</h3><p className="ops-muted">The latest 25 script, command, and patch runs. Expand a run to inspect its output.</p></div><button className="ops-button" onClick={load}>Refresh history</button></div>{error && <p role="alert">{error}</p>}{rows.map((r) => <details key={r.id} className="ops-run"><summary><span><strong>#{r.id} · {r.name}</strong><small>{date(r.created_at)}{r.exit_code != null ? ` · Exit ${r.exit_code}` : ""}</small></span><Status tone={r.status === "failed" ? "warn" : r.status === "completed" ? "good" : "neutral"}>{r.status}</Status></summary><pre>{r.output || "No output reported yet."}</pre><button className="ops-button m-3" onClick={async () => { try { setEvidence(await api(`/v1/scripts/runs/${r.id}/evidence`)); } catch (e) { setError(e.message); } }}>Verify signed result</button></details>)}{evidence && <div className="ops-note"><strong>Run #{evidence.run_id}: {evidence.signed_result_matches ? "Signed result matches" : "Result not verified"}</strong><p>{evidence.trust_note}</p>{renderRecovery && renderRecovery(evidence.run_id)}<details className="mt-2"><summary>Inspect cryptographic receipts</summary><pre className="overflow-auto max-h-80 text-xs whitespace-pre-wrap">{JSON.stringify(evidence, null, 2)}</pre></details></div>}{!rows.length && <Empty title="No executions yet">Commands, scripts, and patch deployments will appear here with their actual agent results.</Empty>}</div>;
+}
+
+export function ScriptHistory({ api, orgId, devices, scripts }) {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState("");
+  const [output, setOutput] = useState({});
+  useEffect(() => {
+    let active = true;
+    async function load() { try { const r = await api(`/v1/scripts/runs?org_id=${orgId}`); if (active) { setRows(r); setError(""); } } catch (e) { if (active) setError(e.message); } }
+    load(); const timer = setInterval(load, 10000);
+    return () => { active = false; clearInterval(timer); };
+  }, [orgId]);
+  async function inspect(id) { try { const r = await api(`/v1/scripts/runs/${id}`); setOutput((prev) => ({ ...prev, [id]: r.output || "No output reported yet." })); } catch (e) { setError(e.message); } }
+  return <section className="card ops-section" aria-label="Script run history"><h2 className="ops-section-title">Run history</h2><p className="ops-muted">Latest 100 runs, including queued commands and patch scans. Refreshes every ten seconds.</p>{error && <p role="alert">{error}</p>}{rows.map((r) => <details key={r.id} className="ops-run" onToggle={(e) => { if (e.currentTarget.open) inspect(r.id); }}><summary><span><strong>#{r.id} · {scripts.find((s) => s.id === r.script_id)?.name || `Script #${r.script_id}`}</strong><small>{devices.find((d) => d.id === r.device_id)?.hostname || `Endpoint #${r.device_id}`} · {date(r.created_at)}{r.exit_code != null ? ` · Exit ${r.exit_code}` : ""}</small></span><Status tone={r.exit_code ? "warn" : r.status === "completed" ? "good" : "neutral"}>{r.status}</Status></summary><pre>{output[r.id] ?? "Loading output…"}</pre><button className="ops-button" onClick={() => inspect(r.id)}>Refresh output</button></details>)}{!rows.length && <Empty title="No runs yet">Queued and completed runs stay here after navigation.</Empty>}</section>;
 }
 
 export function TelemetryChart({ metrics }) {

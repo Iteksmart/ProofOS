@@ -66,8 +66,9 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
   return (
     <div className="ops-section-stack">
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
+      {compliance?.devices.some((d) => d.scan_state === "partial") && <p className="ops-note">Partial patch inventory: {compliance.devices.filter((d) => d.scan_state === "partial").map((d) => d.hostname).join(", ")}. Available updates are listed, but a failed repository refresh prevents verified compliance. Review Scripts → Run history for the repository errors.</p>}
       {compliance && <Metrics items={[
-        ["Patch compliance", rate == null ? "—" : `${Math.round(rate * 100)}%`, `${compliance.compliant_devices} of ${compliance.total_devices} endpoints fully patched`],
+        ["Patch compliance", rate == null ? "Not assessed" : `${Math.round(rate * 100)}%`, `${compliance.compliant_devices} of ${compliance.total_devices} verified clear · ${compliance.unassessed_devices || 0} need a fresh scan`],
         ["Critical outstanding", compliance.critical_patches, `${compliance.pending_patches} patches pending in total`],
         ["Awaiting approval", compliance.awaiting_approval, "Not covered by an auto-approve rule"],
         ["Reboot required", compliance.reboot_required, `${compliance.failed_patches} failed installs to review`],
@@ -153,7 +154,7 @@ export function AgentInstall({ apiBase, device }) {
   // One-line installers: they ask for admin rights, check connectivity, set up a private Python for the agent,
   // enroll, start the background service and confirm it reports (public/install.ps1 and public/install.sh).
   void enroll; void deps;
-  const posix = `curl -fsSL ${api}/install.sh | sudo sh -s -- --server ${api} --device-id ${device.id} --token ${device.device_secret}${key ? ` --server-key ${key}` : ""}`;
+  const posix = `curl -fsSL ${api}/install.sh | sudo --preserve-env=HTTP_PROXY,HTTPS_PROXY,ALL_PROXY,NO_PROXY,http_proxy,https_proxy,all_proxy,no_proxy sh -s -- --server ${api} --device-id ${device.id} --token ${device.device_secret}${key ? ` --server-key ${key}` : ""}`;
   const windows = `& ([scriptblock]::Create((irm ${api}/install.ps1))) -Server ${api} -DeviceId ${device.id} -Token ${device.device_secret}${key ? ` -ServerKey ${key}` : ""}`;
   const commands = { linux: posix, macos: posix, windows };
   const [copied, setCopied] = useState(false);

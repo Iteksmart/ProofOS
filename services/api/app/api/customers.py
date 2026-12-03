@@ -50,7 +50,10 @@ class CustomerIn(BaseModel):
 def list_customers(db: Session = Depends(get_db), user=Depends(get_current_user)):
     rows = db.query(Customer).filter(Customer.org_id == user.org_id).order_by(Customer.name).all()
     devices = dict(db.query(Device.customer_id, func.count(Device.id)).filter(Device.org_id == user.org_id).group_by(Device.customer_id).all())
-    offline = dict(db.query(Device.customer_id, func.count(Device.id)).filter(Device.org_id == user.org_id, Device.status != "online").group_by(Device.customer_id).all())
+    from collections import Counter
+    from app.services.status_sync import effective_status
+
+    offline = Counter(d.customer_id for d in db.query(Device).filter(Device.org_id == user.org_id).all() if effective_status(d) in {"offline", "stale"})
     tickets = dict(db.query(Ticket.customer_id, func.count(Ticket.id)).filter(Ticket.org_id == user.org_id,
         Ticket.status.notin_(["closed", "resolved", "cancelled"])).group_by(Ticket.customer_id).all())
     return [{"id": c.id, "name": c.name, "domain": c.domain, "phone": c.phone, "notes": c.notes,

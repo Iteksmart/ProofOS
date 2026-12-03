@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi } from "vitest";
 import { ProofBadge, HealthPill, DeviceCard, TicketRow } from "@proofos/ui";
 import { ProofPage } from "./ProofPage";
-import { formatApiError, safeJsonParse } from "./shared";
+import { deviceStatus, formatApiError, safeJsonParse } from "./shared";
 
 describe("HealthPill", () => {
   it("renders the status label", () => {
@@ -42,6 +42,11 @@ describe("TicketRow", () => {
 });
 
 describe("shared helpers", () => {
+  it("hides proxy HTML and derives device state from real heartbeat age", () => {
+    expect(formatApiError(502, "/v1/tickets", { raw: "<!DOCTYPE html><h1>502</h1>" })).not.toMatch(/DOCTYPE|\/v1\/tickets/);
+    expect(deviceStatus({ status: "online", last_seen: new Date().toISOString() })).toBe("awaiting agent");
+    expect(deviceStatus({ status: "online", agent_version: "2.6.2", last_seen: new Date(Date.now() - 3600000).toISOString() })).toBe("offline");
+  });
   it("formats FastAPI validation detail cleanly", () => {
     expect(formatApiError(422, "/v1/tickets", { detail: [{ loc: ["body", "title"], msg: "Field required" }] })).toBe(
       "422: title: Field required"

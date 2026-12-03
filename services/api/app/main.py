@@ -134,23 +134,24 @@ async def _vulnerability_loop() -> None:
 
     from app.core.db import SessionLocal
     from app.models.models import Org
-    from app.services.vulnerabilities import scan
+    from app.services import vulnerability_jobs
+    import time
 
     hours = float(os.getenv("VULN_SCAN_INTERVAL_HOURS", "24"))
-    if hours <= 0:
-        return
+    next_daily = time.monotonic() + hours * 3600
     while True:
-        await asyncio.sleep(hours * 3600)
-        db = SessionLocal()
+        await asyncio.sleep(5)
         try:
-            for org_id in [o.id for o in db.query(Org).all()]:
-                try:
-                    await asyncio.to_thread(scan, db, org_id)
-                except Exception as e:  # noqa: BLE001 - OSV outages must not stop the API
-                    db.rollback()
-                    log.warning("vulnerability scan failed org=%s: %s", org_id, e)
-        finally:
-            db.close()
+            if hours > 0 and time.monotonic() >= next_daily:
+                def queue_daily():
+                    with SessionLocal() as db:
+                        for org_id in [o.id for o in db.query(Org).all()]:
+                            vulnerability_jobs.queue(db, org_id, vulnerability_jobs.SYSTEM)
+                await asyncio.to_thread(queue_daily)
+                next_daily = time.monotonic() + hours * 3600
+            await asyncio.to_thread(vulnerability_jobs.dispatch)
+        except Exception as e:  # noqa: BLE001 - provider outages must not stop schedulers
+            log.warning("vulnerability job scheduler failed: %s", e)
 
 
 async def _security_monitor_loop() -> None:

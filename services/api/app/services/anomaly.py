@@ -13,7 +13,9 @@ def _modified_z(values: list[float]) -> list[float]:
     median = statistics.median(values)
     mad = statistics.median([abs(v - median) for v in values])
     if mad == 0:
-        mad = 1e-6
+        # A flat baseline has no measurable spread: dividing by epsilon invents
+        # arbitrarily large significance for tiny, normal measurement changes.
+        return [0.0 for _ in values]
     return [0.6745 * (v - median) / mad for v in values]
 
 

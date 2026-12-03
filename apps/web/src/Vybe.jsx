@@ -143,6 +143,7 @@ function ActionButton({ a, api, devices, canWrite, onOpenTicket, orgId }) {
   const matching = devices.filter((d) => d.agent_version && (a.id.startsWith("win.") ? /^win/i.test(d.os || "") : a.id.startsWith("mac.") ? /mac|darwin/i.test(d.os || "") : !/^win|mac|darwin/i.test(d.os || "")));
   return <span className="vybe-action"><code title={a.command}>{a.id}</code>
     {!a.device_id && <select className="field-input" aria-label="Endpoint" value={deviceId} onChange={(e) => setDeviceId(Number(e.target.value))}><option value="">Endpoint…</option>{matching.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select>}
+    {!a.device_id && !matching.length && <small>No enrolled endpoints match this command's OS. Choose the endpoint's operating system above.</small>}
     {canWrite ? <button className="ops-button" disabled={!deviceId || !!note} onClick={async () => {
       try { const r = await api("/v1/vybe/commands/run", { method: "POST", body: JSON.stringify({ command_id: a.id, device_id: Number(deviceId) }) });
         setNote(r.run_id ? `Running (run #${r.run_id}); see the endpoint's command history` : `Approval #${r.approval_id} requested`); } catch (e) { setNote(e.message); } }}>
@@ -153,7 +154,9 @@ function ActionButton({ a, api, devices, canWrite, onOpenTicket, orgId }) {
 const PLACEHOLDER = /<[a-z][a-z0-9_-]*>/;
 
 function Vault({ api, devices, canWrite }) {
-  const [os, setOs] = useState("windows");
+  const [os, setOs] = useState(() => { const d = devices.find((d) => d.agent_version); return d ? /^win/i.test(d.os || "") ? "windows" : /mac|darwin/i.test(d.os || "") ? "macos" : "linux" : "windows"; });
+  const [chosenOs, setChosenOs] = useState(false);
+  useEffect(() => { const d = devices.find((d) => d.agent_version); if (!chosenOs && d) setOs(/^win/i.test(d.os || "") ? "windows" : /mac|darwin/i.test(d.os || "") ? "macos" : "linux"); }, [devices, chosenOs]);
   const [roles, role, setRole] = useRoles(api);
   const [q, setQ] = useState("");
   const [list, setList] = useState([]);
@@ -162,7 +165,7 @@ function Vault({ api, devices, canWrite }) {
   return (
     <section className="card ops-section" aria-label="Command vault">
       <p className="ops-muted">Reviewed commands. <Status tone="good">read</Status> only looks and runs straight away; <Status tone="warn">change</Status> alters the endpoint and needs an approval. Commands with &lt;placeholders&gt; are for the command console.</p>
-      <div className="ops-toolbar"><select className="field-input" value={os} onChange={(e) => setOs(e.target.value)} aria-label="Operating system"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select>
+      <div className="ops-toolbar"><select className="field-input" value={os} onChange={(e) => { setChosenOs(true); setOs(e.target.value); }} aria-label="Operating system"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select>
         <select className="field-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role"><option value="">All roles</option>{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
         <input className="field-input" placeholder="Search: dns, trace, docker, certificate, service…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search commands" /></div>
       {list.length ? <DataTable columns={["Command", "", ""]}>{list.map((c) => <tr key={c.id}>

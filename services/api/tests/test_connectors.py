@@ -137,7 +137,7 @@ def test_ansible_inventory_and_results(auth_client):
     inv = c.get(f"/v1/connectors/{conn['id']}/ansible/inventory", headers=h).json()
     assert inv["linux"]["hosts"] == ["web-01"] and inv["windows"]["hosts"] == ["dc-01"] and "server" in inv["all"]["children"]
     assert inv["_meta"]["hostvars"]["dc-01"] == {"ansible_host": "10.0.0.9", "proofos_id": inv["_meta"]["hostvars"]["dc-01"]["proofos_id"],
-                                                 "proofos_status": "online", "proofos_os": "Windows Server 2022", "proofos_type": "server",
+                                                 "proofos_status": "awaiting_agent", "proofos_os": "Windows Server 2022", "proofos_type": "server",
                                                  "ansible_connection": "winrm"}
     r = c.post(f"/v1/connectors/{conn['id']}/ansible/results", headers=h, json={"playbook": "patch.yml", "user": "ops",
                "stats": {"web-01": {"ok": 5, "changed": 2}, "dc-01": {"ok": 1, "failures": 1}}})

@@ -74,7 +74,7 @@ services:
       # ITECHSMART_SEAL_TOKEN (== prooflinkplus SEAL_TOKEN) and ITECHSMART_API_KEY go in ../.env.
       ITECHSMART_MCP_URL: http://host.docker.internal:3200
       ITECHSMART_PROOFLINK_URL: http://host.docker.internal:8004
-      ITECHSMART_PROOFLINK_PLUS_URL: http://host.docker.internal:18610
+      ITECHSMART_PROOFLINK_PLUS_URL: ${ITECHSMART_PROOFLINK_PLUS_URL:-http://host.docker.internal:18610}
       ITECHSMART_LEDGER_URL: http://host.docker.internal:8064
       ITECHSMART_ITSM_URL: http://host.docker.internal:8063
       OMNIROUTE_URL: http://omniroute:20128

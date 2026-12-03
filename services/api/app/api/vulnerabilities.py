@@ -1,6 +1,7 @@
 """Known vulnerabilities in installed software, from OSV."""
 from __future__ import annotations
 
+import base64
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,22 +10,35 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Device, Patch, VulnerabilityFinding
-from app.services import kev, vulnerabilities
+from app.models.models import Device, Patch, ProofRecord, VulnerabilityFinding, VulnerabilityScan
+from app.services import kev, vulnerabilities, vulnerability_jobs
 
 router = APIRouter()
 
 
 @router.post("/scan")
-def run_scan(db: Session = Depends(get_db), user=Depends(get_current_user)):
+def run_scan(background: bool = False, db: Session = Depends(get_db), user=Depends(get_current_user)):
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
+    if background:
+        job = vulnerability_jobs.queue(db, user.org_id, actor_of(user))
+        response = vulnerability_jobs.out(job)
+        vulnerability_jobs.dispatch()
+        return response
     try:
         result = vulnerabilities.scan(db, user.org_id)
     except Exception as exc:  # noqa: BLE001 - surface an unreachable OSV as a clear error
         raise HTTPException(status_code=502, detail=f"vulnerability database unavailable: {type(exc).__name__}") from exc
-    emit(db, "vulnerability.scan.completed", result, actor_of(user), {"org_id": user.org_id}, {"reason": "match installed software to OSV"})
-    return result
+    record = emit(db, "vulnerability.scan.completed", result, actor_of(user), {"org_id": user.org_id}, {"reason": "match installed software to OSV"})
+    return {**result, "proof_id": record.id}
+
+
+@router.get("/scans/{job_id}")
+def scan_job(job_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    row = db.query(VulnerabilityScan).filter(VulnerabilityScan.id == job_id, VulnerabilityScan.org_id == user.org_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="scan not found")
+    return vulnerability_jobs.out(row)
 
 
 @router.get("")
@@ -52,7 +66,16 @@ def list_findings(status: str = Query("open", pattern="^(open|resolved|all)$"), 
         counts[r.severity if r.severity in counts else "unknown"] += 1
         if kev.match(r.vuln_id, json.loads(r.aliases or "[]"), known):
             counts["known_exploited"] += 1
-    return {"counts": counts, "kev_catalog": kev.version() or None, "kev_available": bool(known), "findings": [{"id": r.id, "device_id": r.device_id, "hostname": hosts.get(r.device_id, "?"),
+    latest = db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id, ProofRecord.what == "vulnerability.scan.completed").order_by(ProofRecord.created_at.desc()).first()
+    last_scan = None
+    if latest:
+        try:
+            last_scan = json.loads(base64.urlsafe_b64decode(latest.canonical_bytes))["payload"]
+            last_scan["proof_id"] = latest.id
+        except (ValueError, KeyError, TypeError):
+            pass
+    latest_job = db.query(VulnerabilityScan).filter(VulnerabilityScan.org_id == user.org_id).order_by(VulnerabilityScan.created_at.desc()).first()
+    return {"counts": counts, "last_scan": last_scan, "scan_job": vulnerability_jobs.out(latest_job) if latest_job else None, "total_endpoints": len(hosts), "kev_catalog": kev.version() or None, "kev_available": bool(known), "findings": [{"id": r.id, "device_id": r.device_id, "hostname": hosts.get(r.device_id, "?"),
         "package": r.package, "version": r.version, "ecosystem": r.ecosystem, "vuln_id": r.vuln_id, "aliases": json.loads(r.aliases or "[]"),
         "summary": r.summary, "severity": r.severity, "fixed_version": r.fixed_version, "status": r.status,
         "patch_pending": (r.device_id, r.package) in open_patches, "known_exploited": exploited[r.id],

@@ -38,9 +38,10 @@ export function errorText(detail, fallback = "") {
 }
 
 export function formatApiError(status, path, data) {
+  if ([502, 503, 504].includes(status)) return "The service is temporarily unavailable. Please retry in a moment.";
   const detail = errorText(data?.detail || data?.error || data?.message);
   if (detail) return `${status}: ${detail}`;
-  if (data?.raw) return `${status} ${path}: ${String(data.raw).slice(0, 200)}`;
+  if (data?.raw) return `The request could not be completed (${status}). Please retry.`;
   return `${status} ${path}`;
 }
 
@@ -81,5 +82,10 @@ export function relative(value, fallback = "—") {
 
 /** What to show for a device: nothing it reports can be trusted until its agent has checked in. */
 export function deviceStatus(device) {
-  return device?.agent_version ? device.status : "awaiting agent";
+  if (["maintenance", "retired"].includes(device?.status)) return device.status;
+  if (!device?.agent_version) return device?.cloud_provider || device?.device_type === "network" ? device.status || "unknown" : "awaiting agent";
+  const last = toDate(device.last_seen);
+  if (!last) return "unknown";
+  const age = Date.now() - last.getTime();
+  return age > 600000 ? "offline" : age > 180000 ? "stale" : "online";
 }

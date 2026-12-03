@@ -145,6 +145,10 @@ def _ws_hello(device_id: int, info: dict) -> None:
         if dev:
             dev.agent_version = str(info.get("version", ""))[:50] or dev.agent_version
             dev.status, dev.last_seen = "online", dt.datetime.now(dt.timezone.utc)
+            from app.models.models import Alert
+
+            db.query(Alert).filter(Alert.org_id == dev.org_id, Alert.device_id == dev.id,
+                Alert.kind.in_(["device_stale", "device_offline"]), Alert.acked.is_(False)).update({"acked": True}, synchronize_session=False)
             db.commit()
             emit(db, "agent.connected", {"device_id": device_id, "version": dev.agent_version,
                 "capabilities": [str(c)[:40] for c in info.get("capabilities", [])][:20]},

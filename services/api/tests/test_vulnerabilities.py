@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 from app.services import vulnerabilities
 
@@ -36,6 +37,61 @@ def test_ecosystem_mapping():
     assert vulnerabilities.ecosystem({"id": "alpine", "version_id": "3.19.1"}) == "Alpine:v3.19"
     assert vulnerabilities.ecosystem({"id": "rocky", "version_id": "9.3"}) == "Rocky Linux:9"
     assert vulnerabilities.ecosystem({"id": "windows"}) is None
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadTimeout])
+def test_transient_tls_handshake_is_retried_without_disabling_verification(monkeypatch, failure):
+    attempts = []
+    monkeypatch.setattr(vulnerabilities.time, "sleep", lambda _: None)
+
+    def handler(request):
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise failure("transient transport failure", request=request)
+        return httpx.Response(200, json={"results": [{}]})
+
+    assert vulnerabilities.query("Ubuntu:24.04:LTS", [("curl", "1")], httpx.MockTransport(handler)) == {}
+    assert len(attempts) == 3
+
+
+def test_tls_compatibility_setting_keeps_certificate_checks(monkeypatch):
+    import ssl
+
+    captured = {}
+    monkeypatch.setenv("OSV_TLS_MAX_VERSION", "1.2")
+    monkeypatch.setattr(vulnerabilities.httpx, "HTTPTransport", lambda **kw: captured.update(kw) or captured)
+    vulnerabilities._transport(None)
+    assert captured["verify"].maximum_version == ssl.TLSVersion.TLSv1_2
+    assert captured["verify"].check_hostname
+    assert captured["verify"].verify_mode == ssl.CERT_REQUIRED
+
+
+def test_missing_advisory_details_do_not_discard_verified_package_matches(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    dev = c.post("/v1/devices", json={"org_id": org_id, "hostname": "partial-advisories", "os": "Ubuntu 22.04"}).json()
+    c.post(f"/v1/devices/{dev['id']}/inventory", headers={"X-Agent-Token": dev["device_secret"]}, json={
+        "os_release": {"id": "ubuntu", "version_id": "22.04"}, "software_status": "complete",
+        "software": [{"name": "openssl", "version": "3.0.2"}]})
+
+    def provider(request):
+        if request.url.path.endswith("/querybatch"):
+            return httpx.Response(200, json={"results": [{"vulns": [{"id": "UBUNTU-CVE-2026-EXAMPLE"}]}]})
+        return httpx.Response(503)
+
+    from app.core.db import SessionLocal
+    with SessionLocal() as db:
+        result = vulnerabilities.scan(db, org_id, httpx.MockTransport(provider))
+    assert result["devices_covered"] == 1 and result["advisory_details_unavailable"] == 1
+    findings = c.get("/v1/vulnerabilities").json()["findings"]
+    assert len(findings) == 1 and findings[0]["severity"] == "unknown"
+    from app.models.models import VulnerabilityFinding
+    with SessionLocal() as db:
+        row = db.get(VulnerabilityFinding, findings[0]["id"])
+        row.severity, row.summary = "high", "Previously verified advisory details"
+        db.commit()
+        vulnerabilities.scan(db, org_id, httpx.MockTransport(provider))
+    retained = c.get("/v1/vulnerabilities").json()["findings"][0]
+    assert retained["severity"] == "high" and retained["summary"] == "Previously verified advisory details"
 
 
 def test_severity_from_distro_rating_and_cvss_vectors():
