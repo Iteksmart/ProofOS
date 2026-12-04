@@ -35,6 +35,14 @@ def test_patch_compliance_requires_fresh_successful_inventory(auth_client):
         db.commit()
     assert report()["compliant_devices"] == 0
 
+    run = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}").json()
+    output = "curl/noble-security 8.5.0-2 amd64 [upgradable from: 8.5.0-1]\n" + patch_scan.COMPLETE_MARKER
+    assert c.post(f"/v1/scripts/runs/{run['run_id']}/complete", headers=agent, json={"exit_code": 0, "output": output}).status_code == 200
+    coverage = report()
+    assert coverage["assessed_devices"] == 1
+    assert coverage["pending_patches"] == 1
+    assert coverage["compliance_rate"] == 0
+
 
 def test_storage_counts_btrfs_backing_capacity_once():
     disks = [{"device": f"/dev/vda1[{sub}]", "mountpoint": mount, "filesystem": "btrfs", "total_bytes": 150 << 30, "free_bytes": 148 << 30}
@@ -49,14 +57,36 @@ def test_failed_third_party_repo_retains_update_candidates_without_claiming_comp
     dev, agent = endpoint(c, org_id)
     c.post(f"/v1/devices/{dev['id']}/heartbeat", headers=agent, json={"agent_version": "2.6.4"})
     run = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}").json()
+    run_id = run["run_id"]
+    pending = c.get(f"/v1/agent/jobs?device_id={dev['id']}", headers=agent).json()["jobs"]
+    envelope = next(job["envelope"] for job in pending if job["envelope"]["run_id"] == run_id)
+    assert envelope["timeout_s"] == 3600
+    assert c.post(f"/v1/agent/runs/{run_id}/start", headers=agent).status_code == 200
+    assert c.get("/v1/patching/compliance").json()["devices"][0]["scan_state"] == "running"
     output = "E: Failed to fetch https://deb.nodesource.com/node_24.x: proxy unavailable\nListing... Done\nopenssl/noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\n" + patch_scan.PARTIAL_MARKER
-    result = c.post(f"/v1/scripts/runs/{run['run_id']}/complete", headers=agent, json={"exit_code": 0, "output": output})
+    result = c.post(f"/v1/scripts/runs/{run_id}/complete", headers=agent, json={"exit_code": 0, "output": output})
     assert result.status_code == 200, result.text
     patches = c.get(f"/v1/patches?org_id={org_id}").json()
     assert len(patches) == 1 and patches[0]["name"] == "openssl"
     coverage = c.get("/v1/patching/compliance").json()
     assert coverage["compliance_rate"] is None and coverage["devices"][0]["scan_state"] == "partial"
+    assert coverage["devices"][0]["scan_run_id"] == run_id
     assert coverage["pending_patches"] == 1
+
+
+def test_cancelled_scan_cannot_verify_compliance_or_add_patches(auth_client):
+    c, org_id, _ = auth_client
+    dev, agent = endpoint(c, org_id)
+    device_id = dev["id"]
+    c.post(f"/v1/devices/{device_id}/heartbeat", headers=agent, json={"agent_version": "2.6.4"})
+    run_id = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={device_id}").json()["run_id"]
+    assert c.post(f"/v1/agent/runs/{run_id}/start", headers=agent).status_code == 200
+    assert c.post(f"/v1/scripts/runs/{run_id}/cancel").status_code == 200
+    output = "curl/noble-security 8.5.0-2 amd64 [upgradable from: 8.5.0-1]\n" + patch_scan.COMPLETE_MARKER
+    assert c.post(f"/v1/scripts/runs/{run_id}/complete", headers=agent, json={"exit_code": 0, "output": output}).status_code == 200
+    coverage = c.get("/v1/patching/compliance").json()
+    assert coverage["assessed_devices"] == 0
+    assert coverage["pending_patches"] == 0
 
 
 def test_windows_alias_uses_native_patch_provider_and_support_is_not_2025(auth_client):

@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
 import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, ScriptHistory, TelemetryChart } from "./Operations";
 import CommandMenu from "./CommandMenu";
+import ConfirmDialog from "./ConfirmDialog";
 import InvestigationPanel from "./InvestigationPanel";
 import { AccessPage, RecoveryPanel, TelemetryPage, TopologyPage } from "./Evidence";
 import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, ThresholdsPanel } from "./Rmm";
@@ -29,6 +30,11 @@ import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared
 // Production nginx proxies /v1 to the API, so an empty build value keeps all
 // browser traffic on the current origin. Local Vite dev keeps localhost:8000.
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+const DEVICE_ACTIONS = {
+  install: { title: "Generate install command", pending: "Generating command…" },
+  rotate: { title: "Rotate agent secret", pending: "Rotating secret…" },
+  delete: { title: "Delete device", pending: "Deleting device…" },
+};
 const VIEW_FEATURES = { customers: "psa", billing: "psa", changes: "psa", time: "psa", onboarding: "psa", consulting: "psa", access: "security", posture: "security", enclaves: "security", telemetry: "telemetry", dashboards: "telemetry", reports: "compliance", audit: "compliance" };
 
 function token() {
@@ -226,6 +232,8 @@ export default function App() {
   const [newScript, setNewScript] = useState({ name: "", body: "echo ok", version: "1.0.0" });
   const [newDevice, setNewDevice] = useState({ hostname: "", os: "", ip: "", device_type: "workstation", customer_id: "" });
   const [enrolled, setEnrolled] = useState(null);
+  const [deviceAction, setDeviceAction] = useState(null);
+  const installPanel = useRef(null);
   const [newAutomation, setNewAutomation] = useState({ name: "", trigger: "ticket.opened", action: "notify", condition: "", autonomy: "semi", remediation_script_id: "" });
   const [newCheck, setNewCheck] = useState({ device_id: "", kind: "port", target: "", threshold_ms: "" });
   const [login, setLogin] = useState({ email: "", password: "" });
@@ -235,6 +243,15 @@ export default function App() {
   const [deviceInventory, setDeviceInventory] = useState(null);
   const [devicePatches, setDevicePatches] = useState([]);
   const [devicePanelTab, setDevicePanelTab] = useState("overview");
+  useEffect(() => {
+    if (view !== "devices" || !enrolled) return;
+    const frame = requestAnimationFrame(() => installPanel.current?.scrollIntoView({ block: "center" }));
+    return () => cancelAnimationFrame(frame);
+  }, [view, enrolled]);
+  useEffect(() => {
+    setEnrolled(null);
+    setDeviceAction(null);
+  }, [authToken, orgId]);
   const [selTicket, setSelTicket] = useState(null);
   const [comments, setComments] = useState([]);
   const [commentText, setCommentText] = useState("");
@@ -726,6 +743,24 @@ export default function App() {
     }
   }
 
+  async function confirmDeviceAction() {
+    const { kind, device } = deviceAction;
+    if (kind === "delete") {
+      await api(`/v1/devices/${device.id}`, { method: "DELETE" });
+      setSelDevice(null);
+      setEnrolled((current) => current?.id === device.id ? null : current);
+      setSelectedIds((current) => new Set([...current].filter((id) => id !== device.id)));
+      setDevices((current) => current.filter((row) => row.id !== device.id));
+      await load();
+      setNotice(`Deleted ${device.hostname}.`);
+      return;
+    }
+
+    const result = await api(`/v1/devices/${device.id}/rotate-secret`, { method: "POST", body: "{}" });
+    setView("devices");
+    setEnrolled({ id: device.id, hostname: device.hostname, os: device.os, device_secret: result.device_secret });
+  }
+
   async function queueRun(scriptId, deviceId) {
     await runAction(async () => {
       const j = await api(`/v1/scripts/${scriptId}/runs?device_id=${deviceId}`, { method: "POST", body: "{}" });
@@ -782,6 +817,17 @@ export default function App() {
   }
   async function loadCustomers() { try { setCustomers(await api("/v1/customers")); } catch { setCustomers([]); } }
   async function loadPatches() { try { setPatches(await api(`/v1/patches?org_id=${orgId}`)); } catch { setPatches([]); } }
+  useEffect(() => {
+    if (!authToken || view !== "patches") return;
+    let active = true;
+    const timer = setInterval(async () => {
+      try {
+        const current = await api(`/v1/patches?org_id=${orgId}`);
+        if (active) setPatches(current);
+      } catch { /* Keep the last inventory visible during a transient outage. */ }
+    }, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [authToken, orgId, view]);
   async function loadPush() { try { setPushTokens(await api(`/v1/push?org_id=${orgId}`)); } catch { setPushTokens([]); } }
   async function loadEnclaves() {
     try {
@@ -930,7 +976,6 @@ export default function App() {
   });
   const matchesStatus = (d) => deviceStatusFilter === "all" || (deviceStatusFilter === "online" ? deviceStatus(d) === "online" : deviceStatusFilter === "attention" ? deviceStatus(d) !== "online" : deviceStatusFilter === "patches" ? Boolean(patchesByDevice[d.id]) : Boolean(alertsByDevice[d.id]));
   const filteredDevices = devices.filter((d) => (!fleetQuery || fleetQuery.ids.has(d.id)) && d.hostname.toLowerCase().includes(search.toLowerCase()) && (!deviceTypeFilter || d.device_type === deviceTypeFilter) && matchesStatus(d));
-  const isBreached = (t) => t.due_at && new Date(t.due_at) < Date.now() && !["closed", "cancelled"].includes(t.status);
 
   const deviceHealth = [
     { label: "Online", value: devices.filter((d) => deviceStatus(d) === "online").length, color: "bg-emerald-500" },
@@ -1009,6 +1054,17 @@ export default function App() {
         pageLabel={view === "devices" && selDevice ? selDevice.hostname : view === "tickets" && selTicket ? `ticket #${selTicket.id}` : activeLabel}
         context={{ page: view, device_id: view === "devices" && selDevice ? selDevice.id : null, ticket_id: view === "tickets" && selTicket ? selTicket.id : null }} />}
       {commandOpen && <CommandMenu pages={nav} api={api} onClose={() => setCommandOpen(false)} onSelect={(result) => { setCommandOpen(false); if (result.kind === "page") setView(result.id); else if (result.kind === "device") { setView("devices"); openDevice(result.id); } else if (result.kind === "ticket") { setView("tickets"); openTicket(result.id); } else { setView("knowledge"); } }} />}
+      {deviceAction && <ConfirmDialog
+        title={DEVICE_ACTIONS[deviceAction.kind].title}
+        description={deviceAction.kind === "delete"
+          ? `Delete ${deviceAction.device.hostname} from this workspace? Its historical proof receipts will remain in the ledger.`
+          : `Create a new enrollment secret for ${deviceAction.device.hostname}. Any agent using the old secret will stop connecting until you run the new install command.`}
+        confirmLabel={DEVICE_ACTIONS[deviceAction.kind].title}
+        pendingLabel={DEVICE_ACTIONS[deviceAction.kind].pending}
+        danger={deviceAction.kind === "delete"}
+        onConfirm={confirmDeviceAction}
+        onClose={() => setDeviceAction(null)}
+      />}
       <header className="workspace-header glass sticky top-0 z-20 h-[65px] px-4 md:px-6 flex items-center gap-4">
         <div className="workspace-brand flex items-center gap-2.5 lg:w-[216px] shrink-0">
           <BrandMark />
@@ -1080,7 +1136,7 @@ export default function App() {
         {view === "dashboards" && <DashboardsPage api={api} canWrite={canWrite} />}
         {view === "software" && <SoftwarePage api={api} devices={devices} canWrite={canWrite} />}
         {view === "telemetry" && <><TelemetryPage api={api} onNavigate={setView} /><SloPanel api={api} canWrite={canWrite} /></>}
-        {view === "agents" && <AgentsPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id).then(() => setDevicePanelTab("operations")); }} onInstall={async (id) => { const d = devices.find((x) => x.id === id); if (!window.confirm(`Generate a new enrollment secret for ${d?.hostname}? Any agent using the old secret stops working.`)) return; const j = await api(`/v1/devices/${id}/rotate-secret`, { method: "POST", body: "{}" }); setView("devices"); setEnrolled({ id, hostname: d?.hostname, os: d?.os, device_secret: j.device_secret }); }} />}
+        {view === "agents" && <AgentsPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id).then(() => setDevicePanelTab("operations")); }} onInstall={(device) => setDeviceAction({ kind: "install", device })} />}
         {view === "posture" && <PosturePage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "vulnerabilities" && <VulnerabilitiesPage api={api} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
         {view === "customers" && <CustomersPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} onChanged={() => { load(); loadCustomers(); }} />}
@@ -1286,10 +1342,12 @@ export default function App() {
               }, (j) => `Registered ${j.hostname}.`)}>Register</button>
             </div></details>
             {enrolled && (
-              <Panel title={`Device enrolled · ${enrolled.hostname}`} onClose={() => setEnrolled(null)}>
-                <p className="text-sm text-slate-300 mb-2">Run this on the endpoint to install the agent. It contains a one-time secret, so copy it now.</p>
-                <AgentInstall apiBase={API} device={enrolled} />
-              </Panel>
+              <div ref={installPanel}>
+                <Panel title={`Install command · ${enrolled.hostname}`} onClose={() => setEnrolled(null)}>
+                  <p className="text-sm text-slate-300 mb-2">Run this on the endpoint to install the agent. It contains a one-time secret, so copy it now.</p>
+                  <AgentInstall key={enrolled.device_secret} apiBase={API} device={enrolled} />
+                </Panel>
+              </div>
             )}
             {selDevice && (
               <Panel title={`Device · ${selDevice.hostname}`} onClose={() => setSelDevice(null)}>
@@ -1303,7 +1361,7 @@ export default function App() {
                 {<div className="setup-callout" role="status">
                   <div><strong>{selDevice.agent_version ? "Reinstall or reconnect this endpoint." : "Install the agent to bring this endpoint to life."}</strong>
                     <span>{selDevice.agent_version ? "A new install command replaces the current enrollment secret. Run it on the endpoint to reconnect the service." : "Commands you queue now run when the agent connects. Install it to start collecting health and inventory."}</span></div>
-                  {canWrite && <button className="ops-button primary" onClick={() => { if (!window.confirm(`Create a new install command for ${selDevice.hostname}? It replaces any earlier one.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); window.scrollTo({ top: 0, behavior: "smooth" }); }, "Install command ready at the top of the page."); }}>Get install command</button>}
+                  {canWrite && <button className="ops-button primary" onClick={() => setDeviceAction({ kind: "install", device: selDevice })}>Get install command</button>}
                 </div>}
                 <div className="device-status-strip">
                   <div><span>Open alerts</span><strong>{alertsByDevice[selDevice.id] ? <span className="alert-counts"><span className="critical">{alertsByDevice[selDevice.id].critical} critical</span><span className="warning">{alertsByDevice[selDevice.id].warning} warning</span></span> : "None"}</strong></div>
@@ -1362,8 +1420,10 @@ export default function App() {
                 <div className="flex gap-4 mb-2 flex-wrap">
                   {plan?.features.remote && <><button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "console" }) }); setRemoteSession(j); })}>Open console session</button>
                   <button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/remote/devices/${selDevice.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "vnc" }) }); setRemoteSession(j); })}>Open KVM (VNC)</button></>}
-                  <button className="ops-link" onClick={() => { if (!window.confirm(`Rotate the agent secret for ${selDevice.hostname}? Any agent using the old secret stops working.`)) return; runAction(async () => { const j = await api(`/v1/devices/${selDevice.id}/rotate-secret`, { method: "POST", body: "{}" }); setEnrolled({ id: selDevice.id, hostname: selDevice.hostname, os: selDevice.os, device_secret: j.device_secret }); }, "Agent secret rotated. Copy the new enrollment command above."); }}>Rotate agent secret</button>
-                  <button className="ops-link danger" onClick={() => { if (!window.confirm(`Delete endpoint "${selDevice.hostname}"? Historical proof receipts remain in the ledger.`)) return; runAction(async () => { await api(`/v1/devices/${selDevice.id}`, { method: "DELETE" }); setSelDevice(null); load(); }, `Deleted ${selDevice.hostname}.`); }}>Delete device</button>
+                  {canWrite && <>
+                    <button className="ops-link" onClick={() => setDeviceAction({ kind: "rotate", device: selDevice })}>Rotate agent secret</button>
+                    <button className="ops-link danger" onClick={() => setDeviceAction({ kind: "delete", device: selDevice })}>Delete device</button>
+                  </>}
                 </div>
                 {remoteSession && (
                   <div className="code-block mb-2 break-all">
@@ -1424,7 +1484,7 @@ export default function App() {
         )}
 
         {view === "tickets" && <TicketsPage api={api} orgId={orgId} tickets={tickets} devices={devices} customers={customers} claims={claims} canWrite={canWrite}
-          runAction={runAction} load={load} isBreached={isBreached} newTicket={newTicket} setNewTicket={setNewTicket} selTicket={selTicket} setSelTicket={setSelTicket}
+          runAction={runAction} load={load} newTicket={newTicket} setNewTicket={setNewTicket} selTicket={selTicket} setSelTicket={setSelTicket}
           openTicket={openTicket} updateTicket={updateTicket} comments={comments} commentText={commentText} setCommentText={setCommentText}
           commentPublic={commentPublic} setCommentPublic={setCommentPublic} addComment={addComment} />}
 

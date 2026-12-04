@@ -132,12 +132,13 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
             for patch in patches:
                 patch.status = "installed" if payload.exit_code == 0 else "failed"
     scan_result = None
-    if script and script.name == "patch-scan" and payload.exit_code == 0:
+    if script and script.name == "patch-scan" and r.status == "completed" and payload.exit_code == 0:
         from app.services import patch_scan
 
         rows = patch_scan.parse(r.output)
         verified = patch_scan.authoritative(r.output)
-        if rows or verified:
+        partial = patch_scan.PARTIAL_MARKER in r.output.splitlines()
+        if rows or verified or partial:
             scan_result = {**patch_scan.apply(db, r.org_id, r.device_id, rows), "inventory_verified": verified,
                 "scan_state": "assessed" if verified else "partial",
                 "warning": None if verified else "Update candidates retained; repository/provider coverage is incomplete. Review this run's output."}

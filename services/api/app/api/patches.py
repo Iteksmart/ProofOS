@@ -15,14 +15,18 @@ router = APIRouter()
 
 SCAN_CMD = {
     "windows": patching.encoded_powershell(patching.WINDOWS_UPDATE_SCAN),
-    "linux": """set -e
+    "linux": r"""set -e
 if command -v apt-get >/dev/null 2>&1; then
-  refreshed=1
-  apt-get update -qq -o APT::Update::Error-Mode=any || refreshed=0
+  echo 'Refreshing APT package indexes using the endpoint APT configuration.'
+  refresh_exit=0
+  # Reserve time to list available updates if a repository stalls. The agent
+  # runs the scan in a process group, which must remain intact for cancellation.
+  timeout --foreground --kill-after=30s 45m apt-get update -qq -o APT::Update::Error-Mode=any || refresh_exit=$?
+  echo 'Listing available updates from local APT indexes.'
   LC_ALL=C apt list --upgradable
-  if [ "$refreshed" -ne 1 ]; then
+  if [ "$refresh_exit" -ne 0 ]; then
     echo 'PROOFOS_PATCH_SCAN_PARTIAL'
-    echo 'Repository refresh incomplete. Listed updates are candidates; compliance is unverified.'
+    printf 'Repository refresh incomplete (exit %s). Listed updates are candidates; compliance is unverified.\n' "$refresh_exit"
     exit 0
   fi
 elif command -v dnf >/dev/null 2>&1; then
@@ -117,15 +121,19 @@ def scan_device(device_id: int, org_id: int, db: Session = Depends(get_db), user
     dev = db.query(Device).filter(Device.id == device_id, Device.org_id == org_id).first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
+    return queue_patch_scan(db, dev, actor_of(user))
+
+
+def queue_patch_scan(db: Session, dev: Device, actor: dict) -> dict:
+    """Queue and audit a scan for an endpoint already authorized by the caller."""
     os_key = "windows" if (dev.os or "").lower().startswith("win") else "macos" if patching.is_mac(dev) else "linux"
     kill_switch.require_disengaged(db)
     # The script name marks the run so the agent's result is parsed into patch records.
-    script = Script(org_id=org_id, name="patch-scan", body=SCAN_CMD[os_key], version="1.0.0")
+    script = Script(org_id=dev.org_id, name="patch-scan", body=SCAN_CMD[os_key], version="1.0.0")
     db.add(script)
     db.flush()
-    run = ScriptRun(org_id=org_id, device_id=device_id, script_id=script.id, status="pending")
+    run = ScriptRun(org_id=dev.org_id, device_id=dev.id, script_id=script.id, status="pending")
     db.add(run)
-    db.commit()
-    db.refresh(run)
-    emit(db, "patch.scan", {"device_id": device_id, "run_id": run.id}, actor_of(user), {"org_id": org_id, "device_id": device_id}, {"reason": "patch scan"})
-    return {"device_id": device_id, "run_id": run.id, "command": SCAN_CMD[os_key]}
+    db.flush()
+    emit(db, "patch.scan", {"device_id": dev.id, "run_id": run.id}, actor, {"org_id": dev.org_id, "device_id": dev.id}, {"reason": "patch scan"})
+    return {"device_id": dev.id, "run_id": run.id, "command": script.body}

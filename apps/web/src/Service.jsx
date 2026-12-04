@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { TicketAssist } from "./Psa";
 import { KnowledgeSuggestions } from "./Controls";
-import { DEVICE_TYPES, relative, when } from "./shared";
+import { DEVICE_TYPES, relative, toDate, when } from "./shared";
 import { AiModelSettings } from "./Vybe";
 
 const STATUS_LABEL = { open: "Open", in_progress: "In progress", pending: "Waiting", resolved: "Resolved", closed: "Closed", cancelled: "Cancelled" };
@@ -17,7 +17,7 @@ const BLANK_TICKET = { title: "", body: "", priority: "normal", device_id: "", c
 /* ------------------------------------------------------------------ */
 
 export function TicketsPage(props) {
-  const { api, orgId, tickets, devices, customers, claims, canWrite, runAction, load, isBreached,
+  const { api, orgId, tickets, devices, customers, claims, canWrite, runAction, load,
     newTicket, setNewTicket, selTicket, setSelTicket, openTicket, updateTicket,
     comments, commentText, setCommentText, commentPublic, setCommentPublic, addComment } = props;
   const [filter, setFilter] = useState("active");
@@ -25,12 +25,15 @@ export function TicketsPage(props) {
   const staff = !["viewer", "auditor"].includes(claims?.role);
   const host = (id) => devices.find((d) => d.id === id)?.hostname;
 
-  const counts = useMemo(() => ({
+  const now = Date.now();
+  const isBreached = (t) => ACTIVE.includes(t.status) && (toDate(t.due_at)?.getTime() ?? Infinity) < now;
+  const targetLabel = (t) => ACTIVE.includes(t.status) ? `${isBreached(t) ? "Breached" : "Due"} ${relative(t.due_at)}` : when(t.due_at);
+  const counts = {
     active: tickets.filter((t) => ACTIVE.includes(t.status)).length,
     breached: tickets.filter(isBreached).length,
     unassigned: tickets.filter((t) => ACTIVE.includes(t.status) && !t.assignee).length,
     urgent: tickets.filter((t) => ACTIVE.includes(t.status) && ["urgent", "high"].includes(t.priority)).length,
-  }), [tickets]);
+  };
 
   const shown = tickets.filter((t) => {
     if (filter === "active" && !ACTIVE.includes(t.status)) return false;
@@ -100,8 +103,8 @@ export function TicketsPage(props) {
           {customers.length > 0 && <label>Customer<select disabled={!staff} value={selTicket.customer_id || ""} onChange={(e) => updateTicket({ customer_id: e.target.value ? Number(e.target.value) : null })}>
             <option value="">None</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
           <div className="ticket-sla"><span>Response target</span>
-            {selTicket.due_at ? <Status tone={isBreached(selTicket) ? "bad" : "neutral"}>{isBreached(selTicket) ? `Breached ${relative(selTicket.due_at)}` : `Due ${relative(selTicket.due_at)}`}</Status> : <strong>None</strong>}
-            {selTicket.due_at && <small>{when(selTicket.due_at)}</small>}</div>
+            {selTicket.due_at ? <Status tone={isBreached(selTicket) ? "bad" : "neutral"}>{targetLabel(selTicket)}</Status> : <strong>None</strong>}
+            {selTicket.due_at && ACTIVE.includes(selTicket.status) && <small>{when(selTicket.due_at)}</small>}</div>
         </div>
 
         <TicketAssist api={api} ticketId={selTicket.id} onUseReply={(text) => setCommentText(text)} />
@@ -141,7 +144,7 @@ export function TicketsPage(props) {
           <td><Status tone={priorityTone(t.priority)}>{t.priority}</Status></td>
           <td>{host(t.device_id) || "—"}</td>
           <td>{t.assignee || <span className="ops-muted">Unassigned</span>}</td>
-          <td>{t.due_at ? <span title={when(t.due_at)} className={isBreached(t) ? "text-bad" : ""}>{isBreached(t) ? `breached ${relative(t.due_at)}` : `due ${relative(t.due_at)}`}</span> : "—"}</td>
+          <td>{t.due_at ? <span title={when(t.due_at)} className={isBreached(t) ? "text-bad" : ""}>{targetLabel(t)}</span> : "—"}</td>
           <td className="row-actions">{staff && <>
             {t.status === "open" && <button className="ops-link" onClick={() => quick(t, () => api(`/v1/tickets/${t.id}`, { method: "PATCH", body: JSON.stringify({ status: "in_progress" }) }))}>Start</button>}
             {ACTIVE.includes(t.status) && <button className="ops-link" onClick={() => quick(t, () => api(`/v1/tickets/${t.id}/close`, { method: "POST", body: "{}" }))}>Close</button>}

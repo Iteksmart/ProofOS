@@ -34,7 +34,7 @@ export function VybePage({ api, devices, canWrite, onOpenTicket, orgId }) {
       {tab === "scripts" && <Scripts api={api} canWrite={canWrite} orgId={orgId} />}
       {tab === "tools" && <NetTools />}
       {tab === "walk" && <Walkthroughs api={api} />}
-      {tab === "kb" && <Knowledge api={api} canWrite={canWrite} />}
+      {tab === "kb" && <Knowledge key={orgId} api={api} canWrite={canWrite} orgId={orgId} />}
     </div>
   );
 }
@@ -250,12 +250,21 @@ function Walkthroughs({ api }) {
     <ol>{w.steps.map((s, i) => <li key={i}>{s}</li>)}</ol></section>)}</div>;
 }
 
-function Knowledge({ api, canWrite }) {
-  const [tickets, setTickets] = useState([]);
+function Knowledge({ api, canWrite, orgId }) {
+  const [tickets, setTickets] = useState(null);
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState("");
-  useEffect(() => { api("/v1/tickets").then((r) => setTickets(r.filter((t) => ["closed", "resolved"].includes(t.status)).slice(0, 50))).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    let active = true;
+    const query = `/v1/tickets?org_id=${orgId}&limit=50`;
+    Promise.all([api(`${query}&status=resolved`), api(`${query}&status=closed`)])
+      .then(([resolved, closed]) => {
+        if (active) setTickets([...resolved, ...closed].sort((a, b) => b.id - a.id).slice(0, 50));
+      })
+      .catch((e) => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [api, orgId]);
   async function make(t) {
     setBusy(t.id); setError(""); setDraft(null);
     try { setDraft(await api(`/v1/vybe/tickets/${t.id}/article`, { method: "POST", body: "{}" })); } catch (e) { setError(e.message); } finally { setBusy(0); }
@@ -266,9 +275,11 @@ function Knowledge({ api, canWrite }) {
       {error && <p role="alert">{error}</p>}
       {draft && <div className="lead-detail"><h3>{draft.title} <Status tone="neutral">draft</Status></h3><Md text={draft.body} />
         <details><summary>{draft.proof.length} proof records attached</summary><DataTable columns={["When", "What", "Digest"]}>{draft.proof.map((p) => <tr key={p.id}><td><small>{p.when}</small></td><td>{p.what}</td><td className="font-mono"><small>{p.digest.slice(0, 16)}…</small></td></tr>)}</DataTable></details></div>}
-      {tickets.length ? <DataTable columns={["Ticket", ""]}>{tickets.map((t) => <tr key={t.id}><td>#{t.id} {t.title}</td>
+      {tickets?.length > 0 && <DataTable columns={["Ticket", ""]}>{tickets.map((t) => <tr key={t.id}><td>#{t.id} {t.title}</td>
         <td>{canWrite && <button className="ops-link" disabled={!!busy} onClick={() => make(t)}>{busy === t.id ? "Writing…" : "Write article"}</button>}</td></tr>)}</DataTable>
-        : <Empty title="No resolved tickets yet">Closed tickets appear here.</Empty>}
+      }
+      {!tickets && !error && <p role="status">Loading completed tickets…</p>}
+      {tickets?.length === 0 && <Empty title="No resolved or closed tickets yet">Resolve or close a ticket to draft an article from it.</Empty>}
     </section>
   );
 }

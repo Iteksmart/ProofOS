@@ -85,18 +85,44 @@ test("devices: register, search, open, run command", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("tickets: create, comment, start", async ({ page }) => {
+test("tickets: resolve a past-due ticket and list it in Vybe", async ({ page }) => {
   const errors = trackErrors(page);
   await bootstrap(page);
   await nav("Tickets")(page);
   await page.getByPlaceholder("Title e.g. printer offline").fill("UI: printer down");
   await page.getByPlaceholder("Details").fill("needs attention");
+  const created = page.waitForResponse((r) => new URL(r.url()).pathname === "/v1/tickets" && r.request().method() === "POST" && r.ok());
   await page.getByRole("button", { name: "Create ticket" }).click();
+  const ticket = await (await created).json();
+  const accessToken = await page.evaluate(() => localStorage.getItem("proofos_token"));
+  const update = await page.request.patch(`/v1/tickets/${ticket.id}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    data: { due_at: new Date(Date.now() - 3600000).toISOString() },
+  });
+  expect(update.ok()).toBeTruthy();
+  await page.reload();
+  await nav("Tickets")(page);
+  await expect(page.getByRole("button", { name: "Past SLA (1)", exact: true })).toBeVisible();
   await expect(page.getByText("UI: printer down")).toBeVisible({ timeout: 15000 });
   await page.getByText("UI: printer down").first().click();
   await page.getByPlaceholder("Add a comment…").fill("looking into it");
   await page.getByRole("button", { name: "Post", exact: true }).click();
   await expect(page.getByText("looking into it")).toBeVisible({ timeout: 10000 });
+  const detail = page.getByRole("region", { name: `Ticket ${ticket.id}` });
+  await expect(detail.getByText(/^Breached /)).toBeVisible();
+  const status = detail.getByLabel("Status");
+  await status.selectOption("in_progress");
+  await expect(status).toHaveValue("in_progress");
+  await status.selectOption("resolved");
+  await expect(status).toHaveValue("resolved");
+  await expect(page.getByRole("button", { name: "Past SLA (0)", exact: true })).toBeVisible();
+  await expect(detail.getByText(/^Breached /)).toHaveCount(0);
+  await nav("Vybe assistant")(page);
+  await page.getByRole("tab", { name: "Knowledge from tickets" }).click();
+  const knowledge = page.getByRole("region", { name: "Knowledge from tickets" });
+  const row = knowledge.getByRole("row").filter({ hasText: "UI: printer down" });
+  await expect(row.getByRole("button", { name: "Write article" })).toBeVisible();
+  await expect(knowledge.getByRole("alert")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

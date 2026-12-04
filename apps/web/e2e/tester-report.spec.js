@@ -15,6 +15,17 @@ test("Linux vault selection, queued history and reinstallation survive navigatio
   await page.reload();
   await page.setViewportSize({ width: 1440, height: 1000 });
   const nav = (name) => page.locator("aside").getByRole("button", { name, exact: true }).click();
+  const scan = await (await request.post(`${API}/v1/patches/scan?org_id=${auth.org.id}&device_id=${device.id}`, { headers })).json();
+  await nav("Patches");
+  await expect(page.getByText(`PILOT-LINUX · scan #${scan.run_id} queued. Results refresh automatically.`)).toBeVisible();
+  const completed = await request.post(`${API}/v1/scripts/runs/${scan.run_id}/complete`, {
+    headers: { "X-Agent-Token": device.device_secret },
+    data: { exit_code: 0, output: "E: NodeSource repository unavailable\nopenssl/noble-security 3.0.13-5 amd64 [upgradable from: 3.0.13-4]\nPROOFOS_PATCH_SCAN_PARTIAL\n" },
+  });
+  expect(completed.ok()).toBeTruthy();
+  await expect(page.getByRole("row").filter({ hasText: "openssl" })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/Partial patch inventory: PILOT-LINUX/)).toBeVisible();
+  await expect(page.getByText("Not assessed", { exact: true })).toBeVisible();
   await nav("Vybe assistant");
   await page.getByRole("tab", { name: "Command vault", exact: true }).click();
   const vault = page.getByRole("region", { name: "Command vault" });
@@ -29,9 +40,11 @@ test("Linux vault selection, queued history and reinstallation survive navigatio
   await nav("Devices");
   await page.getByRole("button", { name: /^PILOT-LINUX Endpoint/ }).click();
   await expect(page.getByRole("button", { name: "Get install command", exact: true })).toBeVisible();
-  page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Get install command", exact: true }).click();
-  await expect(page.getByLabel("Install command")).toContainText(/--server-key [0-9a-f]{64}/);
+  const installConfirmation = page.getByRole("dialog", { name: "Generate install command" });
+  await expect(installConfirmation).toContainText("PILOT-LINUX");
+  await installConfirmation.getByRole("button", { name: "Generate install command", exact: true }).click();
+  await expect(page.getByLabel("Install command", { exact: true })).toContainText(/--server-key [0-9a-f]{64}/);
   await page.getByRole("tab", { name: "Operations", exact: true }).click();
   await expect(page.getByText(`#${queued.run_id} ·`, { exact: false }).first()).toBeVisible();
   await nav("Scripts");
@@ -46,5 +59,16 @@ test("Linux vault selection, queued history and reinstallation survive navigatio
   await nav("Vulnerabilities");
   await expect(scanState).toContainText(jobId);
   await expect(scanState).toContainText("completed", { timeout: 15000 });
+  await nav("Devices");
+  await page.getByRole("button", { name: /^PILOT-LINUX Endpoint/ }).click();
+  await page.getByRole("tab", { name: "Operations", exact: true }).click();
+  await page.getByRole("button", { name: "Delete device", exact: true }).click();
+  const deleteConfirmation = page.getByRole("dialog", { name: "Delete device" });
+  await expect(deleteConfirmation).toContainText("PILOT-LINUX");
+  await deleteConfirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^PILOT-LINUX Endpoint/ })).toBeVisible();
+  await page.getByRole("button", { name: "Delete device", exact: true }).click();
+  await deleteConfirmation.getByRole("button", { name: "Delete device", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^PILOT-LINUX Endpoint/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

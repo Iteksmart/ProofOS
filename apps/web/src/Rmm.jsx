@@ -62,10 +62,12 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
   const host = (id) => devices.find((d) => d.id === id)?.hostname || `#${id}`;
   const shown = patches.filter((p) => filter === "all" || (filter === "open" ? ["pending", "failed", "deploying"].includes(p.status) : filter === "approval" ? p.approval === "unreviewed" && ["pending", "failed"].includes(p.status) : p.severity === "critical" && p.status !== "installed"));
   const rate = compliance?.compliance_rate;
+  const activeScans = compliance?.devices.filter((d) => ["running", "queued"].includes(d.scan_state)) || [];
 
   return (
     <div className="ops-section-stack">
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
+      {activeScans.length > 0 && <p className="ops-note" role="status">{activeScans.map((d) => `${d.hostname} · scan #${d.scan_run_id} ${d.scan_state}`).join(". ")}. Results refresh automatically.</p>}
       {compliance?.devices.some((d) => d.scan_state === "partial") && <p className="ops-note">Partial patch inventory: {compliance.devices.filter((d) => d.scan_state === "partial").map((d) => d.hostname).join(", ")}. Available updates are listed, but a failed repository refresh prevents verified compliance. Review Scripts → Run history for the repository errors.</p>}
       {compliance && <Metrics items={[
         ["Patch compliance", rate == null ? "Not assessed" : `${Math.round(rate * 100)}%`, `${compliance.compliant_devices} of ${compliance.total_devices} verified clear · ${compliance.unassessed_devices || 0} need a fresh scan`],

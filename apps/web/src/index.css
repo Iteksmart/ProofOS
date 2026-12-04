@@ -584,6 +584,11 @@ main h2, .card h2, section h2 { text-transform: none; letter-spacing: -.015em; f
 .telemetry-plot > span:last-child { bottom: 0; }
 .command-dialog { width: min(640px, calc(100vw - 28px)); padding: 0; top: 15vh; margin: 0 auto; background: var(--surface-1); color: var(--w); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-pop); }
 .command-dialog::backdrop { background: #0c162c88; backdrop-filter: blur(4px); }
+.confirm-dialog { width: min(460px, calc(100vw - 28px)); margin: auto; padding: 20px; background: var(--surface-1); color: var(--w); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-pop); }
+.confirm-dialog::backdrop { background: #0c162c88; backdrop-filter: blur(4px); }
+.confirm-dialog[open] { display: grid; gap: 14px; }
+.confirm-dialog .ops-head-actions { justify-content: flex-end; }
+.confirm-error { color: var(--bad); }
 .command-input { display: flex; align-items: center; gap: 14px; padding: 20px; border-bottom: 1px solid var(--line); }
 .command-input > span { font-size: 24px; color: var(--tx-dim); }
 .command-input input { border: 0; outline: 0; padding: 0; flex: 1; min-width: 0; color: var(--w); background: transparent; font-size: 14px; box-shadow: none !important; }

@@ -56,7 +56,7 @@ export function safeJsonParse(value, fallback = []) {
 }
 
 // Dates from the API may lack a timezone suffix (stored as UTC); treat those as UTC.
-function toDate(value) {
+export function toDate(value) {
   if (!value) return null;
   const text = String(value);
   const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(text) ? text : `${text}Z`);

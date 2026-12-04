@@ -130,7 +130,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
                 <td><input type="checkbox" aria-label={`Select ${a.hostname}`} checked={selected.has(a.id)} onChange={() => toggle(a.id)} /></td>
                 <td><strong>{a.hostname}</strong><small>{a.os || a.device_type}</small></td>
                 <td><Status tone={tone}>{label}</Status>{a.reboot_required && <small className="text-warn">reboot pending</small>}</td>
-                <td>{a.agent_version ? <><span className="font-mono">{a.agent_version}</span>{a.outdated && <Status tone="warn">update available</Status>}</> : <button className="ops-link" onClick={() => onInstall(a.id)}>Install agent →</button>}</td>
+                <td>{a.agent_version ? <><span className="font-mono">{a.agent_version}</span>{a.outdated && <Status tone="warn">update available</Status>}</> : canWrite ? <button className="ops-link" onClick={() => onInstall(a)}>Install agent →</button> : "Not installed"}</td>
                 <td>{a.push_connected ? <Status tone="good">push live</Status> : a.agent_version ? <small>polling · seen {ago(a.last_seen)}</small> : "—"}</td>
                 <td>{!a.exec_enabled ? <Status tone="bad">blocked by policy</Status> : a.locked ? <Status tone="warn">locked on endpoint</Status> : a.agent_version ? <Status tone="good">allowed</Status> : "—"}</td>
                 <td><small>{a.active_runs ? `${a.active_runs} running or queued` : "idle"}{a.spooled ? ` · ${a.spooled} results waiting to send` : ""}</small></td>
