@@ -60,9 +60,10 @@ def test_read_only_storage_keeps_capacity_and_clears_false_alerts(auth_client):
     endpoint, agent = _dev(c, org_id, "htch-runtime", "Ubuntu 24.04")
     device_id = endpoint["id"]
     fs_uuid = "34a2a435-d426-489f-9fa7-b5e34241d4d1"
+    erofs_uuid = "34a2a435-d426-489f-9fa7-b5e34241d4d2"
     erofs = {"device": "/dev/vdc1", "filesystem": "erofs", "total_bytes": 4618940416, "free_bytes": 0}
     disks = [
-        {**erofs, "mountpoint": "/etc/hosts"}, {**erofs, "mountpoint": "/home/hatch"},
+        {**erofs, "mountpoint": "/etc/hosts", "fs_uuid": erofs_uuid}, {**erofs, "mountpoint": "/home/hatch"},
         {"device": "/dev/mapper/rv", "mountpoint": "/home/hatch", "filesystem": "btrfs",
          "fs_uuid": fs_uuid, "total_bytes": 161042399232, "free_bytes": 2 * GB},
         {"device": "/dev/vdc4", "mountpoint": "/opt/hatch-private/configs", "filesystem": "squashfs",
@@ -96,7 +97,9 @@ def test_read_only_storage_keeps_capacity_and_clears_false_alerts(auth_client):
     for volumes in (endpoint_storage["volumes"], fleet["volumes"]):
         by_device = {v["device"]: v for v in volumes}
         assert by_device["/dev/vdc1"]["read_only"] and by_device["/dev/vdc1"]["used_percent"] == 100
-        assert by_device["/dev/vdc1"]["fs_uuid"] is None
+        assert by_device["/dev/vdc1"]["fs_uuid"] == erofs_uuid
+        assert by_device["/dev/vdc1"]["mountpoints"] == ["/etc/hosts", "/home/hatch"]
+        assert by_device["/dev/vdc4"]["fs_uuid"] is None
         assert by_device["/dev/mapper/rv"]["fs_uuid"] == fs_uuid
     assert next(v for v in fleet["volumes"] if v["device"] == "/dev/vdc1")["monitored"] is False
 
@@ -250,6 +253,7 @@ def test_volume_identity_uses_uuid_with_device_fallback():
         disk("/dev/mapper/rv[/@]", "/z", uuid="a", free=12),
         disk("/dev/mapper/rv[/@home]", "/a", uuid="a"),
         disk("/dev/mapper/rv", "/b", uuid="b"),
+        disk("/dev/mapper/rv", "/ambiguous"),
         disk("/dev/sdb", "/c", uuid="a"),
         disk("server:/export", "/nfs", fs="nfs"),
         disk("server:/export", "/nfs-bind", fs="nfs"),
@@ -259,8 +263,9 @@ def test_volume_identity_uses_uuid_with_device_fallback():
         disk("/dev/loop1", "/image2", fs="squashfs"),
         disk("proc", "/proc", "proc", total=0, free=0),
     ])["volumes"]
-    assert len(volumes) == 7
+    assert len(volumes) == 8
     rv = next(v for v in volumes if v["device"] == "/dev/mapper/rv" and v["fs_uuid"] == "a")
     assert rv["mountpoints"] == ["/a", "/z"] and rv["used_bytes"] == 90
+    assert next(v for v in volumes if v["device"] == "/dev/mapper/rv" and v["fs_uuid"] is None)["mountpoints"] == ["/ambiguous"]
     assert next(v for v in volumes if v["device"] == "server:/export")["mountpoints"] == ["/nfs", "/nfs-bind"]
     assert next(v for v in volumes if v["device"] == "/dev/loop0")["mountpoints"] == ["/image1", "/image1-bind"]

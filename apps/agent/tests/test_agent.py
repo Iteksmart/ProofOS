@@ -76,17 +76,24 @@ def test_linux_inventory_reports_filesystem_uuid_for_each_mount(monkeypatch, lsb
     import psutil
 
     calls = []
+    mount_calls = []
 
     def lsblk(command, timeout):
         calls.append((command, timeout))
         return lsblk_output
+
+    def mounted_uuid(path, filesystem):
+        mount_calls.append((path, filesystem))
+        return {"btrfs": "rv-mounted-uuid", "erofs": "erofs-mounted-uuid"}[filesystem]
 
     realpath = inventory.os.path.realpath
     paths = {"/dev/mapper/rv": "/dev/dm-0", "/dev/dm-0": "/dev/dm-0", "/dev/dm-1": "/dev/dm-1"}
     monkeypatch.setattr(inventory.os.path, "realpath", lambda path, *args, **kwargs:
                         paths[path] if path in paths else realpath(path, *args, **kwargs))
     monkeypatch.setattr(inventory.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(inventory.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(inventory, "_run", lsblk)
+    monkeypatch.setattr(inventory, "_linux_mounted_uuid", mounted_uuid)
     monkeypatch.setattr(inventory, "posture", dict)
     monkeypatch.setattr(inventory, "disk_health", list)
     monkeypatch.setattr(inventory, "software_inventory", list)
@@ -94,14 +101,19 @@ def test_linux_inventory_reports_filesystem_uuid_for_each_mount(monkeypatch, lsb
     monkeypatch.setattr(psutil, "disk_partitions", lambda: [
         SimpleNamespace(device="/dev/mapper/rv", mountpoint="/home/hatch", fstype="btrfs"),
         SimpleNamespace(device="/dev/mapper/rv[/@data]", mountpoint="/data", fstype="btrfs"),
+        SimpleNamespace(device="/dev/vdc1", mountpoint="/etc/hosts", fstype="erofs"),
+        SimpleNamespace(device="/dev/vdc1", mountpoint="/opt/covered", fstype="erofs"),
+        SimpleNamespace(device="/dev/dm-1", mountpoint="/opt/covered", fstype="squashfs"),
         SimpleNamespace(device="/dev/dm-1", mountpoint="/opt/hatch", fstype="squashfs"),
         SimpleNamespace(device="server:/export", mountpoint="/shared", fstype="nfs"),
     ])
 
     disks = inventory.detailed_inventory()["disks"]
     assert calls == [(["lsblk", "--json", "--list", "--paths", "--output", "PATH,FSTYPE,UUID"], 5)]
-    assert [disk["fs_uuid"] for disk in disks] == [expected_uuid, expected_uuid, None, None]
-    assert [disk["mountpoint"] for disk in disks] == ["/home/hatch", "/data", "/opt/hatch", "/shared"]
+    btrfs_uuid = expected_uuid or "rv-mounted-uuid"
+    assert [disk["fs_uuid"] for disk in disks] == [btrfs_uuid, btrfs_uuid, "erofs-mounted-uuid", None, None, None, None]
+    assert mount_calls == ([] if expected_uuid else [("/home/hatch", "btrfs"), ("/data", "btrfs")]) + [("/etc/hosts", "erofs")]
+    assert [disk["mountpoint"] for disk in disks] == ["/home/hatch", "/data", "/etc/hosts", "/opt/covered", "/opt/covered", "/opt/hatch", "/shared"]
 
 
 @pytest.mark.parametrize("job, reason", [

@@ -7,8 +7,15 @@ import os
 import platform
 import shutil
 import socket
+import stat
 import subprocess
 import sys
+from uuid import UUID
+
+# Linux UAPI with the asm-generic ioctl encoding. Keep lsblk on other architectures.
+_FS_IOC_GETFSUUID = 0x80111500  # struct fsuuid2: one length byte, then up to 16 UUID bytes
+_BTRFS_IOC_FS_INFO = 0x8400941F  # struct btrfs_ioctl_fs_info_args: 1024 bytes, FSID at offset 16
+_UUID_MOUNT_TYPES = {"btrfs", "erofs", "ext2", "ext3", "ext4", "f2fs", "xfs"}
 
 def software_inventory() -> list[dict]:
     """Use native package databases; never invoke Win32_Product (it repairs MSI)."""
@@ -113,6 +120,32 @@ def _linux_volume_uuids() -> dict[tuple[str, str], str]:
     }
 
 
+def _linux_mounted_uuid(mountpoint: str, filesystem: str) -> str | None:
+    """Read the mounted superblock's UUID without opening its backing device."""
+    import fcntl
+
+    try:
+        mode = os.lstat(mountpoint).st_mode
+        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            return None
+        fd = os.open(mountpoint, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            if filesystem == "btrfs":
+                # Works on older kernels as well, and needs no btrfs-progs installation.
+                info = bytearray(1024)
+                fcntl.ioctl(fd, _BTRFS_IOC_FS_INFO, info)
+                raw_uuid = info[16:32]
+            else:
+                info = bytearray(17)
+                fcntl.ioctl(fd, _FS_IOC_GETFSUUID, info)
+                raw_uuid = info[1:] if info[0] == 16 else b""
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    return str(UUID(bytes=bytes(raw_uuid))) if any(raw_uuid) else None
+
+
 def posture() -> dict:
     """Security posture facts: disk encryption, firewall, antivirus / platform protection. 'unknown' when not determinable."""
     system = platform.system()
@@ -140,9 +173,12 @@ def posture() -> dict:
 def detailed_inventory() -> dict:
     import psutil
     system = platform.system()
+    machine = platform.machine()
     volume_uuids = _linux_volume_uuids() if system == "Linux" else {}
+    probe_mounts = system == "Linux" and (machine in {"x86_64", "aarch64", "i386", "i486", "i586", "i686", "s390x"}
+                                          or machine.startswith(("arm", "riscv")))
     data = {"hostname": socket.gethostname(), "os": platform.platform(), "hardware": {
-        "processor": platform.processor(), "architecture": platform.machine(),
+        "processor": platform.processor(), "architecture": machine,
         "physical_cores": psutil.cpu_count(logical=False), "logical_cores": psutil.cpu_count(),
         "memory_bytes": psutil.virtual_memory().total,
         "boot_time": dt.datetime.fromtimestamp(psutil.boot_time(), dt.timezone.utc).isoformat()},
@@ -163,15 +199,22 @@ def detailed_inventory() -> dict:
                     data["hardware"][field] = str(winreg.QueryValueEx(key, name)[0])[:255]
         except OSError:
             data["errors"].append("System manufacturer/model unavailable")
-    for disk in psutil.disk_partitions()[:256]:
+    partitions = psutil.disk_partitions()
+    mount_sources = {}
+    if probe_mounts:
+        for disk in partitions:
+            mount_sources.setdefault(disk.mountpoint, set()).add((disk.device, disk.fstype))
+    for disk in partitions[:256]:
         try:
             usage = psutil.disk_usage(disk.mountpoint)
             fs_uuid = None
-            if volume_uuids and disk.device.startswith("/dev/"):
+            if system == "Linux" and disk.device.startswith("/dev/"):
                 filesystem = disk.fstype.lower()
                 # btrfs may report /dev/dm-0[/subvolume] as the mount source.
                 source = disk.device.partition("[/")[0] if filesystem == "btrfs" else disk.device
                 fs_uuid = volume_uuids.get((os.path.realpath(source), filesystem))
+                if not fs_uuid and probe_mounts and filesystem in _UUID_MOUNT_TYPES and len(mount_sources[disk.mountpoint]) == 1:
+                    fs_uuid = _linux_mounted_uuid(disk.mountpoint, filesystem)
             data["disks"].append({"device": disk.device[:255], "mountpoint": disk.mountpoint[:1024],
                 "filesystem": disk.fstype[:100], "fs_uuid": fs_uuid, "total_bytes": usage.total, "free_bytes": usage.free})
         except OSError:

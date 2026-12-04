@@ -46,11 +46,22 @@ def _identity(disk: dict) -> tuple[str, str | None, str]:
 def unique_volumes(disks: list[dict]) -> list[dict]:
     """Retain a single capacity reading and all distinct mountpoints per volume."""
     groups = {}
+    readings = []
+    observed_uuids = {}
     for disk in sorted(disks, key=lambda d: d.get("mountpoint") or ""):
         fs = (disk.get("filesystem") or "").lower()
         if not disk.get("total_bytes") or fs in NON_VOLUME_FS:
             continue
         device, uuid, key = _identity(disk)
+        source = (device, fs, disk["total_bytes"])
+        if device and uuid:
+            observed_uuids.setdefault(source, set()).add(uuid)
+        readings.append((disk, fs, device, uuid, key, source))
+    for disk, fs, device, uuid, key, source in readings:
+        candidates = observed_uuids.get(source, ())
+        # A covered or unreadable alias can lack a UUID while its other mounts report one.
+        if not uuid and len(candidates) == 1:
+            device, uuid, key = _identity({**disk, "fs_uuid": next(iter(candidates))})
         volume = groups.setdefault(key, {**disk, "device": device, "fs_uuid": uuid,
                                          "volume_key": key, "read_only": fs in READ_ONLY_FS,
                                          "mountpoints": []})
