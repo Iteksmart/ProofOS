@@ -193,8 +193,65 @@ def deploy_command(device: Device, reboot: str, patches: list[Patch]) -> str:
     return command
 
 
+class PatchDeploymentError(Exception):
+    """A patch cannot be deployed. The message is safe to return to the operator."""
+
+
+def require_approved(patch: Patch) -> None:
+    """The approval gate. Every deployment path calls this before queueing any work."""
+    if patch.approval != "approved":
+        raise PatchDeploymentError("Patch must be approved before deployment")
+
+
+def approve(db: Session, patch: Patch, actor: dict) -> Patch:
+    """Approve a patch idempotently, recording who approved it and when."""
+    if patch.approval == "approved":
+        if patch.approved_at is None:  # backfill legacy rows without changing the decision
+            patch.approved_at = dt.datetime.now(dt.timezone.utc)
+            patch.approved_by = patch.approved_by or str(actor.get("actor_id") or "")
+            db.commit()
+            db.refresh(patch)
+        return patch
+    patch.approval = "approved"
+    patch.approved_at = dt.datetime.now(dt.timezone.utc)
+    patch.approved_by = str(actor.get("actor_id") or "")
+    db.flush()
+    emit(db, "patch.approved", {"patch_id": patch.id, "name": patch.name}, actor,
+        {"org_id": patch.org_id, "device_id": patch.device_id}, {"reason": "manual patch approval"})
+    db.commit()
+    db.refresh(patch)
+    return patch
+
+
+def deploy_one(db: Session, device: Device, patch: Patch, actor: dict, reason: str = "patch deployment") -> tuple[ScriptRun, str]:
+    """Deploy exactly one patch after the approval gate; this is the only manual deploy path."""
+    require_approved(patch)
+    if patch.status == "deploying":
+        raise PatchDeploymentError("patch deployment is already in progress")
+    command = deploy_command(device, "never", [patch])
+    # Keep the patch-to-run relationship explicit in the script name. The agent
+    # completion handler uses it to mark the patch installed or failed; queued
+    # work must never be presented as an installed patch.
+    script = Script(org_id=patch.org_id, name=f"patch-deploy:{patch.id}", body=command, version="1.0.0")
+    db.add(script)
+    db.flush()
+    run = ScriptRun(org_id=patch.org_id, device_id=patch.device_id, script_id=script.id, status="pending")
+    db.add(run)
+    patch.status = "deploying"
+    db.flush()
+    emit(db, "patch.deployment.queued", {"patch_id": patch.id, "name": patch.name, "run_id": run.id},
+        actor, {"org_id": patch.org_id, "device_id": patch.device_id}, {"reason": reason})
+    db.commit()
+    return run, command
+
+
 def deploy(db: Session, device: Device, patches: list[Patch], reboot: str, actor: dict, reason: str) -> ScriptRun:
-    """Queue one agent run covering every listed patch on one device."""
+    """Queue one agent run for an automated path (policy or staged rollout).
+
+    Manual deployments go through :func:`deploy_one`, which enforces the approval
+    gate. Policies approve patches by their own rules and staged rollouts carry
+    their own change authorization, so they are not re-gated here.
+    """
     command = deploy_command(device, reboot, patches)
     script = Script(org_id=device.org_id, name="patch-deploy:" + ",".join(str(p.id) for p in patches), body=command, version="1.0.0")
     db.add(script)

@@ -589,6 +589,13 @@ main h2, .card h2, section h2 { text-transform: none; letter-spacing: -.015em; f
 .confirm-dialog[open] { display: grid; gap: 14px; }
 .confirm-dialog .ops-head-actions { justify-content: flex-end; }
 .confirm-error { color: var(--bad); }
+.patch-confirm-dialog { width: min(680px, calc(100vw - 28px)); }
+.patch-confirm-scroll { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.patch-confirm-details { width: 100%; border-collapse: collapse; font-size: 12px; }
+.patch-confirm-details th { position: sticky; top: 0; background: var(--surface-2); text-align: left; }
+.patch-confirm-details th, .patch-confirm-details td { padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.patch-confirm-details tr:last-child td { border-bottom: 0; }
+.patch-confirm-warning { color: var(--warn); font-size: 12px; }
 .command-input { display: flex; align-items: center; gap: 14px; padding: 20px; border-bottom: 1px solid var(--line); }
 .command-input > span { font-size: 24px; color: var(--tx-dim); }
 .command-input input { border: 0; outline: 0; padding: 0; flex: 1; min-width: 0; color: var(--w); background: transparent; font-size: 14px; box-shadow: none !important; }

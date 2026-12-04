@@ -673,6 +673,9 @@ class PatchOut(BaseModel):
     severity: str
     status: str
     approval: str = "unreviewed"
+    approved_at: datetime | None = None
+    approved_by: str = ""
+    rollback_behavior: str = ""
 
     model_config = ConfigDict(from_attributes=True)
 

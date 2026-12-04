@@ -172,6 +172,8 @@ def test_patch_status_waits_for_agent_result(auth_client):
     client, org_id, _ = auth_client
     device = client.post("/v1/devices", json={"org_id": org_id, "hostname": "patch-result", "os": "Linux"}).json()
     patch = client.post("/v1/patches", json={"org_id": org_id, "device_id": device["id"], "name": "openssl"}).json()
+    assert client.post(f"/v1/patches/{patch['id']}/deploy").status_code == 409
+    assert client.post("/v1/patching/approvals", json={"patch_ids": [patch["id"]], "decision": "approve"}).status_code == 200
     run = client.post(f"/v1/patches/{patch['id']}/deploy").json()
     assert run["status"] == "deploying"
     assert client.post(f"/v1/patches/{patch['id']}/deploy").status_code == 409
@@ -1074,6 +1076,7 @@ def test_patch_register_and_deploy(auth_client):
     pid = r.json()["id"]
     r = client.get(f"/v1/patches?org_id={org_id}&category=security")
     assert any(p["id"] == pid for p in r.json())
+    assert client.post("/v1/patching/approvals", json={"patch_ids": [pid], "decision": "approve"}).status_code == 200
     r = client.post(f"/v1/patches/{pid}/deploy")
     assert r.status_code == 200, r.text
     assert r.json()["run_id"]

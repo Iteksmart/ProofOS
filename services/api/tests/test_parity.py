@@ -75,6 +75,8 @@ def test_patch_policy_approval_window_deployment_and_completion(auth_client):
     assert "$approved = @('KB5050001')" in decoded and "winget upgrade --id Vendor.Driver --exact" in decoded
     assert "KB5050009" not in decoded and "--all" not in decoded  # the rejected patch is never installed
     assert c.post(f"/v1/patches/{rejected['id']}/deploy").status_code == 409
+    assert c.post(f"/v1/patches/{srv_patch['id']}/deploy").status_code == 409  # unreviewed patch cannot bypass approval
+    assert c.post("/v1/patching/approvals", json={"patch_ids": [vague["id"]], "decision": "approve"}).status_code == 200
     assert c.post(f"/v1/patches/{vague['id']}/deploy").status_code == 422
     assert c.post(f"/v1/scripts/runs/{run_id}/complete", headers={"X-Agent-Token": win["device_secret"]}, json={"output": "ok", "exit_code": 0}).status_code == 200
     statuses = {p["id"]: p["status"] for p in c.get(f"/v1/patches?org_id={org_id}").json()}
@@ -83,7 +85,7 @@ def test_patch_policy_approval_window_deployment_and_completion(auth_client):
     compliance = c.get("/v1/patching/compliance").json()
     rows = {r["hostname"]: r for r in compliance["devices"]}
     assert rows["pp-srv"]["critical"] == 1 and rows["pp-srv"]["compliant"] is False
-    assert rows["pp-win"]["pending"] == 2 and compliance["awaiting_approval"] == 2  # rejected patch still pending; server patch unreviewed
+    assert rows["pp-win"]["pending"] == 2 and compliance["awaiting_approval"] == 1  # rejected + approved-untargetable stay pending; only the server patch is unreviewed
 
     closed = {**always_open, "name": "Never open", "window_days": [0], "window_start_hour": 1, "window_end_hour": 2}
     p2 = c.post("/v1/patching/policies", json=closed).json()

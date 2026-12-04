@@ -4,6 +4,7 @@ import { HealthPill } from "@proofos/ui";
 import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, ScriptHistory, TelemetryChart } from "./Operations";
 import CommandMenu from "./CommandMenu";
 import ConfirmDialog from "./ConfirmDialog";
+import PatchConfirmDialog from "./PatchConfirmDialog";
 import InvestigationPanel from "./InvestigationPanel";
 import { AccessPage, RecoveryPanel, TelemetryPage, TopologyPage } from "./Evidence";
 import { AgentInstall, CommandConsole, NetworkDiscovery, PatchCenter, ThresholdsPanel } from "./Rmm";
@@ -208,6 +209,7 @@ export default function App() {
   const [devices, setDevices] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [proofs, setProofs] = useState([]);
+  const [devicePatchAction, setDevicePatchAction] = useState(null);
   const [automations, setAutomations] = useState([]);
   const [monitor, setMonitor] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -1109,6 +1111,32 @@ export default function App() {
         onConfirm={confirmDeviceAction}
         onClose={() => setDeviceAction(null)}
       />}
+      {devicePatchAction && <PatchConfirmDialog
+        action={devicePatchAction.kind}
+        patches={[devicePatchAction.patch]}
+        device={devicePatchAction.device}
+        devices={devices}
+        onConfirm={async () => {
+          const { kind, patch: p, device } = devicePatchAction;
+          if (kind === "approve") {
+            await runAction(async () => {
+              await api("/v1/patching/approvals", { method: "POST", body: JSON.stringify({ patch_ids: [p.id], decision: "approve" }) });
+              await loadDevicePatchReport();
+              const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${device.id}`);
+              setDevicePatches(Array.isArray(refreshed) ? refreshed : []);
+            }, `Patch #${p.id} (${p.name}) approved.`);
+          } else {
+            await runAction(async () => {
+              const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" });
+              await loadDevicePatchReport();
+              const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${device.id}`);
+              setDevicePatches(Array.isArray(refreshed) ? refreshed : []);
+              return deployment;
+            }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`);
+          }
+        }}
+        onClose={() => setDevicePatchAction(null)}
+      />}
       <header className="workspace-header glass sticky top-0 z-20 h-[65px] px-4 md:px-6 flex items-center gap-4">
         <div className="workspace-brand flex items-center gap-2.5 lg:w-[216px] shrink-0">
           <BrandMark />
@@ -1465,19 +1493,17 @@ export default function App() {
                     : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">
                       {devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950">
                         <div>
-                          <div className="font-medium">{p.name}</div>
+                          <div className="font-medium">#{p.id} · {p.name}</div>
                           <div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div>
                         </div>
                         <div className="flex items-center gap-2">
                           <HealthPill status={p.severity} />
-                          <span className="text-slate-400">{p.status}</span>
-                          {["pending", "failed"].includes(p.status) && <button className="ops-link" onClick={() => runAction(async () => {
-                            const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" });
-                            await loadDevicePatchReport();
-                            const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`);
-                            setDevicePatches(Array.isArray(refreshed) ? refreshed : []);
-                            return deployment;
-                          }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`)}>Deploy</button>}
+                          <span className="text-slate-400">{p.approval || "unreviewed"} · {p.status}</span>
+                          {canWrite && ["pending", "failed"].includes(p.status) && p.approval !== "rejected" && (
+                            p.approval === "approved"
+                              ? <button className="ops-link" onClick={() => setDevicePatchAction({ kind: "deploy", patch: p, device: selDevice })}>Deploy</button>
+                              : <button className="ops-link" onClick={() => setDevicePatchAction({ kind: "approve", patch: p, device: selDevice })}>Approve</button>
+                          )}
                           {p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}
                         </div>
                       </div>)}

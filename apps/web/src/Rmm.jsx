@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import PatchConfirmDialog from "./PatchConfirmDialog";
 import { DataTable, Empty, Metrics, Status } from "./Operations";
 import { DEVICE_TYPES, LIVE_RUN_STATUSES as LIVE, SHELLS } from "./shared";
 
@@ -47,6 +48,7 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
   const [filter, setFilter] = useState("open");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [confirmAction, setConfirmAction] = useState(null);
 
   async function load() {
     try {
@@ -63,6 +65,19 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
   const shown = patches.filter((p) => filter === "all" || (filter === "open" ? ["pending", "failed", "deploying"].includes(p.status) : filter === "approval" ? p.approval === "unreviewed" && ["pending", "failed"].includes(p.status) : p.severity === "critical" && p.status !== "installed"));
   const rate = compliance?.compliance_rate;
   const activeScans = compliance?.devices.filter((d) => ["running", "queued"].includes(d.scan_state)) || [];
+  async function runConfirmedAction() {
+    if (!confirmAction) return;
+    if (confirmAction.kind === "deploy") {
+      const p = confirmAction.patch;
+      await act(() => api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }), (r) => `Deployment queued as run #${r.run_id}. Status changes when the agent reports back.`);
+      return;
+    }
+    const { kind, patches: targetPatches } = confirmAction;
+    const ids = targetPatches.map((p) => p.id);
+    const verb = kind === "approve" ? "approved" : kind === "defer" ? "deferred" : "rejected";
+    await act(() => api("/v1/patching/approvals", { method: "POST", body: JSON.stringify({ patch_ids: ids, decision: kind }) }), `${ids.length} patch${ids.length === 1 ? "" : "es"} ${verb}.`);
+    setSelected(new Set());
+  }
 
   return (
     <div className="ops-section-stack">
@@ -93,19 +108,30 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
 
       <div className="ops-toolbar">
         <div className="segmented" role="group" aria-label="Patch filter">{[["open", "Outstanding"], ["approval", "Awaiting approval"], ["critical", "Critical"], ["all", "All"]].map(([k, l]) => <button key={k} aria-pressed={filter === k} onClick={() => { setFilter(k); setSelected(new Set()); }}>{l}</button>)}</div>
-        {canWrite && selected.size > 0 && <span className="ops-head-actions"><strong className="text-sm">{selected.size} selected</strong>{[["approve", "Approve"], ["defer", "Defer"], ["reject", "Reject"]].map(([d, l]) => <button key={d} className={`ops-button ${d === "approve" ? "primary" : ""}`} onClick={() => act(() => api("/v1/patching/approvals", { method: "POST", body: JSON.stringify({ patch_ids: [...selected], decision: d }) }), `${selected.size} patch${selected.size === 1 ? "" : "es"} ${d === "approve" ? "approved" : d === "defer" ? "deferred" : "rejected"}.`).then(() => setSelected(new Set()))}>{l}</button>)}</span>}
+        {canWrite && selected.size > 0 && <span className="ops-head-actions"><strong className="text-sm">{selected.size} selected</strong>{[["approve", "Approve"], ["defer", "Defer"], ["reject", "Reject"]].map(([d, l]) => <button key={d} className={`ops-button ${d === "approve" ? "primary" : ""}`} onClick={() => setConfirmAction({ kind: d, patches: shown.filter((p) => selected.has(p.id)) })}>{l}</button>)}</span>}
       </div>
       {shown.length ? <DataTable columns={[canWrite ? <input key="all" type="checkbox" aria-label="Select all shown patches" checked={shown.length > 0 && shown.every((p) => selected.has(p.id))} onChange={(e) => setSelected(e.target.checked ? new Set(shown.map((p) => p.id)) : new Set())} /> : "", "Patch", "Endpoint", "Severity", "Approval", "Status", ""]}>
         {shown.map((p) => <tr key={p.id} className={selected.has(p.id) ? "row-selected" : ""}>
           <td>{canWrite && <input type="checkbox" aria-label={`Select ${p.name}`} checked={selected.has(p.id)} onChange={(e) => { const n = new Set(selected); e.target.checked ? n.add(p.id) : n.delete(p.id); setSelected(n); }} />}</td>
-          <td><strong>{p.name}</strong><small>{p.category.replace("_", " ")}{p.available_version ? ` · ${p.current_version || "?"} → ${p.available_version}` : ""}</small></td>
+          <td><strong>#{p.id} · {p.name}</strong><small>{p.category.replace("_", " ")}{p.available_version ? ` · ${p.current_version || "?"} → ${p.available_version}` : ""}</small></td>
           <td>{host(p.device_id)}</td>
           <td><Status tone={sevTone(p.severity)}>{p.severity}</Status></td>
           <td><Status tone={approvalTone[p.approval] || "neutral"}>{p.approval}</Status></td>
           <td><Status tone={p.status === "installed" ? "good" : p.status === "failed" ? "bad" : p.status === "deploying" ? "warn" : "neutral"}>{p.status}</Status></td>
-          <td>{canWrite && ["pending", "failed"].includes(p.status) && p.approval !== "rejected" && <button className="ops-link" onClick={() => act(() => api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }), (r) => `Deployment queued as run #${r.run_id}. Status changes when the agent reports back.`)}>Deploy now</button>}</td>
+          <td>{canWrite && ["pending", "failed"].includes(p.status) && p.approval !== "rejected" && (
+            p.approval === "approved"
+              ? <button className="ops-link" onClick={() => setConfirmAction({ kind: "deploy", patch: p })}>Deploy now</button>
+              : <button className="ops-link" onClick={() => setConfirmAction({ kind: "approve", patches: [p] })}>Approve</button>
+          )}</td>
         </tr>)}
       </DataTable> : <Empty title={patches.length ? "Nothing in this view" : "No patches reported yet"}>{patches.length ? "Try another filter." : "Run a patch scan from a device's Patches tab, or register patches below."}</Empty>}
+      {confirmAction && <PatchConfirmDialog
+        action={confirmAction.kind}
+        patches={confirmAction.kind === "deploy" ? [confirmAction.patch] : confirmAction.patches}
+        devices={devices}
+        onConfirm={runConfirmedAction}
+        onClose={() => setConfirmAction(null)}
+      />}
     </div>
   );
 }

@@ -257,8 +257,14 @@ class Patch(Base):
     current_version: Mapped[str] = mapped_column(String(100), default="")
     available_version: Mapped[str] = mapped_column(String(100), default="")
     severity: Mapped[str] = mapped_column(String(20), default="moderate", index=True)  # critical | important | moderate | low
-    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | installed | failed | superseded
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | deploying | installed | failed | superseded
     approval: Mapped[str] = mapped_column(String(20), default="unreviewed", index=True)  # unreviewed | approved | rejected | deferred
+    approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    # Stated in the deploy confirmation so operators always know what happens on failure.
+    rollback_behavior: Mapped[str] = mapped_column(Text,
+        default="No automatic rollback. A failed install leaves the current package version in place; no automatic reboot is scheduled.",
+        server_default="No automatic rollback. A failed install leaves the current package version in place; no automatic reboot is scheduled.")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

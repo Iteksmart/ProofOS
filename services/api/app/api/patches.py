@@ -80,6 +80,17 @@ def register_patch(payload: PatchCreate, db: Session = Depends(get_db), user=Dep
     return p
 
 
+@router.patch("/{pid}/approve", response_model=PatchOut)
+def approve_patch(pid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Approve one patch. Idempotent: approving an approved patch changes nothing."""
+    p = db.query(Patch).filter(Patch.id == pid).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="patch not found")
+    _scope(user, p.org_id)
+    _require_admin(user)
+    return patching.approve(db, p, actor_of(user))
+
+
 @router.post("/{pid}/deploy")
 def deploy_patch(pid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Queue an OS-specific update; installation is confirmed only by the agent result."""
@@ -90,26 +101,17 @@ def deploy_patch(pid: int, db: Session = Depends(get_db), user=Depends(get_curre
     _require_admin(user)
     kill_switch.require_disengaged(db)
     dev = db.query(Device).filter(Device.id == p.device_id).first()
-    if p.status == "deploying":
-        raise HTTPException(status_code=409, detail="patch deployment is already in progress")
-    if p.approval == "rejected":
-        raise HTTPException(status_code=409, detail="this patch was rejected; reset its approval before deploying")
+    if not dev:
+        raise HTTPException(status_code=404, detail="device not found")
     try:
-        cmd = patching.deploy_command(dev, "never", [p])
+        # The approval gate lives in the service layer so no caller can bypass it.
+        run, cmd = patching.deploy_one(db, dev, p, actor_of(user))
+    except patching.PatchDeploymentError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
+        db.rollback()
         raise HTTPException(status_code=422, detail="this patch has no exact package id or KB number to install; rescan the endpoint") from exc
-    # Keep the patch-to-run relationship explicit in the script name.  The agent
-    # completion handler uses it to mark the patch installed or failed; queued
-    # work must never be presented as an installed patch.
-    script = Script(org_id=p.org_id, name=f"patch-deploy:{p.id}", body=cmd, version="1.0.0")
-    db.add(script)
-    db.flush()
-    run = ScriptRun(org_id=p.org_id, device_id=p.device_id, script_id=script.id, status="pending")
-    db.add(run)
-    p.status = "deploying"
-    db.commit()
-    db.refresh(p)
-    emit(db, "patch.deployment.queued", {"patch_id": p.id, "name": p.name, "run_id": run.id}, actor_of(user), {"org_id": p.org_id, "device_id": p.device_id}, {"reason": "patch deployment"})
     return {"patch_id": p.id, "status": p.status, "run_id": run.id, "command": cmd}
 
 
