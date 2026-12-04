@@ -220,6 +220,8 @@ export default function App() {
   const [proofTotal, setProofTotal] = useState(null);
   const [ackingAlerts, setAckingAlerts] = useState(() => new Set());
   const [devicePatchAction, setDevicePatchAction] = useState(null);
+  const [linkedTicketDraft, setLinkedTicketDraft] = useState(null);
+  useEffect(() => { if (view !== "tickets") setLinkedTicketDraft(null); }, [view]);
   const [automations, setAutomations] = useState([]);
   const [monitor, setMonitor] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -1546,7 +1548,7 @@ export default function App() {
                 {devicePanelTab === "overview" && <div className="grid grid-cols-3 gap-2 mb-3 text-xs">
                   {[['CPU', selDevice.cpu], ['Disk', selDevice.disk], ['Memory', selDevice.mem]].map(([label, value]) => <div key={label} className="rounded border border-slate-800 bg-slate-950 p-2"><div className="text-slate-500">{label}</div><div className={Number(value || 0) >= 90 ? "text-red-300 font-semibold" : "font-semibold"}>{deviceMetrics.length ? `${Number(value || 0).toFixed(0)}%` : "Not reported"}</div></div>)}
                 </div>}
-                {devicePanelTab === "overview" && <button className="mb-3 text-xs text-violet-300 hover:underline" onClick={() => { setNewTicket({ title: `${selDevice.hostname}: `, body: "", priority: "normal", device_id: String(selDevice.id) }); setSelDevice(null); setView("tickets"); }}>Create linked incident ticket</button>}
+                {devicePanelTab === "overview" && <button className="mb-3 text-xs text-violet-300 hover:underline" onClick={() => { setLinkedTicketDraft({ title: `${selDevice.hostname}: `, device_id: String(selDevice.id) }); setSelDevice(null); setView("tickets"); }}>Create linked incident ticket</button>}
                 {devicePanelTab === "patches" && <div className="mb-3">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <h3 className="text-xs text-slate-400">Patch posture</h3>
@@ -1556,6 +1558,7 @@ export default function App() {
                       return scan;
                     }, (j) => `Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`)}>Scan for patches</button>
                   </div>
+                  {selectedPatchSummary?.scan_reason === "previous_endpoint_state" && <p className="ops-note">The last patch scan ran before this boot or enrollment. Run a fresh scan to confirm which updates are needed. Previous findings and installation records are shown for reference.</p>}
                   {devicePatches.length === 0 ? <p className="text-sm text-slate-500">{latestScanClear
                     ? "The latest scan reported no pending patches."
                     : selectedPatchSummary?.pending > 0 || selectedPatchSummary?.deploying > 0
@@ -1659,7 +1662,7 @@ export default function App() {
         )}
 
         {view === "tickets" && <TicketsPage key={orgId} api={api} orgId={orgId} tickets={tickets} devices={devices} customers={customers} claims={claims}
-          runAction={runAction} load={load} selTicket={selTicket} setSelTicket={setSelTicket}
+          runAction={runAction} load={load} initialDraft={linkedTicketDraft} selTicket={selTicket} setSelTicket={setSelTicket}
           openTicket={openTicket} updateTicket={updateTicket} comments={comments} commentText={commentText} setCommentText={setCommentText}
           commentPublic={commentPublic} setCommentPublic={setCommentPublic} addComment={addComment} />}
 

@@ -19,11 +19,11 @@ const labelFor = (value) => value[0].toUpperCase() + value.slice(1);
 
 export function TicketsPage(props) {
   const { api, orgId, tickets, devices, customers, claims, runAction, load,
-    selTicket, setSelTicket, openTicket, updateTicket,
+    initialDraft, selTicket, setSelTicket, openTicket, updateTicket,
     comments, commentText, setCommentText, commentPublic, setCommentPublic, addComment } = props;
   const [filter, setFilter] = useState("active");
   const [search, setSearch] = useState("");
-  const [newTicket, setNewTicket] = useState(BLANK_TICKET);
+  const [newTicket, setNewTicket] = useState(() => ({ ...BLANK_TICKET, ...initialDraft }));
   const [formOpen, setFormOpen] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formOptions, setFormOptions] = useState(null);

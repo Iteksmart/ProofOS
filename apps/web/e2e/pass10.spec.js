@@ -99,6 +99,9 @@ test("ticket form can cancel without a write and saves the customer, owner and c
   expect(person.ok()).toBeTruthy();
   const customer = await request.post(`${API}/v1/customers`, { headers, data: { name: "Pass 10 Customer" } });
   expect(customer.ok()).toBeTruthy();
+  const endpoint = await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname: "Linked ticket pilot" } });
+  expect(endpoint.ok()).toBeTruthy();
+  const endpointId = (await endpoint.json()).id;
 
   await page.goto("/");
   await nav(page, "Tickets").click();
@@ -123,4 +126,13 @@ test("ticket form can cancel without a write and saves the customer, owner and c
   await expect(detail.getByLabel("Owner")).toHaveValue(owner);
   await expect(detail.getByLabel("Category")).toHaveValue("network");
   await expect(detail.getByLabel("Customer").locator("option:checked")).toHaveText("Pass 10 Customer");
+
+  await nav(page, "Devices").click();
+  await page.getByRole("button", { name: /Linked ticket pilot Endpoint/ }).click();
+  await page.getByRole("button", { name: "Create linked incident ticket" }).click();
+  await expect(form.getByLabel("Title")).toHaveValue("Linked ticket pilot: ");
+  await expect(form.getByLabel("Linked device")).toHaveValue(String(endpointId));
+  await form.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(await (await request.get(`${API}/v1/tickets?org_id=${orgId}`, { headers })).json()).toHaveLength(1);
 });

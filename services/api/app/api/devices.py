@@ -135,6 +135,13 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
     drift = {"added": len(current - previous), "removed": len(previous - current)} if old.get("software_status") == "complete" and payload.software_status == "complete" else None
     snap.payload = payload.model_dump_json()
     snap.collected_at = datetime.now(timezone.utc)
+    try:
+        boot = _utc(datetime.fromisoformat(payload.hardware.boot_time))
+    except ValueError:
+        boot = None
+    previous_boundary = _utc(dev.patch_scan_valid_after)
+    if boot and boot <= snap.collected_at and (previous_boundary is None or boot > previous_boundary):
+        dev.patch_scan_valid_after = boot
     from app.services.cmdb_sync import sync as sync_cmdb
 
     db.flush()  # The CMDB reads the pending snapshot through a separate query.
@@ -291,13 +298,14 @@ def rotate_secret(device_id: int, db: Session = Depends(get_db), user=Depends(ge
 
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
-    dev = db.query(Device).filter(Device.id == device_id).first()
+    dev = db.query(Device).filter(Device.id == device_id).with_for_update().first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
     _scope_check(db, user, dev.org_id)
     secret = _secrets.token_urlsafe(24)
     dev.secret_hash = hashlib.sha256(secret.encode()).hexdigest()
-    affected = interrupt_scans(db, dev.org_id, dev.id, before=datetime.now(timezone.utc), reason=REENROLLED_REASON)
+    dev.patch_scan_valid_after = datetime.now(timezone.utc)
+    affected = interrupt_scans(db, dev.org_id, dev.id, before=dev.patch_scan_valid_after, reason=REENROLLED_REASON)
     emit(db, "device.secret.rotated", {"device_id": dev.id, "interrupted_patch_scans": affected},
          actor_of(user), {"org_id": dev.org_id, "device_id": dev.id}, {"reason": "re-enrollment"})
     return {"device_id": dev.id, "device_secret": secret}

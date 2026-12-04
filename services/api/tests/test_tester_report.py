@@ -44,6 +44,52 @@ def test_patch_compliance_requires_fresh_successful_inventory(auth_client):
     assert coverage["compliance_rate"] == 0
 
 
+def test_reenrollment_requires_a_patch_scan_on_the_current_agent(auth_client):
+    c, org_id, _ = auth_client
+    dev, agent = endpoint(c, org_id)
+    device_id = dev["id"]
+    heartbeat = f"/v1/devices/{device_id}/heartbeat"
+    assert c.post(heartbeat, headers=agent, json={"agent_version": "2.6.6"}).status_code == 200
+
+    def scan_with(headers, output):
+        run = c.post(f"/v1/patches/scan?org_id={org_id}&device_id={device_id}")
+        assert run.status_code == 200, run.text
+        run_id = run.json()["run_id"]
+        assert c.post(f"/v1/agent/runs/{run_id}/start", headers=headers).status_code == 200
+        completed = c.post(f"/v1/scripts/runs/{run_id}/complete", headers=headers,
+                           json={"exit_code": 0, "output": output + "\n" + patch_scan.COMPLETE_MARKER})
+        assert completed.status_code == 200, completed.text
+        return run_id
+
+    report = lambda: c.get("/v1/patching/compliance").json()
+    previous_run = scan_with(agent, "Listing... Done")
+    assert report()["compliance_rate"] == 1.0
+
+    rotation = c.post(f"/v1/devices/{device_id}/rotate-secret")
+    assert rotation.status_code == 200
+    new_agent = {"X-Agent-Token": rotation.json()["device_secret"]}
+    assert c.post(heartbeat, headers=new_agent, json={"agent_version": "2.6.6"}).status_code == 200
+    after_rotation = report()
+    assert after_rotation["assessed_devices"] == 0 and after_rotation["compliance_rate"] is None
+    assert after_rotation["devices"][0]["scan_run_id"] == previous_run
+    assert after_rotation["devices"][0]["scan_reason"] == "previous_endpoint_state"
+    assert c.get(f"/v1/scripts/runs/{previous_run}/evidence").json()["signed_result_matches"]
+
+    current_run = scan_with(new_agent, "zip/noble-security 3.0-13ubuntu0.3 amd64 [upgradable from: 3.0-13ubuntu0.2]")
+    current = report()
+    assert current["compliance_rate"] == 0 and current["pending_patches"] == 1
+    assert current["devices"][0]["scan_run_id"] == current_run
+    assert current["devices"][0]["scan_state"] == "assessed" and current["devices"][0]["scan_reason"] is None
+
+    rebooted_at = dt.datetime.now(dt.timezone.utc).isoformat()
+    inventory = f"/v1/devices/{device_id}/inventory"
+    assert c.post(inventory, headers=new_agent, json={"hardware": {"boot_time": rebooted_at}}).status_code == 200
+    assert report()["assessed_devices"] == 0
+    # An old or incomplete snapshot cannot restore a scan from before that boot.
+    assert c.post(inventory, headers=new_agent, json={"hardware": {"boot_time": ""}}).status_code == 200
+    assert report()["devices"][0]["scan_reason"] == "previous_endpoint_state"
+
+
 def test_storage_counts_btrfs_backing_capacity_once():
     disks = [{"device": f"/dev/vda1[{sub}]", "mountpoint": mount, "filesystem": "btrfs", "total_bytes": 150 << 30, "free_bytes": 148 << 30}
         for sub, mount in [("/@", "/"), ("/@home", "/home"), ("/@logs", "/var/log"), ("/@home", "/home")]]

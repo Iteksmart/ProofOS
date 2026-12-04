@@ -331,11 +331,15 @@ def compliance(db: Session, org_id: int) -> dict:
     by_id = {d.id: d for d in devices}
     assessed = 0
     now = dt.datetime.now(dt.timezone.utc)
+    oldest_fresh_scan = now - dt.timedelta(hours=24)
     for row in rows:
-        scan = scans.get(row["device_id"])
+        device_id = row["device_id"]
+        scan = scans.get(device_id)
         finished = bool(scan and scan.status == "completed" and scan.completed_at and scan.exit_code == 0)
-        fresh = bool(finished and authoritative(scan.output or "") and
-            now - _utc(scan.completed_at) < dt.timedelta(hours=24) and by_id[row["device_id"]].agent_version)
+        valid_after = _utc(by_id[device_id].patch_scan_valid_after)
+        earlier_scan = bool(scan and valid_after and _utc(scan.started_at or scan.created_at) < valid_after)
+        fresh = bool(finished and not earlier_scan and authoritative(scan.output or "") and
+            _utc(scan.completed_at) > oldest_fresh_scan and by_id[device_id].agent_version)
         state = "unverified"
         if fresh:
             state = "assessed"
@@ -343,9 +347,10 @@ def compliance(db: Session, org_id: int) -> dict:
             state = "queued"
         elif scan and scan.status in {"running", "cancelling"}:
             state = "running"
-        elif finished and PARTIAL_MARKER in (scan.output or "").splitlines():
+        elif finished and not earlier_scan and PARTIAL_MARKER in (scan.output or "").splitlines():
             state = "partial"
         row["scan_state"] = state
+        row["scan_reason"] = "previous_endpoint_state" if earlier_scan and state == "unverified" else None
         row["scan_run_id"] = scan.id if scan else None
         row["last_scan"] = _utc(scan.completed_at).isoformat() if scan and scan.completed_at else None
         assessed += int(fresh)

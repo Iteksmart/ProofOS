@@ -55,6 +55,7 @@ class Device(Base):
     mem: Mapped[float] = mapped_column(Float, default=0.0)
     last_seen: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     agent_version: Mapped[str] = mapped_column(String(50), default="")
+    patch_scan_valid_after: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     secret_hash: Mapped[str] = mapped_column(String(64), default="")
     agent_locked: Mapped[bool] = mapped_column(Boolean, default=False)  # local lockdown reported by the agent
     agent_spooled: Mapped[int] = mapped_column(Integer, default=0)  # results waiting on the endpoint
