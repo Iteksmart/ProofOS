@@ -11,8 +11,9 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   await request.post(`${API}/v1/auth/users`, { headers, data: { org_id: auth.org.id, email: "plans-operator@e2e-test.dev", password: "a-long-test-password", role: "admin" } });
   const op = await (await request.post(`${API}/v1/auth/login`, { data: { email: "plans-operator@e2e-test.dev", password: "a-long-test-password" } })).json();
   const put = await request.put(`${API}/v1/plans/current`, { headers: { Authorization: `Bearer ${op.access_token}` }, data: { plan: "community", reason: "e2e" } });
-  expect(put.ok(), `${put.status()} ${await put.text()} login=${JSON.stringify(op).slice(0, 120)}`).toBeTruthy();
-  for (let i = 0; i < 24; i++) await request.post(`${API}/v1/devices`, { headers, data: { org_id: auth.org.id, hostname: `free-${i}`, os: "Windows 11" } });
+  expect(put.ok(), `${put.status()} ${await put.text()}`).toBeTruthy();
+  const firstEndpoint = await (await request.post(`${API}/v1/devices`, { headers, data: { org_id: auth.org.id, hostname: "free-0", os: "Windows 11" } })).json();
+  for (let i = 1; i < 24; i++) await request.post(`${API}/v1/devices`, { headers, data: { org_id: auth.org.id, hostname: `free-${i}`, os: "Windows 11" } });
 
   await page.goto("/");
   await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); }, auth);
@@ -40,7 +41,18 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   expect(conn.ok()).toBeTruthy();
   await page.getByRole("button", { name: "Overview", exact: true }).filter({ visible: true }).first().click();
   await expect(page.locator(".setup-steps li.done", { hasText: "Connect alerts and data" })).toBeVisible();
-  await expect(page.getByText("2 of 4 done.", { exact: false })).toBeVisible();
+  await expect(page.getByText("2 of 5 done.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Hide guide", exact: true }).click();
+  expect((await request.post(`${API}/v1/devices/${firstEndpoint.id}/heartbeat`, { headers: { "X-Agent-Token": firstEndpoint.device_secret }, data: { agent_version: "2.6.4" } })).ok()).toBeTruthy();
+  expect((await request.post(`${API}/v1/monitor/definitions`, { headers, data: { name: "Pilot ping", kind: "ping", host: "127.0.0.1" } })).ok()).toBeTruthy();
+  expect((await request.post(`${API}/v1/tickets`, { headers, data: { org_id: auth.org.id, title: "Pilot ticket" } })).ok()).toBeTruthy();
+  await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
+  await page.getByRole("button", { name: "Onboarding", exact: true }).filter({ visible: true }).first().click();
+  const guide = page.getByRole("region", { name: "Setup guide" });
+  await expect(guide).toContainText("Workspace setup complete");
+  await expect(guide).toContainText("5 of 5 done");
+  await expect(guide.getByText("Invite a teammate", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Init checklist", exact: true })).toHaveCount(0);
   for (const name of ["Time", "Dashboards", "Access", "Audit"]) {
     await page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
     await expect(page.getByRole("region", { name: "Plan required" })).toBeVisible();

@@ -36,7 +36,7 @@ const DEVICE_ACTIONS = {
   rotate: { title: "Rotate agent secret", pending: "Rotating secret…" },
   delete: { title: "Delete device", pending: "Deleting device…" },
 };
-const VIEW_FEATURES = { customers: "psa", billing: "psa", changes: "psa", time: "psa", onboarding: "psa", consulting: "psa", access: "security", posture: "security", enclaves: "security", telemetry: "telemetry", dashboards: "telemetry", reports: "compliance", audit: "compliance" };
+const VIEW_FEATURES = { customers: "psa", billing: "psa", changes: "psa", time: "psa", consulting: "psa", access: "security", posture: "security", enclaves: "security", telemetry: "telemetry", dashboards: "telemetry", reports: "compliance", audit: "compliance" };
 
 function PatchCount({ summary, unavailable }) {
   if (!summary) return <span className="text-slate-500">{unavailable ? "Unavailable" : "Checking…"}</span>;
@@ -209,6 +209,8 @@ export default function App() {
   const [devices, setDevices] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [proofs, setProofs] = useState([]);
+  const [proofTotal, setProofTotal] = useState(null);
+  const [ackingAlertId, setAckingAlertId] = useState(null);
   const [devicePatchAction, setDevicePatchAction] = useState(null);
   const [automations, setAutomations] = useState([]);
   const [monitor, setMonitor] = useState([]);
@@ -217,6 +219,8 @@ export default function App() {
   const [runs, setRuns] = useState([]);
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
+  const [unavailableWorkspaceData, setUnavailableWorkspaceData] = useState([]);
+  const workspaceLoad = useRef(0);
   const [plan, setPlan] = useState(null);
   const [planError, setPlanError] = useState("");
   useEffect(() => { setErr(""); setNotice(""); }, [view]);
@@ -317,9 +321,8 @@ export default function App() {
   const [newEntry, setNewEntry] = useState({ minutes: "", notes: "", billable: true });
   const [anomalies, setAnomalies] = useState([]);
   const [dashMode, setDashMode] = useState("operations");
-  const [itsStatus, setItsStatus] = useState(null);
-  const [itsTools, setItsTools] = useState(null);
-  const [itsChain, setItsChain] = useState([]);
+  const [itsPanels, setItsPanels] = useState({});
+  const [itsRefresh, setItsRefresh] = useState(0);
   const [vms, setVms] = useState([]);
   const [newVm, setNewVm] = useState({ name: "", host_id: "", hypervisor: "hyper-v", vcpu: "", memory_mb: "" });
   const [remoteSession, setRemoteSession] = useState(null);
@@ -343,44 +346,44 @@ export default function App() {
 
   const load = useCallback(async () => {
     if (!authToken) return;
+    const request = ++workspaceLoad.current;
     setLoading(true);
-    setErr("");
-    try {
-      const [d, t, p, a, m, al, s, ap, u, au, k, an] = await Promise.all([
-        api(`/v1/devices?org_id=${orgId}`),
-        api(`/v1/tickets?org_id=${orgId}`),
-        api(`/v1/proof`),
-        api(`/v1/automations?org_id=${orgId}`),
-        api(`/v1/monitor?org_id=${orgId}`),
-        api(`/v1/monitor/alerts?org_id=${orgId}`),
-        api(`/v1/scripts?org_id=${orgId}`).catch(() => []),
-        api(`/v1/approvals?org_id=${orgId}`).catch(() => []),
-        api(`/v1/auth/users?org_id=${orgId}`).catch(() => []),
-        api(`/v1/audits?org_id=${orgId}`).catch(() => []),
-        api(`/v1/ops/kill-switch`).catch(() => ({ engaged: false })),
-        api(`/v1/analytics/anomalies?org_id=${orgId}`).catch(() => []),
-      ]);
-      setDevices(Array.isArray(d) ? d : []);
-      setTickets(Array.isArray(t) ? t : []);
-      setProofs(Array.isArray(p) ? p : []);
-      setAutomations(Array.isArray(a) ? a : []);
-      setMonitor(Array.isArray(m) ? m : []);
-      setAlerts(Array.isArray(al) ? al : []);
-      setScripts(Array.isArray(s) ? s : []);
-      setApprovals(Array.isArray(ap) ? ap : []);
-      setUsers(Array.isArray(u) ? u : []);
-      setAudits(Array.isArray(au) ? au : []);
-      setKillSwitch(k);
-      setAnomalies(Array.isArray(an) ? an : []);
-    } catch (e) {
-      setErr(e.message);
-    } finally {
-      setLoading(false);
+    const lists = [
+      ["devices", "Devices", `/v1/devices?org_id=${orgId}`, setDevices],
+      ["tickets", "Tickets", `/v1/tickets?org_id=${orgId}`, setTickets],
+      ["proof", "Proof records", "/v1/proof", setProofs],
+      ["automations", "Automations", `/v1/automations?org_id=${orgId}`, setAutomations],
+      ["monitor", "Monitors", `/v1/monitor?org_id=${orgId}`, setMonitor],
+      ["monitor", "Alerts", `/v1/monitor/alerts?org_id=${orgId}`, setAlerts],
+      [null, "", `/v1/scripts?org_id=${orgId}`, setScripts],
+      [null, "", `/v1/approvals?org_id=${orgId}`, setApprovals],
+      [null, "", `/v1/auth/users?org_id=${orgId}`, setUsers],
+      [null, "", `/v1/audits?org_id=${orgId}`, setAudits],
+      [null, "", `/v1/analytics/anomalies?org_id=${orgId}`, setAnomalies],
+    ];
+    const results = await Promise.allSettled([
+      ...lists.map(([, , path]) => api(path)), api("/v1/ops/kill-switch"), api("/v1/proof/count"),
+    ]);
+    if (request !== workspaceLoad.current) return;
+    const unavailable = [];
+    lists.forEach(([view, label, , setList], index) => {
+      const result = results[index];
+      if (result.status === "fulfilled" && Array.isArray(result.value)) setList(result.value);
+      else if (view) unavailable.push({ view, label });
+    });
+    const killSwitchResult = results[lists.length];
+    if (killSwitchResult.status === "fulfilled") setKillSwitch(killSwitchResult.value);
+    const proofCountResult = results[lists.length + 1];
+    if (proofCountResult.status === "fulfilled" && typeof proofCountResult.value?.total_records === "number") {
+      setProofTotal(proofCountResult.value.total_records);
     }
+    setUnavailableWorkspaceData(unavailable);
+    setLoading(false);
   }, [authToken, orgId]);
 
   useEffect(() => {
     load();
+    return () => { workspaceLoad.current += 1; };
   }, [load]);
   useEffect(() => {
     if (!authToken) return;
@@ -882,31 +885,29 @@ export default function App() {
       setEnclaves(e); setEnclavePolicies(p);
     } catch { setEnclaves([]); setEnclavePolicies([]); }
   }
-  async function loadIts() {
-    try {
-      const [s, t, c] = await Promise.all([
-        api(`/v1/itechsmart/status`),
-        api(`/v1/itechsmart/tools`),
-        api(`/v1/itechsmart/chain`),
-      ]);
-      setItsStatus(s);
-      setItsTools(t);
-      setItsChain(Array.isArray(c.receipts) ? c.receipts : []);
-    } catch { setItsStatus(null); setItsTools(null); setItsChain([]); }
-  }
+  useEffect(() => {
+    if (!authToken || view !== "itechsmart") return;
+    let active = true;
+    setItsPanels({});
+    for (const panel of ["status", "tools", "chain"]) {
+      api(`/v1/itechsmart/${panel}`)
+        .then((data) => { if (active) setItsPanels((current) => ({ ...current, [panel]: data })); })
+        .catch(() => { if (active) setItsPanels((current) => ({ ...current, [panel]: null })); });
+    }
+    return () => { active = false; };
+  }, [authToken, orgId, view, itsRefresh]);
   async function loadVms() { try { setVms(await api(`/v1/vms?org_id=${orgId}`)); } catch { setVms([]); } }
 
   useEffect(() => {
     if (VIEW_FEATURES[view] && (!plan || !plan.features[VIEW_FEATURES[view]])) return;
     if (view === "audit") loadAudits();
-    if (view === "onboarding") loadOnboarding();
+    if (view === "onboarding" && plan?.features.psa) loadOnboarding();
     if (view === "consulting") loadConsulting();
     if (view === "cmdb") loadCmdb();
     if (view === "knowledge") loadKb();
     if (view === "vault") loadVault();
     if (view === "time") loadTime();
     if (view === "analytics") loadAnomalies();
-    if (view === "itechsmart") loadIts();
     if (view === "vms") loadVms();
     if (view === "patches") loadPatches();
     if (["devices", "tickets", "patches", "customers"].includes(view)) loadCustomers();
@@ -1016,6 +1017,8 @@ export default function App() {
     bucket[a.severity === "critical" ? "critical" : "warning"] += 1;
   });
   const patchReport = devicePatchReport?.orgId === orgId ? devicePatchReport : null;
+  const staleWorkspaceLabels = unavailableWorkspaceData
+    .filter((entry) => view === "dash" || entry.view === view).map((entry) => entry.label);
   const patchesByDevice = patchReport?.byDevice;
   const selectedPatchSummary = patchesByDevice?.get(selDevice?.id);
   const latestScanClear = selectedPatchSummary?.scan_state === "assessed"
@@ -1040,7 +1043,7 @@ export default function App() {
 
   const nav = [
     ["dash", "Overview"], ["analytics", "Analytics"], ["devices", "Devices"], ["agents", "Agents"], ["tickets", "Tickets"],
-    ["monitor", "Monitor"], ["scripts", "Scripts"], ["automations", "Automations"],
+    ["monitor", "Monitor"], ["alerts", "Alerts"], ["scripts", "Scripts"], ["automations", "Automations"],
     ["proof", "Proof"], ["ai", "AI Copilot"], ["admin", "Admin"],
     ["cmdb", "CMDB"], ["customers", "Customers"], ["billing", "Billing"], ["knowledge", "Knowledge"], ["vault", "Vault"], ["changes", "Changes"], ["time", "Time"],
     ["vms", "VMs"], ["patches", "Patches"], ["vulnerabilities", "Vulnerabilities"], ["posture", "Posture"], ["enclaves", "Workspaces"], ["itechsmart", "iTechSmart"],
@@ -1053,13 +1056,13 @@ export default function App() {
   ];
   const navGroups = [
     { label: "Workspace", ids: ["dash", "vybe", "reports", "analytics"] },
-    { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "continuum", "power", "inventory", "monitor", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
+    { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "continuum", "power", "inventory", "monitor", "alerts", "topology", "telemetry", "dashboards", "tickets", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "audit", "access", "accessmap", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart", "sales"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
   // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
-  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
+  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "alerts", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
     "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe", "continuum", "power"]);
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
@@ -1073,6 +1076,7 @@ export default function App() {
     devices: "A single place to inspect health, understand an endpoint, and act with confidence.",
     tickets: "Keep service work moving with ownership, endpoint context, and visible response targets.",
     monitor: "Investigate availability and acknowledge the signals that need your attention.",
+    alerts: "Acknowledge active alerts from monitors, thresholds, and offline endpoints.",
     scripts: "Build repeatable operations. Inspect execution results before you call the work complete.",
     automations: "Connect detection to action with clear controls over autonomy and approval.",
     proof: "Inspect the signed evidence behind your operations and verify the chain.",
@@ -1188,6 +1192,7 @@ export default function App() {
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
         <UpgradeDialog api={api} canWrite={canWrite} />
+        {staleWorkspaceLabels.length > 0 && <p role="status" className="ops-note">Could not refresh {staleWorkspaceLabels.join(", ")}. This view may show earlier data.</p>}
         {VIEW_FEATURES[view] && !plan ? <p role="status">{planError || "Checking workspace plan…"}</p> : VIEW_FEATURES[view] && !plan.features[VIEW_FEATURES[view]] ? <section className="card ops-section" aria-label="Plan required"><h1>{activeLabel}</h1><p className="ops-muted">{activeLabel} requires the {["telemetry", "compliance"].includes(VIEW_FEATURES[view]) ? "Assured" : "Professional"} plan. This workspace is on {plan.name}.</p><button className="ops-button primary" onClick={() => setView("admin")}>Review plans in Admin</button></section> : <>
         {!["dash", "inventory", "integrations", "reports", "topology", "telemetry", "access", "customers", "billing", "vulnerabilities", "agents", "proof", "posture", "changes", "dashboards", "tickets", "admin", "software", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe", "malerts", "mapprovals", "continuum", "power"].includes(view) && <div className="workspace-page-title"><div><p className="ops-eyebrow">{activeGroup}</p><h1>{activeLabel === "Devices" ? "Your endpoint workspace" : activeLabel}</h1><p>{pageDescriptions[view] || `Manage ${activeLabel.toLowerCase()} across your operations workspace.`}</p></div>{view === "devices" && <button className="ops-button" onClick={() => setView("inventory")}>Explore inventory <span aria-hidden="true">↗</span></button>}</div>}
         {view === "inventory" && <InventoryPage api={api} orgId={orgId} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
@@ -1215,16 +1220,16 @@ export default function App() {
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
         {(view === "dash" || view === "devices") && <UsageBanner api={api} devices={devices} />}
-        {view === "dash" && canWrite && <SetupGuide api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} users={users} onNavigate={setView} />}
+        {view === "dash" && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} />}
         {view === "dash" && (
           <>
-            <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus"><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{alerts.filter((a) => !a.acked).length + approvals.filter((a) => a.status === "pending").length}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("monitor")}><span>Open alerts</span><strong>{alerts.filter((a) => !a.acked).length} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Awaiting approval</span><strong>{approvals.filter((a) => a.status === "pending").length} <small>↗</small></strong></button></div></div></section>
+            <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus"><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{alerts.filter((a) => !a.acked).length + approvals.filter((a) => a.status === "pending").length}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{alerts.filter((a) => !a.acked).length} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{approvals.filter((a) => a.status === "pending").length} <small>↗</small></strong></button></div></div></section>
             <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
               <Stat label="Devices" value={devices.length} sub={`${offline.length} offline`} />
               <Stat label="Open tickets" value={openTickets.length} sub={`${tickets.length} total`} />
-              <Stat label="Proof records" value={proofs.length} sub="hash-chained" />
+              <Stat label="Proof records" value={proofTotal ?? proofs.length} sub="hash-chained" />
               <Stat label="Alerts" value={alerts.filter((a) => !a.acked).length} sub="unacked" />
-              <Stat label="Approvals" value={approvals.filter((a) => a.status === "pending").length} sub="human-gated" />
+              <Stat label="Action approvals" value={approvals.filter((a) => a.status === "pending").length} sub="human-gated" />
               <Stat label="Audit score" value={audits[0] ? audits[0].score : "—"} sub={audits[0] ? `#${audits[0].id} ${audits[0].kind}` : "run an audit"} />
             </section>
 
@@ -1248,7 +1253,7 @@ export default function App() {
               <div className="card p-4">
                 <h2 className="font-semibold mb-2">Executive summary</h2>
                 <p className="text-sm text-slate-300">
-                  {devices.length} managed devices · {tickets.length} tickets · {proofs.length} proof records · {users.length} users.
+                  {devices.length} managed devices · {tickets.length} tickets · {proofTotal ?? proofs.length} proof records · {users.length} users.
                   Latest audit: {audits[0] ? `${audits[0].kind} score ${audits[0].score}/100` : "not run yet"}.
                   {alerts.filter((a) => !a.acked).length} open alerts · {approvals.filter((a) => a.status === "pending").length} pending approvals.
                 </p>
@@ -1437,7 +1442,7 @@ export default function App() {
                 </div>}
                 <div className="device-status-strip">
                   <div><span>Open alerts</span><strong>{alertsByDevice[selDevice.id] ? <span className="alert-counts"><span className="critical">{alertsByDevice[selDevice.id].critical} critical</span><span className="warning">{alertsByDevice[selDevice.id].warning} warning</span></span> : "None"}</strong></div>
-                  <div><span>Last seen</span><strong title={fmtWhen(selDevice.last_seen)}>{selDevice.agent_version ? relative(selDevice.last_seen) : "Never"}</strong></div>
+                  <div><span>Last seen</span><strong title={fmtWhen(selDevice.last_seen)}>{selDevice.last_seen ? relative(selDevice.last_seen) : "Never"}</strong></div>
                   <div><span>Pending patches</span><strong><PatchCount summary={selectedPatchSummary} unavailable={patchReport?.unavailable} /></strong></div>
                   <div><span>Agent</span><strong>{selDevice.agent_version || "Not installed"}</strong></div>
                   <div><span>Reboot</span><strong className={selDevice.reboot_required ? "text-warn" : ""}>{selDevice.reboot_required ? "Required" : "Not required"}</strong></div>
@@ -1459,7 +1464,7 @@ export default function App() {
                   <div><span className="text-slate-500">OS</span><div>{selDevice.os || "—"}</div></div>
                   <div><span className="text-slate-500">IP</span><div>{selDevice.ip || "—"}</div></div>
                   <div><span className="text-slate-500">Status</span><div><HealthPill status={deviceStatus(selDevice)} /></div></div>
-                  <div><span className="text-slate-500">Last seen</span><div className="text-xs">{selDevice.agent_version ? `${fmtWhen(selDevice.last_seen)} (${relative(selDevice.last_seen)})` : "Never — no agent yet"}</div></div>
+                  <div><span className="text-slate-500">Last seen</span><div className="text-xs">{selDevice.last_seen ? `${fmtWhen(selDevice.last_seen)} (${relative(selDevice.last_seen)})` : "Never — no agent yet"}</div></div>
                 </div>
                 {(devicePanelTab === "overview" || devicePanelTab === "monitoring") && <TelemetryChart metrics={deviceMetrics} />}
                 {devicePanelTab === "monitoring" && <div className="mb-3">
@@ -1590,7 +1595,7 @@ export default function App() {
           commentPublic={commentPublic} setCommentPublic={setCommentPublic} addComment={addComment} />}
 
         {view === "monitor" && <MonitorsPanel api={api} devices={devices} canWrite={canWrite} />}
-        {view === "monitor" && (
+        {(view === "monitor" || view === "alerts") && (
           <>
             <section className="card ops-section" aria-label="Open alerts">
               <div className="ops-toolbar"><h2 className="ops-section-title">Open alerts</h2>
@@ -1603,11 +1608,26 @@ export default function App() {
                       <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}</small></td>
                       <td>{devices.find((d) => d.id === a.device_id)?.hostname || "—"}</td>
                       <td><small title={fmtWhen(a.last_seen_at || a.created_at)}>{relative(a.last_seen_at || a.created_at)}</small></td>
-                      <td><button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" }); load(); }, "Alert acknowledged.")}>Acknowledge</button></td>
+                      <td><button className="ops-link" disabled={ackingAlertId === a.id} onClick={async () => {
+                        setAckingAlertId(a.id);
+                        try {
+                          await runAction(async () => {
+                            await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" });
+                            setAlerts((prev) => prev.map((row) => (row.id === a.id ? { ...row, acked: true } : row)));
+                            await load();
+                          }, "Alert acknowledged.");
+                        } finally {
+                          setAckingAlertId(null);
+                        }
+                      }}>{ackingAlertId === a.id ? "Acknowledging…" : "Acknowledge"}</button></td>
                     </tr>
                   ))}
                 </Table>}
             </section>
+          </>
+        )}
+        {view === "monitor" && (
+          <>
             <ThresholdsPanel api={api} canWrite={canWrite} />
             {anomalies.length > 0 && <section className="card ops-section" aria-label="Anomalies">
               <h2 className="ops-section-title">Unusual behaviour</h2>
@@ -1857,6 +1877,9 @@ export default function App() {
 
         {view === "onboarding" && (
           <>
+            <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} standalone />
+            {plan && !plan.features.psa && <p className="ops-note">The client onboarding checklist is available on Professional. You can complete the workspace setup above on {plan.name}.</p>}
+            {plan?.features.psa && <>
             <div className="card form-row ops-toolbar">
               <div><h2 className="ops-section-title">Client onboarding</h2><p className="ops-muted">A standard checklist for bringing a new client on board. Tick steps as you go.</p></div>
               <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/onboarding/init?org_id=${orgId}`, { method: "POST", body: "{}" }); loadOnboarding(); }, "Onboarding checklist initialized.")}>Init checklist</button>
@@ -1873,6 +1896,7 @@ export default function App() {
               ))}
               {steps.length === 0 && <p className="px-4 py-3 text-sm text-slate-500">No checklist yet — click "Init checklist".</p>}
             </div>
+            </>}
           </>
         )}
 
@@ -2019,8 +2043,9 @@ export default function App() {
         )}
         {view === "itechsmart" && (
           <>
+            <div className="ops-toolbar"><h2 className="ops-section-title">Service health</h2><button className="ops-button" onClick={() => setItsRefresh((n) => n + 1)}>Refresh services</button></div>
             <section className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {itsStatus && Object.entries(itsStatus).map(([k, v]) => (
+              {itsPanels.status && Object.entries(itsPanels.status).map(([k, v]) => (
                 <div key={k} className="card p-4">
                   <p className="text-xs uppercase tracking-wide text-slate-400">{k.replace("_", " ")}</p>
                   <div className="mt-1"><HealthPill status={v.ok ? "online" : "offline"} /></div>
@@ -2028,28 +2053,28 @@ export default function App() {
                 </div>
               ))}
             </section>
-            {itsStatus === null && <p className="text-sm text-slate-500">iTechSmart services not reachable — check ITECHSMART_* URLs in .env.</p>}
+            {!itsPanels.status && <p role="status" className="ops-muted">{itsPanels.status === null ? "Service health is unavailable." : "Checking service health…"}</p>}
 
             <div className="grid md:grid-cols-2 gap-4">
               <div className="card p-4">
-                <h2 className="font-semibold mb-2">MCP tools ({itsTools?.count || 0})</h2>
-                {itsTools?.tools?.slice(0, 12).map((t) => <div key={t} className="text-xs py-0.5 font-mono">{t}</div>)}
-                {(!itsTools || !itsTools.tools?.length) && <p className="text-sm text-slate-500">No tools loaded.</p>}
+                <h2 className="font-semibold mb-2">MCP tools{itsPanels.tools ? ` (${itsPanels.tools.count})` : ""}</h2>
+                {itsPanels.tools?.tools?.slice(0, 12).map((t) => <div key={t} className="text-xs py-0.5 font-mono">{t}</div>)}
+                {!itsPanels.tools?.tools?.length && <p role="status" className="ops-muted">{itsPanels.tools === null ? "The MCP tool catalogue is unavailable." : itsPanels.tools ? "No tools are listed." : "Loading the MCP tool catalogue…"}</p>}
               </div>
               <div className="card p-4">
                 <h2 className="font-semibold mb-2">ProofLink Plus receipt chain</h2>
-                {itsChain.map((r) => (
+                {itsPanels.chain?.receipts?.map((r) => (
                   <div key={r.id} className="text-xs py-1 border-b border-slate-800">
                     <span className="font-mono">{r.id?.slice(0, 12)}…</span> · {r.category} · {r.action} → {r.outcome}
                   </div>
                 ))}
-                {itsChain.length === 0 && <p className="text-sm text-slate-500">No receipts.</p>}
+                {!itsPanels.chain?.receipts?.length && <p role="status" className="ops-muted">{itsPanels.chain === null ? "The ProofLink Plus receipt chain is unavailable." : itsPanels.chain ? "No receipts are available." : "Loading receipts…"}</p>}
               </div>
             </div>
 
             <div className="card p-4">
               <h2 className="font-semibold mb-2">Seal a ProofOS receipt on ProofLink Plus</h2>
-              <p className="text-xs text-slate-500 mb-2">Bridges ProofOS → iTechSmart ProofLink Plus (write requires ITECHSMART_API_KEY).</p>
+              <p className="text-xs text-slate-500 mb-2">Sealing requires a configured ProofLink Plus writer token.</p>
               <button className="ops-button primary" onClick={() => {
                 if (!proofs[0]) { setErr("No ProofOS receipts yet."); return; }
                 runAction(() => api(`/v1/itechsmart/seal`, { method: "POST", body: JSON.stringify({ proof_id: proofs[0].id }) }), (j) => "Seal result: " + JSON.stringify(j.result || j));

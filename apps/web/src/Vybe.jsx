@@ -165,6 +165,7 @@ function Vault({ api, devices, canWrite }) {
   return (
     <section className="card ops-section" aria-label="Command vault">
       <p className="ops-muted">Reviewed commands. <Status tone="good">read</Status> only looks and runs straight away; <Status tone="warn">change</Status> alters the endpoint and needs an approval. Commands with &lt;placeholders&gt; are for the command console.</p>
+      <p className="ops-muted">The endpoint picker lists enrolled devices that match the selected operating system. Install the agent from Devices to make another endpoint available.</p>
       <div className="ops-toolbar"><select className="field-input" value={os} onChange={(e) => { setChosenOs(true); setOs(e.target.value); }} aria-label="Operating system"><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select>
         <select className="field-input" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role"><option value="">All roles</option>{roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
         <input className="field-input" placeholder="Search: dns, trace, docker, certificate, service…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search commands" /></div>

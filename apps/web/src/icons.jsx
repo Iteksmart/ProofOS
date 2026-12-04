@@ -18,6 +18,7 @@ export const ICONS = {
   integrations: "M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4",
   reports: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3 M12 17v-6 M15 17v-4",
   monitor: "M3 12h4l3-8 4 16 3-8h4",
+  alerts: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0",
   topology: "M9 4h6v5H9z M3 15h6v5H3z M15 15h6v5h-6z M12 9v3 M6 15v-3h12v3",
   software: "M4 7l8-4 8 4v10l-8 4-8-4z M4 7l8 4 8-4 M12 11v10",
   dashboards: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z",

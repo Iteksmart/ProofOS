@@ -16,6 +16,7 @@ from app.models.models import Device, DeviceInventory, VulnerabilityFinding
 
 OSV = "https://api.osv.dev/v1"
 SEVERITIES = ["critical", "high", "medium", "low", "unknown"]
+_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 _RANK = {s: i for i, s in enumerate(SEVERITIES)}
 _TEXT = {"critical": "critical", "high": "high", "important": "high", "medium": "medium", "moderate": "medium",
          "low": "low", "negligible": "low", "unimportant": "low", "not yet assigned": "unknown"}
@@ -123,41 +124,49 @@ def _fixed(vuln: dict, package: str, eco: str) -> str:
 
 
 def _request(client, method, url, **kwargs):
-    # TCP transport retries do not cover failures during the TLS handshake.
-    # OSV requests are read-only, including POST querybatch, so replay is safe.
+    # OSV requests are read-only. Retry transient transport and provider failures.
     for attempt in range(3):
+        delay = .25 * (attempt + 1)
         try:
-            return client.request(method, url, **kwargs)
-        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
+            response = client.request(method, url, **kwargs)
+        except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ProxyError):
             if attempt == 2:
                 raise
-            time.sleep(.25 * (attempt + 1))
+        else:
+            if attempt == 2 or response.status_code not in _RETRYABLE_STATUS:
+                return response
+            retry_after = response.headers.get("retry-after")
+            if retry_after:
+                # Leave longer or date-based rate limits for the next assessment.
+                if not retry_after.isdecimal() or int(retry_after) > 2:
+                    return response
+                delay = max(delay, int(retry_after))
+        time.sleep(delay)
 
 
-def _transport(transport):
-    if transport is not None:
-        return transport
+def _client(timeout: int, transport: httpx.BaseTransport | None) -> httpx.Client:
     context = ssl.create_default_context()
     if os.getenv("OSV_TLS_MAX_VERSION") == "1.2":
         # An opt-in compatibility setting for TLS-1.3-broken egress gateways.
         # Certificate and hostname verification remain enabled.
         context.maximum_version = ssl.TLSVersion.TLSv1_2
-    return httpx.HTTPTransport(verify=context, retries=0)  # _request covers TCP, TLS and response failures
+    # HTTPX honors HTTPS_PROXY and NO_PROXY when it manages the transport.
+    return httpx.Client(timeout=timeout, verify=context, transport=transport)
 
 
 def query(eco: str, pkgs: list[tuple[str, str]], transport: httpx.BaseTransport | None = None) -> dict[tuple[str, str], list[str]]:
     hits: dict[tuple[str, str], list[str]] = {}
-    with httpx.Client(timeout=30, transport=_transport(transport)) as client:
+    with _client(30, transport) as client:
         for start in range(0, len(pkgs), 1000):
             chunk = pkgs[start:start + 1000]
             body = {"queries": [{"package": {"name": n, "ecosystem": eco}, "version": v} for n, v in chunk]}
             r = _request(client, "POST", f"{OSV}/querybatch", json=body)
             r.raise_for_status()
             results = r.json().get("results")
-            if not isinstance(results, list) or len(results) != len(chunk):
+            if not isinstance(results, list) or len(results) != len(chunk) or any(not isinstance(result, dict) for result in results):
                 raise ValueError("OSV returned incomplete package coverage")
             for (name, version), result in zip(chunk, results):
-                ids = [v["id"] for v in (result or {}).get("vulns") or [] if v.get("id")]
+                ids = [v["id"] for v in result.get("vulns") or [] if v.get("id")]
                 if ids:
                     hits[(name, version)] = ids
     return hits
@@ -165,7 +174,7 @@ def query(eco: str, pkgs: list[tuple[str, str]], transport: httpx.BaseTransport 
 
 def details(ids: set[str], transport: httpx.BaseTransport | None = None, limit: int = 2000, progress=None, budget_seconds=120) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    with httpx.Client(timeout=15, transport=_transport(transport)) as client:
+    with _client(15, transport) as client:
         def fetch(vuln_id):
             try:
                 r = _request(client, "GET", f"{OSV}/vulns/{vuln_id}")
@@ -199,29 +208,41 @@ def scan(db: Session, org_id: int, transport: httpx.BaseTransport | None = None,
     """Refresh findings for every endpoint with a usable inventory. Findings that disappear are resolved."""
     now = dt.datetime.now(dt.timezone.utc)
     devices = {d.id: d for d in db.query(Device).filter(Device.org_id == org_id).all()}
-    covered, per_device = [], {}
-    uncovered = set(devices)
+    per_device = {}
     for snap in db.query(DeviceInventory).filter(DeviceInventory.org_id == org_id).all():
         payload = json.loads(snap.payload or "{}")
         eco = ecosystem(payload.get("os_release") or {})
         pkgs = packages(payload)
-        if not eco or not pkgs:
+        if snap.device_id not in devices or not eco or not pkgs:
             continue
-        covered.append(snap.device_id)
-        uncovered.discard(snap.device_id)
-        per_device[snap.device_id] = (eco, pkgs)
+        per_device[snap.device_id] = (eco, pkgs, payload.get("software_status") == "complete")
     by_eco: dict[str, set[tuple[str, str]]] = {}
-    for eco, pkgs in per_device.values():
+    for eco, pkgs, _ in per_device.values():
         by_eco.setdefault(eco, set()).update(pkgs)
     if progress:
-        progress(f"Matching packages on {len(covered)} supported endpoints")
-    hits = {eco: query(eco, sorted(pkgs), transport) for eco, pkgs in by_eco.items()}
+        progress(f"Matching packages on {len(per_device)} supported endpoints")
+    hits, failed = {}, {}
+    for eco, pkgs in by_eco.items():
+        try:
+            hits[eco] = query(eco, sorted(pkgs), transport)
+        except (httpx.HTTPError, ValueError) as exc:
+            failed[eco] = exc
+    if failed and not hits:
+        raise next(iter(failed.values()))
     advisory_ids = {i for eco_hits in hits.values() for ids in eco_hits.values() for i in ids}
     info = details(advisory_ids, transport, progress=progress)
     if progress:
         progress(f"Saving matched findings; {len(info)} of {len(advisory_ids)} advisory details available")
     opened = 0
-    for device_id, (eco, pkgs) in per_device.items():
+    covered, partial, unavailable = set(), [], []
+    for device_id, (eco, pkgs, complete) in per_device.items():
+        if eco in failed:
+            unavailable.append(devices[device_id].hostname)
+            continue
+        if complete:
+            covered.add(device_id)
+        else:
+            partial.append(devices[device_id].hostname)
         current = set()
         for name, version in pkgs:
             for vuln_id in hits[eco].get((name, version), []):
@@ -239,10 +260,12 @@ def scan(db: Session, org_id: int, transport: httpx.BaseTransport | None = None,
                     row.aliases = json.dumps([a for a in vuln.get("aliases") or [] if isinstance(a, str)][:20])
                     row.severity = _severity(vuln, name)
                     row.fixed_version = _fixed(vuln, name, eco)
-        for row in db.query(VulnerabilityFinding).filter(VulnerabilityFinding.device_id == device_id, VulnerabilityFinding.status == "open").all():
-            if (row.vuln_id, row.package) not in current:
-                row.status, row.last_seen = "resolved", now
+        if complete:
+            for row in db.query(VulnerabilityFinding).filter(VulnerabilityFinding.device_id == device_id, VulnerabilityFinding.status == "open").all():
+                if (row.vuln_id, row.package) not in current:
+                    row.status, row.last_seen = "resolved", now
     db.commit()
-    return {"devices_covered": len(covered), "devices_not_covered": [devices[i].hostname for i in uncovered if i in devices],
+    return {"devices_covered": len(covered), "devices_not_covered": sorted(devices[i].hostname for i in set(devices) - covered),
+        "devices_with_partial_inventory": sorted(partial), "provider_unavailable_endpoints": sorted(unavailable),
         "new_findings": opened, "scanned_at": now.isoformat(), "advisories_matched": len(advisory_ids),
         "advisory_details_available": len(info), "advisory_details_unavailable": len(advisory_ids) - len(info)}

@@ -33,7 +33,7 @@ def probe() -> dict:
     for name, url in services.items():
         try:
             r = httpx.get(f"{url}/health", timeout=5)
-            out[name] = {"ok": r.status_code < 500, "status": r.status_code, "body": r.json()}
+            out[name] = {"ok": r.is_success, "status": r.status_code, "body": r.json()}
         except Exception as e:  # noqa: BLE001
             out[name] = {"ok": False, "error": str(e)}
     return out

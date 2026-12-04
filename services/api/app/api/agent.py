@@ -218,6 +218,7 @@ def self_enroll(payload: EnrollIn, request: Request, db: Session = Depends(get_d
 
     from app.core.security import _login_rate_limit_key, enroll_failure_limiter, rate_limit_enroll
     from app.models.models import Org
+    from app.services.cmdb_sync import sync as sync_cmdb
     from app.services.plans import require_endpoint_capacity
 
     rate_limit_enroll(request)
@@ -239,6 +240,8 @@ def self_enroll(payload: EnrollIn, request: Request, db: Session = Depends(get_d
         dev = Device(org_id=org.id, hostname=hostname, os=payload.os[:255], device_type=device_type)
         db.add(dev)
     dev.secret_hash = hashlib.sha256(secret.encode()).hexdigest()
+    db.flush()
+    sync_cmdb(db, org.id, dev.id)
     db.commit()
     db.refresh(dev)
     emit(db, "device.enrolled" if created else "device.claimed", {"hostname": hostname, "id": dev.id, "os": payload.os[:80]},

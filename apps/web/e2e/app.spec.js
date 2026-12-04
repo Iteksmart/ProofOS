@@ -52,3 +52,35 @@ test("navigate every primary view", async ({ page }) => {
     await page.waitForTimeout(250);
   }
 });
+
+test("a failed workspace request or receipt chain leaves other data available", async ({ page, request }) => {
+  const api = "http://127.0.0.1:8018";
+  const auth = await (await request.post(`${api}/v1/auth/bootstrap`, { data: { name: `Partial outage ${Date.now()}` } })).json();
+  const headers = { Authorization: `Bearer ${auth.access_token}` };
+  const registered = await request.post(`${api}/v1/devices`, { headers, data: { org_id: auth.org.id, hostname: "OUTAGE-PILOT", os: "Ubuntu 24.04" } });
+  expect(registered.ok()).toBeTruthy();
+
+  await page.goto("/");
+  await page.evaluate((session) => {
+    localStorage.setItem("proofos_token", session.access_token);
+    localStorage.setItem("proofos_org", String(session.org.id));
+    localStorage.setItem("proofos_orgname", session.org.name);
+    localStorage.setItem("proofos_nav_all", "1");
+  }, auth);
+  await page.route("**/v1/tickets?*", (route) => route.fulfill({ status: 502, contentType: "text/html", body: "<!DOCTYPE html><h1>502 Bad Gateway</h1>" }));
+  await page.route("**/v1/itechsmart/status", (route) => route.fulfill({ json: { mcp: { ok: true, body: { service: "MCP test service" } } } }));
+  await page.route("**/v1/itechsmart/tools", (route) => route.fulfill({ json: { count: 1, tools: ["query_uaio_status"] } }));
+  await page.route("**/v1/itechsmart/chain", (route) => route.fulfill({ status: 502, body: "" }));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.reload();
+  const warning = page.getByText(/Could not refresh Tickets/);
+  await expect(warning).toBeVisible();
+  const sidebar = page.locator("aside[aria-label='Main navigation']");
+  await sidebar.getByRole("button", { name: "Devices", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "OUTAGE-PILOT" })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await sidebar.getByRole("button", { name: "iTechSmart", exact: true }).click();
+  await expect(page.getByText("MCP test service", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "MCP tools (1)" })).toBeVisible();
+  await expect(page.getByText("The ProofLink Plus receipt chain is unavailable.", { exact: true })).toBeVisible();
+});

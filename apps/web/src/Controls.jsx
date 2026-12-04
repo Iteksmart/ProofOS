@@ -118,13 +118,18 @@ export function MonitorsPanel({ api, devices, canWrite }) {
   const [mute, setMute] = useState({ device_id: "", reason: "", minutes: 60 });
   const [error, setError] = useState("");
   async function load() {
-    try { setRows(await api("/v1/monitor/definitions")); setMutes(await api("/v1/monitor/mutes")); } catch (e) { setError(e.message); }
+    try {
+      const [defs, muteRows] = await Promise.all([api("/v1/monitor/definitions"), api("/v1/monitor/mutes")]);
+      setRows(defs);
+      setMutes(muteRows);
+      setError("");
+    } catch (e) { setError(e.message); }
   }
   useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
   async function act(fn) { setError(""); try { await fn(); await load(); } catch (e) { setError(e.message); } }
   const host = (id) => devices.find((d) => d.id === id)?.hostname || "—";
   const target = (m) => (m.kind === "http" ? m.url : m.kind === "snmp" ? `${m.host} ${m.snmp_oid}` : `${m.host}${m.port ? `:${m.port}` : ""}`);
-  const failing = rows.filter((m) => m.last_status === "critical").length;
+  const failing = rows.filter((m) => m.enabled && m.last_status === "critical").length;
   return (
     <section className="card ops-section" aria-label="Monitors">
       <div className="ops-toolbar"><div><h2>Monitors</h2><p className="ops-muted">ICMP ping, TCP ports, HTTP and SNMP polled on a schedule. One alert per monitor, counted on repeats, closed automatically on recovery. Cloud-metadata addresses are blocked.</p></div></div>
@@ -525,37 +530,53 @@ export function DashboardsPage({ api, canWrite }) {
 /* First-run setup guide                                               */
 /* ------------------------------------------------------------------ */
 
-export function SetupGuide({ api, orgId, features, devices, customers, users, onNavigate }) {
-  const [extra, setExtra] = useState({ monitors: 0, connections: 0 });
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem("proofos_setup_hidden") === "1"; } catch { return false; } });
+export function SetupGuide({ api, orgId, features, devices, customers, tickets, users, onNavigate, standalone = false }) {
+  const [extra, setExtra] = useState({});
+  const hideKey = `proofos_setup_hidden_${orgId}`;
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hideKey) === "1"; } catch { return false; } });
   useEffect(() => {
-    Promise.all([api("/v1/monitor/definitions").catch(() => []), api(`/v1/integrations/connections?org_id=${orgId}`).catch(() => [])])
-      .then(([m, i]) => setExtra({ monitors: Array.isArray(m) ? m.length : 0, connections: Array.isArray(i) ? i.length : 0 }));
-  }, [orgId, devices.length]);
+    let active = true;
+    async function refresh() {
+      const [monitors, connections] = await Promise.allSettled([
+        api("/v1/monitor/definitions"), api(`/v1/integrations/connections?org_id=${orgId}`),
+      ]);
+      if (!active) return;
+      setExtra((current) => ({
+        monitors: monitors.status === "fulfilled" ? monitors.value.length > 0 : current.monitors,
+        connections: connections.status === "fulfilled"
+          ? connections.value.some((connection) => connection.enabled) : current.connections,
+      }));
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, [api, orgId]);
   const steps = [
     ["devices", "Register your first endpoint", "Give a server or laptop an identity in ProofOS.", devices.length > 0],
     ["devices", "Install the agent", "Open the endpoint and choose Get install command.", devices.some((d) => d.agent_version)],
-    ["monitor", "Add a monitor", "Ping, port, HTTP or SNMP check, with alerts on failure.", extra.monitors > 0],
-    ["integrations", "Connect alerts and data", "Slack, email, webhooks or an OpenTelemetry collector.", extra.connections > 0],
+    ["monitor", "Add a monitor", "Ping, port, HTTP or SNMP check, with alerts on failure.", extra.monitors],
+    ["integrations", "Connect alerts and data", "Use an included inbound connection such as Grafana, a metrics webhook or OpenTelemetry.", extra.connections],
+    ["tickets", "Create your first ticket", "Track an incident or a maintenance task.", tickets.length > 0],
     ...(features?.psa ? [["customers", "Add your first customer", "Group endpoints, tickets and billing by client.", (customers || []).length > 0]] : []),
   ];
   const done = steps.filter((s) => s[3]).length;
-  if (hidden || done === steps.length) return null;
+  if (hidden && !standalone) return null;
   const next = steps.find((s) => !s[3]);
+  const invited = users.length > 1;
+  const visibleSteps = [...steps, ["admin", "Invite a teammate", "Optional. Add someone when you’re ready to share this workspace.", invited]];
   return (
     <section className="card setup-guide" aria-label="Setup guide">
       <div className="ops-toolbar">
-        <div><p className="ops-eyebrow">Get started</p><h2>Set up ProofOS in about ten minutes</h2>
-          <p className="ops-muted">{done} of {steps.length} done. Next: {next[1].toLowerCase()}.</p></div>
-        <button className="ops-link" onClick={() => { setHidden(true); try { localStorage.setItem("proofos_setup_hidden", "1"); } catch { /* private mode */ } }}>Hide guide</button>
+        <div><h2>{next ? "Set up ProofOS" : "Workspace setup complete"}</h2>
+          <p className="ops-muted">{done} of {steps.length} done.{next && ` Next: ${next[1].toLowerCase()}.`}</p></div>
+        {!standalone && <button className="ops-link" onClick={() => { setHidden(true); try { localStorage.setItem(hideKey, "1"); } catch { /* private mode */ } }}>Hide guide</button>}
       </div>
       <div className="setup-progress" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}><i style={{ width: `${(done / steps.length) * 100}%` }} /></div>
-      <ol className="setup-steps">{steps.map(([view, title, hint, ok], i) => <li key={title} className={ok ? "done" : next[1] === title ? "next" : ""}>
+      <ol className="setup-steps">{visibleSteps.map(([view, title, hint, ok], i) => <li key={title} className={ok ? "done" : next?.[1] === title ? "next" : ""}>
         <span className="setup-mark" aria-hidden="true">{ok ? "✓" : i + 1}</span>
         <span><strong>{title}</strong><small>{hint}</small></span>
-        {!ok && <button className={next[1] === title ? "ops-button primary" : "ops-button"} onClick={() => onNavigate(view)}>{next[1] === title ? "Start" : "Go"}</button>}
+        {!ok && <button className={next?.[1] === title ? "ops-button primary" : "ops-button"} onClick={() => onNavigate(view)}>{next?.[1] === title ? "Start" : title === "Invite a teammate" ? "Invite" : "Go"}</button>}
       </li>)}</ol>
-      <p className="ops-muted">Optional: <button className="ops-link" onClick={() => onNavigate("admin")}>invite a teammate</button> when you are ready to share the workspace.</p>
     </section>
   );
 }

@@ -58,7 +58,7 @@ export function TicketsPage(props) {
 
   return (
     <div className="ops-page">
-      <PageHead eyebrow="Service desk" title="Tickets" description="Every request with its owner, endpoint, customer and response target. Replies can go to the customer's portal or stay internal." />
+      <PageHead eyebrow="Service desk" title="Tickets" description="Create and track service requests by endpoint, customer, and priority. Replies can go to the customer's portal or stay internal." />
       <Metrics items={[
         ["Open work", counts.active, "Open, in progress or waiting"],
         ["Past SLA", counts.breached, counts.breached ? "Needs attention now" : "All within target"],
@@ -77,7 +77,12 @@ export function TicketsPage(props) {
             <option value="">From the endpoint</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
           <label>Priority<select value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}>
             {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</select></label>
-          <button className="ops-button primary" type="submit">Create ticket</button>
+          <span className="ops-head-actions">
+            <button className="ops-button primary" type="submit">Create ticket</button>
+            {(newTicket.title || newTicket.body || newTicket.device_id || newTicket.customer_id || newTicket.priority !== "normal") && (
+              <button className="ops-button" type="button" onClick={() => setNewTicket(BLANK_TICKET)}>Cancel</button>
+            )}
+          </span>
         </div>
       </form>}
 

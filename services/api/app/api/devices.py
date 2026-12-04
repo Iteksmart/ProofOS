@@ -125,6 +125,7 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
     snap.collected_at = datetime.now(timezone.utc)
     from app.services.cmdb_sync import sync as sync_cmdb
 
+    db.flush()  # The CMDB reads the pending snapshot through a separate query.
     sync_cmdb(db, dev.org_id, dev.id)
     db.commit()
     try:  # after the inventory is saved: storage tracking can never lose it
@@ -299,10 +300,10 @@ def delete_device(device_id: int, db: Session = Depends(get_db), user=Depends(ge
     _scope_check(db, user, dev.org_id)
     from app.services.cmdb_sync import retire
 
-    retire(db, dev)
     _detach_dependents(db, dev.id)
     db.delete(dev)
     db.flush()  # a failed FK check must not leave a successful deletion receipt
+    retire(db, dev)  # discovery can no longer find the endpoint after its row is deleted
     emit(
         db,
         "device.deleted",

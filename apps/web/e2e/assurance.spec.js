@@ -63,7 +63,9 @@ test("customer portal, customer-visible replies, SLOs, vulnerabilities and ancho
   await expect(slos.getByRole("row").filter({ hasText: "checkout-api" })).toContainText("insufficient data");
   await nav("Vulnerabilities");
   await expect(page.getByRole("heading", { name: "Know which endpoints are exploitable." })).toBeVisible();
-  await expect(page.getByText("No open findings")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No matching findings" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Showing 0–0 of 0 matching findings" })).toBeVisible();
+  await expect(page.getByText(/No completed vulnerability assessment recorded/)).toBeVisible();
   await nav("Proof");
   await expect(page.getByRole("region", { name: "Independent timestamps" })).toBeVisible();
   expect(errors).toEqual([]);

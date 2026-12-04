@@ -43,29 +43,34 @@ def scan_job(job_id: str, db: Session = Depends(get_db), user=Depends(get_curren
 
 @router.get("")
 def list_findings(status: str = Query("open", pattern="^(open|resolved|all)$"), severity: str | None = Query(None, max_length=20),
-        device_id: int | None = None, exploited_only: bool = False, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    q = db.query(VulnerabilityFinding).filter(VulnerabilityFinding.org_id == user.org_id)
-    if status != "all":
-        q = q.filter(VulnerabilityFinding.status == status)
-    if severity:
-        q = q.filter(VulnerabilityFinding.severity == severity)
-    if device_id:
-        q = q.filter(VulnerabilityFinding.device_id == device_id)
-    rows = q.limit(2000).all()
+        device_id: int | None = None, exploited_only: bool = False, limit: int = Query(2000, ge=1, le=2000),
+        offset: int = Query(0, ge=0), db: Session = Depends(get_db), user=Depends(get_current_user)):
     known = kev.catalog()
-    exploited = {r.id: kev.match(r.vuln_id, json.loads(r.aliases or "[]"), known) for r in rows}
-    if exploited_only:
-        rows = [r for r in rows if exploited[r.id]]
-    # Actively exploited first (CISA KEV), then by severity.
-    rows.sort(key=lambda r: (0 if exploited[r.id] else 1, vulnerabilities._RANK.get(r.severity, 9), r.package, r.vuln_id))
+    finding = VulnerabilityFinding
+    metadata = db.query(finding.id, finding.device_id, finding.status, finding.severity, finding.package, finding.vuln_id, finding.aliases).filter(
+        finding.org_id == user.org_id)
+    counts = dict.fromkeys(vulnerabilities.SEVERITIES + ["known_exploited"], 0)
+    affected_devices = set()
+    matches = []
+    for row in metadata.yield_per(500):
+        exploited = kev.match(row.vuln_id, json.loads(row.aliases or "[]"), known)
+        if row.status == "open":
+            counts[row.severity if row.severity in counts else "unknown"] += 1
+            counts["known_exploited"] += bool(exploited)
+            affected_devices.add(row.device_id)
+        if ((status == "all" or row.status == status) and (not severity or row.severity == severity)
+                and (not device_id or row.device_id == device_id) and (not exploited_only or exploited)):
+            # Apply scope and ordering to every match before taking a page.
+            order = (not bool(exploited), vulnerabilities._RANK.get(row.severity, 9), row.package, row.vuln_id, row.id)
+            matches.append((order, row.id, exploited))
+    matches.sort(key=lambda match: match[0])
+    page = matches[offset:offset + limit]
+    ranked_ids = [finding_id for _, finding_id, _ in page]
+    page_exploited = {finding_id: exploited for _, finding_id, exploited in page}
+    by_id = {row.id: row for row in db.query(finding).filter(finding.org_id == user.org_id, finding.id.in_(ranked_ids))} if ranked_ids else {}
+    rows = [by_id[finding_id] for finding_id in ranked_ids if finding_id in by_id]
     hosts = {d.id: d.hostname for d in db.query(Device).filter(Device.org_id == user.org_id).all()}
     open_patches = {(p.device_id, p.name) for p in db.query(Patch).filter(Patch.org_id == user.org_id, Patch.status.in_(["pending", "failed"])).all()}
-    counts = {s: 0 for s in vulnerabilities.SEVERITIES}
-    counts["known_exploited"] = 0
-    for r in db.query(VulnerabilityFinding).filter(VulnerabilityFinding.org_id == user.org_id, VulnerabilityFinding.status == "open").all():
-        counts[r.severity if r.severity in counts else "unknown"] += 1
-        if kev.match(r.vuln_id, json.loads(r.aliases or "[]"), known):
-            counts["known_exploited"] += 1
     latest = db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id, ProofRecord.what == "vulnerability.scan.completed").order_by(ProofRecord.created_at.desc()).first()
     last_scan = None
     if latest:
@@ -75,8 +80,9 @@ def list_findings(status: str = Query("open", pattern="^(open|resolved|all)$"), 
         except (ValueError, KeyError, TypeError):
             pass
     latest_job = db.query(VulnerabilityScan).filter(VulnerabilityScan.org_id == user.org_id).order_by(VulnerabilityScan.created_at.desc()).first()
-    return {"counts": counts, "last_scan": last_scan, "scan_job": vulnerability_jobs.out(latest_job) if latest_job else None, "total_endpoints": len(hosts), "kev_catalog": kev.version() or None, "kev_available": bool(known), "findings": [{"id": r.id, "device_id": r.device_id, "hostname": hosts.get(r.device_id, "?"),
+    return {"counts": counts, "findings_total": len(matches), "affected_endpoints": len(affected_devices),
+        "last_scan": last_scan, "scan_job": vulnerability_jobs.out(latest_job) if latest_job else None, "total_endpoints": len(hosts), "kev_catalog": kev.version() or None, "kev_available": bool(known), "findings": [{"id": r.id, "device_id": r.device_id, "hostname": hosts.get(r.device_id, "?"),
         "package": r.package, "version": r.version, "ecosystem": r.ecosystem, "vuln_id": r.vuln_id, "aliases": json.loads(r.aliases or "[]"),
         "summary": r.summary, "severity": r.severity, "fixed_version": r.fixed_version, "status": r.status,
-        "patch_pending": (r.device_id, r.package) in open_patches, "known_exploited": exploited[r.id],
+        "patch_pending": (r.device_id, r.package) in open_patches, "known_exploited": page_exploited[r.id],
         "first_seen": r.first_seen, "last_seen": r.last_seen} for r in rows]}

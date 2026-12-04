@@ -72,7 +72,10 @@ test("device header and list refresh patch counts without losing the last report
   await expect(patchCell).toHaveText("1");
   await expect(patchHeader).toHaveText("1");
   await expect(page.getByRole("tab", { name: "Patches (1)" })).toBeVisible();
-  await expect(page.getByText("zip", { exact: true })).toBeVisible();
+  const endpoint = page.getByRole("region", { name: "Device · PATCH-PILOT" });
+  await expect(endpoint.getByText(/^#\d+ · zip$/)).toBeVisible();
+  await expect(endpoint.getByText(/3\.0-13ubuntu0\.2 → 3\.0-13ubuntu0\.3/)).toBeVisible();
+  await expect(endpoint.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
 
   const failureResponse = page.waitForResponse((response) => response.url().endsWith("/v1/patching/compliance") && response.status() === 503);
   await page.route(route, (intercept) => intercept.fulfill({ status: 503, body: "" }), { times: 1 });

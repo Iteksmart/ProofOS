@@ -10,7 +10,6 @@ const FRAMEWORKS = [
 ];
 
 export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
-  const [chain, setChain] = useState(null);
   const [report, setReport] = useState(null);
   const [framework, setFramework] = useState("all");
   const [query, setQuery] = useState("");
@@ -23,9 +22,7 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
     setBusy(true);
     setError("");
     try {
-      const [c, r] = await Promise.all([api("/v1/proof/chain"), api("/v1/proof/report")]);
-      setChain(c);
-      setReport(r);
+      setReport(await api("/v1/proof/report"));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -106,10 +103,10 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
           ["Total receipts", report?.total_records ?? proofs.length, "Scoped to your workspace"],
           [
             "Chain integrity",
-            chain ? (chain.chain_ok ? "Intact" : "Broken") : "—",
-            chain?.broken_ids?.length
-              ? `${chain.broken_ids.length} broken link(s)`
-              : "All checked links match",
+            report ? (report.chain_ok ? "Intact" : "Broken") : "—",
+            report?.broken_ids?.length
+              ? `${report.broken_ids.length} broken link(s)`
+              : report ? `All ${report.total_records} workspace links checked` : "Waiting for verification",
           ],
           [
             "Signatures verified",

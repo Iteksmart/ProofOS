@@ -63,7 +63,6 @@ describe("shared helpers", () => {
 describe("ProofPage", () => {
   it("renders chain integrity, compliance breakdown, and verifies a receipt", async () => {
     const api = vi.fn(async (path) => {
-      if (path === "/v1/proof/chain") return { count: 1, chain_ok: true, broken_ids: [] };
       if (path === "/v1/proof/report") {
         return {
           total_records: 1,
@@ -99,6 +98,7 @@ describe("ProofPage", () => {
     );
 
     await waitFor(() => expect(screen.getByText("Intact")).toBeInTheDocument());
+    expect(screen.getByText("All 1 workspace links checked")).toBeInTheDocument();
     expect(screen.getByText("CC8 Change & Incident Mgmt")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "VERIFY" }));

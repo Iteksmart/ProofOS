@@ -59,11 +59,26 @@ def test_tls_compatibility_setting_keeps_certificate_checks(monkeypatch):
 
     captured = {}
     monkeypatch.setenv("OSV_TLS_MAX_VERSION", "1.2")
-    monkeypatch.setattr(vulnerabilities.httpx, "HTTPTransport", lambda **kw: captured.update(kw) or captured)
-    vulnerabilities._transport(None)
+    monkeypatch.setattr(vulnerabilities.httpx, "Client", lambda **kw: captured.update(kw) or captured)
+    vulnerabilities._client(30, None)
     assert captured["verify"].maximum_version == ssl.TLSVersion.TLSv1_2
     assert captured["verify"].check_hostname
     assert captured["verify"].verify_mode == ssl.CERT_REQUIRED
+    assert captured["transport"] is None  # allow HTTPX to apply the configured environment proxy
+
+
+def test_osv_retries_transient_status_and_respects_long_rate_limit(monkeypatch):
+    delays = []
+    monkeypatch.setattr(vulnerabilities.time, "sleep", delays.append)
+    responses = iter((httpx.Response(503), httpx.Response(429, headers={"Retry-After": "1"}),
+                      httpx.Response(200, json={"results": [{}]})))
+    assert vulnerabilities.query("Debian:12", [("curl", "1")], httpx.MockTransport(lambda _: next(responses))) == {}
+    assert delays == [.25, 1]
+    delays.clear()
+    with pytest.raises(httpx.HTTPStatusError):
+        vulnerabilities.query("Debian:12", [("curl", "1")], httpx.MockTransport(
+            lambda _: httpx.Response(429, headers={"Retry-After": "60"})))
+    assert delays == []
 
 
 def test_missing_advisory_details_do_not_discard_verified_package_matches(auth_client, monkeypatch):
@@ -161,6 +176,76 @@ def test_scan_matches_source_packages_resolves_fixed_and_scopes(auth_client, mon
     down = httpx.MockTransport(lambda r: httpx.Response(503))
     monkeypatch.setattr(vulnerabilities, "scan", lambda db, org, transport=None: original(db, org, down))
     assert c.post("/v1/vulnerabilities/scan").status_code == 502
+
+
+def test_partial_inventory_and_provider_outage_preserve_findings(auth_client, monkeypatch):
+    import json
+
+    from app.core.db import SessionLocal
+
+    c, org_id, _ = auth_client
+    monkeypatch.setattr(vulnerabilities.time, "sleep", lambda _: None)
+    devices = {}
+    for host in ("ubuntu-complete", "ubuntu-partial", "debian-complete"):
+        devices[host] = c.post("/v1/devices", json={"org_id": org_id, "hostname": host, "os": "Linux"}).json()
+
+    def inventory(host, *, inventory_status="complete", name="openssl"):
+        device = devices[host]
+        ubuntu = host.startswith("ubuntu")
+        response = c.post(f"/v1/devices/{device['id']}/inventory", headers={"X-Agent-Token": device["device_secret"]}, json={
+            "software": [{"name": name, "version": "1"}], "software_status": inventory_status,
+            "os_release": {"id": "ubuntu" if ubuntu else "debian", "version_id": "22.04" if ubuntu else "12"}})
+        assert response.status_code == 200
+
+    for host in devices:
+        inventory(host)
+
+    def initial_provider(request):
+        if request.url.path.endswith("/querybatch"):
+            return httpx.Response(200, json={"results": [{"vulns": [{"id": "USN-7000-1"}]}]})
+        return httpx.Response(200, json=VULNS["USN-7000-1"])
+
+    def partial_provider(request):
+        queries = json.loads(request.content)["queries"]
+        if queries[0]["package"]["ecosystem"] == "Debian:12":
+            return httpx.Response(503)
+        return httpx.Response(200, json={"results": [{} for _ in queries]})
+
+    with SessionLocal() as db:
+        assert vulnerabilities.scan(db, org_id, httpx.MockTransport(initial_provider))["devices_covered"] == 3
+        inventory("ubuntu-partial", inventory_status="partial", name="curl")
+        result = vulnerabilities.scan(db, org_id, httpx.MockTransport(partial_provider))
+    assert result["devices_covered"] == 1
+    assert result["devices_with_partial_inventory"] == ["ubuntu-partial"]
+    assert result["provider_unavailable_endpoints"] == ["debian-complete"]
+    findings = c.get("/v1/vulnerabilities?status=all").json()["findings"]
+    assert {finding["hostname"]: finding["status"] for finding in findings} == {
+        "ubuntu-complete": "resolved", "ubuntu-partial": "open", "debian-complete": "open",
+    }
+
+
+def test_findings_pagination_filters_and_sorts_the_whole_result(auth_client, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.models.models import VulnerabilityFinding
+    from app.services import kev
+
+    c, org_id, _ = auth_client
+    device = c.post("/v1/devices", json={"org_id": org_id, "hostname": "pagination", "os": "Ubuntu"}).json()
+    with SessionLocal() as db:
+        for package, severity, vuln_id in (("a-tool", "medium", "TEST-1"), ("b-tool", "critical", "TEST-2"),
+                                          ("c-tool", "high", "TEST-3"), ("d-tool", "low", "CVE-2026-9999")):
+            db.add(VulnerabilityFinding(org_id=org_id, device_id=device["id"], package=package, severity=severity, vuln_id=vuln_id))
+        db.commit()
+    monkeypatch.setattr(kev, "catalog", lambda: {"CVE-2026-9999": {"name": "Example"}})
+    first = c.get("/v1/vulnerabilities?limit=2").json()
+    second = c.get("/v1/vulnerabilities?limit=2&offset=2").json()
+    assert first["findings_total"] == second["findings_total"] == 4
+    assert first["affected_endpoints"] == 1
+    assert [row["package"] for row in first["findings"]] == ["d-tool", "b-tool"]
+    assert [row["package"] for row in second["findings"]] == ["c-tool", "a-tool"]
+    filtered = c.get("/v1/vulnerabilities?limit=1&severity=high").json()
+    assert filtered["findings_total"] == 1 and filtered["findings"][0]["package"] == "c-tool"
+    assert filtered["counts"] == first["counts"]
 
 
 def test_kev_catalogue_parse_cache_and_offline(tmp_path, monkeypatch):

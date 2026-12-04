@@ -58,6 +58,11 @@ def list_proofs(limit: int = Query(100, le=500), db: Session = Depends(get_db), 
     return db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id).order_by(ProofRecord.created_at.desc()).limit(limit).all()
 
 
+@router.get("/count")
+def count_proofs(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return {"total_records": db.query(ProofRecord.id).filter(ProofRecord.org_id == user.org_id).count()}
+
+
 @router.get("/chain")
 def chain(db: Session = Depends(get_db), user=Depends(get_current_user)):
     # The embedded ledger is one global chain. Verify the latest 500 links using
@@ -141,13 +146,18 @@ def export_proofs(
 
 @router.get("/report")
 def compliance_report(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    # Verify hash links across the contiguous global ledger, then report only this
-    # organization's receipts and link integrity.
-    ledger = db.query(ProofRecord).order_by(ProofRecord.created_at.asc()).all()
-    recs = [r for r in ledger if r.org_id == user.org_id]
+    # Select the report's receipts first so a concurrent append cannot increase the
+    # reported count after the link check. Stream just the global linkage columns.
+    recs = db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id).all()
     own_ids = {r.id for r in recs}
-    chain_result = verify_chain(ledger)
-    broken_own = [rid for rid in chain_result["broken_ids"] if rid in own_ids]
+    ledger = (db.query(ProofRecord.id, ProofRecord.prev_hash, ProofRecord.payload_digest)
+              .order_by(ProofRecord.created_at.asc(), ProofRecord.id.asc()).yield_per(500))
+    previous_digest = "0" * 64
+    broken_own = []
+    for receipt in ledger:
+        if receipt.prev_hash != previous_digest and receipt.id in own_ids:
+            broken_own.append(receipt.id)
+        previous_digest = receipt.payload_digest
     verified = invalid = unchecked = 0
     for r in recs:
         sig = verify(r)["checks"]["signature_valid"]
@@ -168,7 +178,7 @@ def compliance_report(db: Session = Depends(get_db), user=Depends(get_current_us
         "frameworks": _framework_counts(recs),
         "framework_prefixes": {fw: list(_framework_prefixes(fw)) for fw in FRAMEWORK_DOMAINS},
         "key_trust": "self-attested (embedded in receipt) — not pinned to a CA/KMS",
-        "note": "Verifiable self-attested hash chain. Independent verification requires pinning the signing public key.",
+        "note": "Every workspace receipt's link is checked in global ledger order. Independent signature verification requires pinning the signing public key.",
     }
 
 

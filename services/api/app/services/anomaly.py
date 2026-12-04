@@ -1,11 +1,14 @@
 """AIOps: robust anomaly detection (MAD) and root-cause correlation."""
 from __future__ import annotations
 
+import datetime as dt
+import math
 import statistics
 
 from sqlalchemy.orm import Session
 
 from app.models.models import Alert, Device, DeviceMetric, ScriptRun, Ticket
+from app.services.status_sync import effective_status
 
 
 def _modified_z(values: list[float]) -> list[float]:
@@ -23,28 +26,35 @@ def detect_anomalies(db: Session, org_id: int, threshold: float = 3.5, window: i
     """Flag recent metric points whose robust modified z-score exceeds the threshold (MAD-based)."""
     devices = db.query(Device).filter(Device.org_id == org_id).all()
     out: list[dict] = []
+    now = dt.datetime.now(dt.timezone.utc)
     for dev in devices:
+        if effective_status(dev, now) != "online":
+            continue
         metrics = (
             db.query(DeviceMetric)
-            .filter(DeviceMetric.device_id == dev.id)
-            .order_by(DeviceMetric.created_at.desc())
+            .filter(DeviceMetric.org_id == org_id, DeviceMetric.device_id == dev.id)
+            .order_by(DeviceMetric.created_at.desc(), DeviceMetric.id.desc())
             .limit(window)
             .all()
         )
+        if not metrics:
+            continue
         for field in ("cpu", "disk", "mem"):
-            values = [getattr(m, field) for m in metrics if getattr(m, field) is not None]
+            samples = [getattr(metric, field) for metric in metrics]
+            latest = samples[0]
+            if latest is None or not math.isfinite(latest):
+                continue
+            values = [value for value in samples if value is not None and math.isfinite(value)]
             if len(values) < 5:
                 continue
-            zs = _modified_z(values)
-            latest = metrics[0]
-            z = zs[0]  # latest point's robust z-score
+            z = _modified_z(values)[0]
             if abs(z) >= threshold:
                 out.append(
                     {
                         "device_id": dev.id,
                         "hostname": dev.hostname,
                         "metric": field,
-                        "value": getattr(latest, field),
+                        "value": latest,
                         "median": round(statistics.median(values), 1),
                         "robust_z": round(z, 2),
                         "severity": "warning" if abs(z) < 5 else "critical",

@@ -36,11 +36,10 @@ def software_inventory() -> list[dict]:
                 except OSError:
                     continue
     else:
-        import shutil
         if shutil.which("dpkg-query"):
-            cmd = ["dpkg-query", "-W", "-f=${Package}\t${Version}\t${source:Package}\t${source:Version}\n"]
+            cmd = ["dpkg-query", "-W", "-f=${Package}\t${Version}\t${Maintainer}\t\t${source:Package}\t${source:Version}\n"]
         elif shutil.which("rpm"):
-            cmd = ["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\n"]
+            cmd = ["rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{VENDOR}\t%{PACKAGER}\n"]
         elif platform.system() == "Darwin":
             cmd = ["system_profiler", "SPApplicationsDataType", "-json"]
         else:
@@ -53,11 +52,14 @@ def software_inventory() -> list[dict]:
                     packages[(name, version)] = {"name": name[:500], "version": version[:255], "publisher": ""}
         else:
             for line in result.stdout.splitlines():
-                fields = line.split("\t")
-                name, version = fields[0], fields[1] if len(fields) > 1 else ""
-                if name:
-                    packages[(name, version)] = {"name": name[:500], "version": version[:255], "publisher": "",
-                        "source": (fields[2] if len(fields) > 2 else "")[:255], "source_version": (fields[3] if len(fields) > 3 else "")[:255]}
+                name, version, vendor, packager, source, source_version = (line.split("\t", 5) + [""] * 6)[:6]
+                if not name:
+                    continue
+                publisher = vendor if vendor and vendor != "(none)" else packager
+                # A Debian maintainer or RPM packager may include a contact address.
+                publisher = publisher.split("<", 1)[0].strip() if publisher != "(none)" else ""
+                packages[(name, version)] = {"name": name[:500], "version": version[:255], "publisher": publisher[:500],
+                    "source": source[:255], "source_version": source_version[:255]}
     return sorted(packages.values(), key=lambda p: p["name"].lower())
 
 
@@ -94,6 +96,23 @@ def _run(cmd: list[str], timeout: int = 20) -> str:
         return ""
 
 
+def _linux_volume_uuids() -> dict[tuple[str, str], str]:
+    """Read filesystem UUIDs once per inventory, including device-mapper aliases."""
+    raw = _run(["lsblk", "--json", "--list", "--paths", "--output", "PATH,FSTYPE,UUID"], timeout=5)
+    try:
+        devices = json.loads(raw).get("blockdevices", [])
+    except (ValueError, AttributeError):
+        return {}
+    if not isinstance(devices, list):
+        return {}
+    return {
+        (os.path.realpath(device["path"]), device["fstype"].lower()): device["uuid"][:255]
+        for device in devices
+        if isinstance(device, dict) and all(isinstance(device.get(field), str) and device[field]
+                                            for field in ("path", "fstype", "uuid"))
+    }
+
+
 def posture() -> dict:
     """Security posture facts: disk encryption, firewall, antivirus / platform protection. 'unknown' when not determinable."""
     system = platform.system()
@@ -120,6 +139,8 @@ def posture() -> dict:
 
 def detailed_inventory() -> dict:
     import psutil
+    system = platform.system()
+    volume_uuids = _linux_volume_uuids() if system == "Linux" else {}
     data = {"hostname": socket.gethostname(), "os": platform.platform(), "hardware": {
         "processor": platform.processor(), "architecture": platform.machine(),
         "physical_cores": psutil.cpu_count(logical=False), "logical_cores": psutil.cpu_count(),
@@ -127,14 +148,14 @@ def detailed_inventory() -> dict:
         "boot_time": dt.datetime.fromtimestamp(psutil.boot_time(), dt.timezone.utc).isoformat()},
         "disks": [], "networks": [], "software": [], "errors": [], "software_status": "unavailable", "os_release": os_release(),
         "posture": posture()}
-    if platform.system() == "Linux":
+    if system == "Linux":
         from pathlib import Path
         for field, filename in (("manufacturer", "sys_vendor"), ("model", "product_name")):
             try:
                 data["hardware"][field] = Path(f"/sys/class/dmi/id/{filename}").read_text().strip()[:255]
             except OSError:
                 pass
-    elif platform.system() == "Windows":
+    elif system == "Windows":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS") as key:
@@ -145,8 +166,14 @@ def detailed_inventory() -> dict:
     for disk in psutil.disk_partitions()[:256]:
         try:
             usage = psutil.disk_usage(disk.mountpoint)
+            fs_uuid = None
+            if volume_uuids and disk.device.startswith("/dev/"):
+                filesystem = disk.fstype.lower()
+                # btrfs may report /dev/dm-0[/subvolume] as the mount source.
+                source = disk.device.partition("[/")[0] if filesystem == "btrfs" else disk.device
+                fs_uuid = volume_uuids.get((os.path.realpath(source), filesystem))
             data["disks"].append({"device": disk.device[:255], "mountpoint": disk.mountpoint[:1024],
-                "filesystem": disk.fstype[:100], "total_bytes": usage.total, "free_bytes": usage.free})
+                "filesystem": disk.fstype[:100], "fs_uuid": fs_uuid, "total_bytes": usage.total, "free_bytes": usage.free})
         except OSError:
             continue
     for name, addresses in psutil.net_if_addrs().items():

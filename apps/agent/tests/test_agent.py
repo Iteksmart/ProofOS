@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from proofos_agent import executor, jobs, service, updater  # noqa: E402
+from proofos_agent import executor, inventory, jobs, service, updater  # noqa: E402
 from proofos_agent.state import State  # noqa: E402
 
 KEY = Ed25519PrivateKey.generate()
@@ -36,6 +36,72 @@ def check(job, seen=frozenset()):
 
 def test_valid_job_passes():
     assert check(signed())["body"] == "echo hi"
+
+
+@pytest.mark.parametrize("tool, output, expected", [
+    ("dpkg-query", "curl\t8.5\tUbuntu Developers <maintainers@example.invalid>\t\tcurl\t8.5-1\n",
+     {"name": "curl", "version": "8.5", "publisher": "Ubuntu Developers", "source": "curl", "source_version": "8.5-1"}),
+    ("rpm", "curl\t8.5-1\tFedora Project\tAnother Packager\n",
+     {"name": "curl", "version": "8.5-1", "publisher": "Fedora Project", "source": "", "source_version": ""}),
+    ("rpm", "curl\t8.5-1\t(none)\tFedora Packagers <maintainers@example.invalid>\n",
+     {"name": "curl", "version": "8.5-1", "publisher": "Fedora Packagers", "source": "", "source_version": ""}),
+    ("rpm", "curl\t8.5-1\t(none)\t(none)\n",
+     {"name": "curl", "version": "8.5-1", "publisher": "", "source": "", "source_version": ""}),
+])
+def test_linux_software_inventory_reports_native_authority(monkeypatch, tool, output, expected):
+    from types import SimpleNamespace
+
+    def run(cmd, **kwargs):
+        assert cmd[0] == tool and kwargs["check"]
+        if tool == "dpkg-query":
+            assert "${Maintainer}" in cmd[-1] and "${source:Version}" in cmd[-1]
+        else:
+            assert "%{VENDOR}" in cmd[-1] and "%{PACKAGER}" in cmd[-1]
+        return SimpleNamespace(stdout=output)
+
+    monkeypatch.setattr(inventory.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(inventory.shutil, "which", lambda name: name if name == tool else None)
+    monkeypatch.setattr(inventory.subprocess, "run", run)
+    assert inventory.software_inventory() == [expected]
+
+
+@pytest.mark.parametrize("lsblk_output, expected_uuid", [
+    ('{"blockdevices":[{"path":"/dev/dm-0","fstype":"btrfs","uuid":"rv-uuid"},'
+     '{"path":"/dev/dm-1","fstype":"squashfs","uuid":null}]}', "rv-uuid"),
+    ("", None),
+])
+def test_linux_inventory_reports_filesystem_uuid_for_each_mount(monkeypatch, lsblk_output, expected_uuid):
+    from types import SimpleNamespace
+
+    import psutil
+
+    calls = []
+
+    def lsblk(command, timeout):
+        calls.append((command, timeout))
+        return lsblk_output
+
+    realpath = inventory.os.path.realpath
+    paths = {"/dev/mapper/rv": "/dev/dm-0", "/dev/dm-0": "/dev/dm-0", "/dev/dm-1": "/dev/dm-1"}
+    monkeypatch.setattr(inventory.os.path, "realpath", lambda path, *args, **kwargs:
+                        paths[path] if path in paths else realpath(path, *args, **kwargs))
+    monkeypatch.setattr(inventory.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(inventory, "_run", lsblk)
+    monkeypatch.setattr(inventory, "posture", dict)
+    monkeypatch.setattr(inventory, "disk_health", list)
+    monkeypatch.setattr(inventory, "software_inventory", list)
+    monkeypatch.setattr(psutil, "disk_usage", lambda _mount: SimpleNamespace(total=1024, free=512))
+    monkeypatch.setattr(psutil, "disk_partitions", lambda: [
+        SimpleNamespace(device="/dev/mapper/rv", mountpoint="/home/hatch", fstype="btrfs"),
+        SimpleNamespace(device="/dev/mapper/rv[/@data]", mountpoint="/data", fstype="btrfs"),
+        SimpleNamespace(device="/dev/dm-1", mountpoint="/opt/hatch", fstype="squashfs"),
+        SimpleNamespace(device="server:/export", mountpoint="/shared", fstype="nfs"),
+    ])
+
+    disks = inventory.detailed_inventory()["disks"]
+    assert calls == [(["lsblk", "--json", "--list", "--paths", "--output", "PATH,FSTYPE,UUID"], 5)]
+    assert [disk["fs_uuid"] for disk in disks] == [expected_uuid, expected_uuid, None, None]
+    assert [disk["mountpoint"] for disk in disks] == ["/home/hatch", "/data", "/opt/hatch", "/shared"]
 
 
 @pytest.mark.parametrize("job, reason", [

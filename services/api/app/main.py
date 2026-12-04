@@ -70,9 +70,11 @@ async def _broadcast_loop() -> None:
 
 async def _status_sync_loop() -> None:
     from app.core.db import SessionLocal
+    from app.services.cmdb_sync import backfill
     from app.services.patch_scan import interrupt_overdue_scans
     from app.services.status_sync import sync_device_statuses
 
+    needs_cmdb_backfill = True
     while True:
         await asyncio.sleep(60)
         try:
@@ -81,10 +83,13 @@ async def _status_sync_loop() -> None:
                 try:
                     sync_device_statuses(db)
                     interrupt_overdue_scans(db)
+                    if needs_cmdb_backfill:
+                        backfill(db)
                 finally:
                     db.close()
 
             await asyncio.to_thread(sweep)  # never on the event loop: it walks every device
+            needs_cmdb_backfill = False
         except Exception as e:  # noqa: BLE001
             log.warning("status sync error: %s", e)
 

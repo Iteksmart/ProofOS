@@ -107,6 +107,27 @@ def test_zero_mad_does_not_invent_extreme_significance():
     assert anomaly._modified_z([1, 2, 3, 4, 100])[-1] > 10
 
 
+def test_old_metrics_do_not_appear_as_live_anomalies(auth_client):
+    from app.models.models import DeviceMetric
+
+    c, org_id, _ = auth_client
+    dev, _ = endpoint(c, org_id, "anomaly-liveness")
+    now = dt.datetime.now(dt.timezone.utc)
+    with SessionLocal() as db:
+        device = db.get(Device, dev["id"])
+        device.agent_version = "2.6.4"
+        device.last_seen = now - dt.timedelta(hours=1)
+        for offset, cpu in enumerate([100, 4, 3, 2, 1]):
+            db.add(DeviceMetric(org_id=org_id, device_id=device.id, cpu=cpu,
+                created_at=device.last_seen - dt.timedelta(minutes=offset)))
+        db.commit()
+        assert anomaly.detect_anomalies(db, org_id) == []
+        device.last_seen = now
+        db.add(DeviceMetric(org_id=org_id, device_id=device.id, cpu=95, created_at=now))
+        db.commit()
+        assert [(item["hostname"], item["value"]) for item in anomaly.detect_anomalies(db, org_id)] == [(device.hostname, 95)]
+
+
 def test_counts_and_ticket_assistance_use_current_tenant_facts(auth_client, monkeypatch):
     c, org_id, _ = auth_client
     dev, _ = endpoint(c, org_id)
@@ -120,6 +141,44 @@ def test_counts_and_ticket_assistance_use_current_tenant_facts(auth_client, monk
     assist = c.post(f"/v1/ai/tickets/{ticket['id']}/assist")
     assert assist.status_code == 200, assist.text
     assert f"Latest endpoint run #{run['run_id']}: pending" in assist.json()["summary"]
+
+
+def test_patch_ticket_summary_uses_latest_scan_even_if_model_repeats_old_run(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    dev, _ = endpoint(c, org_id)
+    unrelated, _ = endpoint(c, org_id, "unrelated")
+    scan_url = f"/v1/patches/scan?org_id={org_id}&device_id={dev['id']}"
+    old_scan = c.post(scan_url).json()["run_id"]
+    ticket = c.post("/v1/tickets", json={
+        "org_id": org_id, "device_id": dev["id"], "title": "Patch scan did not populate inventory",
+        "body": f"Run #{old_scan} did not report patch candidates.",
+    }).json()
+    latest_scan = c.post(scan_url).json()["run_id"]
+    c.post(f"/v1/devices/{dev['id']}/command", json={"body": "hostname"})
+    c.post(f"/v1/patches/scan?org_id={org_id}&device_id={unrelated['id']}")
+
+    class StaleModel:
+        provider = "test"
+
+        def is_configured(self):
+            return True
+
+        def chat(self, messages, **_):
+            context = json.loads(messages[-1]["content"])
+            assert context["latest_patch_scan"]["id"] == latest_scan
+            return json.dumps({
+                "summary": f"The latest scan is #{old_scan}.",
+                "next_steps": ["Check the endpoint connection."],
+                "reply": "We are checking the endpoint connection.",
+            })
+
+    monkeypatch.setattr("app.services.llm.get_llm_client", lambda *_: StaleModel())
+    response = c.post(f"/v1/ai/tickets/{ticket['id']}/assist")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert f"Latest patch scan #{latest_scan}: queued." in data["summary"]
+    assert f"#{old_scan}" not in data["summary"]
+    assert data["engine"] == "test" and data["proof_id"]
 
 
 def test_never_connected_status_and_reconnect_clear_outage_alerts(auth_client):
@@ -144,13 +203,45 @@ def test_never_connected_status_and_reconnect_clear_outage_alerts(auth_client):
 def test_cmdb_discovers_and_refreshes_inventory_without_duplicates(auth_client):
     c, org_id, _ = auth_client
     dev, agent = endpoint(c, org_id)
+    cmdb = f"/v1/cmdb?org_id={org_id}"
+    rows = c.get(cmdb).json()
+    assert len(rows) == 1 and rows[0]["name"] == dev["hostname"] and rows[0]["status"] == "unknown"
     inv = c.post(f"/v1/devices/{dev['id']}/inventory", headers=agent, json={"software": [{"name": "curl", "version": "1"}], "software_status": "complete"})
     assert inv.status_code == 200, inv.text
+    assert json.loads(c.get(cmdb).json()[0]["attributes"])["software_count"] == 1
     for _ in range(2):
         assert c.post("/v1/cmdb/sync").status_code == 200
-    rows = c.get(f"/v1/cmdb?org_id={org_id}").json()
+    rows = c.get(cmdb).json()
     assert len(rows) == 1 and rows[0]["name"] == dev["hostname"]
     assert json.loads(rows[0]["attributes"])["software_count"] == 1
+
+
+def test_cmdb_scheduler_backfills_never_connected_endpoints_without_a_page_visit(auth_client):
+    from app.models.models import ConfigurationItem, Org
+    from app.services.cmdb_sync import backfill
+
+    c, org_id, _ = auth_client
+    with SessionLocal() as db:
+        other_org = Org(name="CMDB isolation test")
+        db.add(other_org)
+        db.flush()
+        db.add(Device(org_id=other_org.id, hostname="isolated-endpoint", status="awaiting_agent"))
+        db.add(Device(org_id=org_id, hostname="legacy-endpoint", status="awaiting_agent"))
+        db.add(ConfigurationItem(org_id=org_id, name="legacy-endpoint", description="Manual record"))
+        db.commit()
+        other_org_id = other_org.id
+    assert c.get(f"/v1/cmdb?org_id={other_org_id}").status_code == 403
+    with SessionLocal() as db:
+        assert db.query(ConfigurationItem).filter(ConfigurationItem.org_id == other_org_id).count() == 0
+        backfill(db)
+        backfill(db)
+    rows = c.get(f"/v1/cmdb?org_id={org_id}").json()
+    assert len(rows) == 2
+    manual = next(row for row in rows if row["description"] == "Manual record")
+    assert manual["status"] == "operational" and json.loads(manual["attributes"]) == {}
+    discovered = next(row for row in rows if row["id"] != manual["id"])
+    assert discovered["name"] == "legacy-endpoint" and discovered["status"] == "unknown"
+    assert json.loads(discovered["attributes"])["source"] == "proofos_device"
 
 
 def test_delete_endpoint_removes_nested_execution_dependencies_keeps_proof(auth_client):
@@ -166,6 +257,7 @@ def test_delete_endpoint_removes_nested_execution_dependencies_keeps_proof(auth_
     response = c.delete(f"/v1/devices/{dev['id']}")
     assert response.status_code == 204, response.text
     assert c.get(f"/v1/devices/{dev['id']}").status_code == 404
+    assert c.get(f"/v1/cmdb?org_id={org_id}").json()[0]["status"] == "retired"
     with SessionLocal() as db:
         assert db.query(RecoveryPolicy).count() == db.query(RecoveryObservation).count() == 0
         assert db.query(ProofRecord).filter(ProofRecord.org_id == org_id).count() > proofs

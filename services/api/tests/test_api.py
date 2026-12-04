@@ -1333,6 +1333,51 @@ def test_proof_report_remains_valid_with_interleaved_tenants(auth_client):
     assert rep_b.json()["chain_ok"] is True
 
 
+def test_proof_report_checks_links_before_the_recent_window(auth_client):
+    import base64
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+
+    from app.core.db import SessionLocal
+    from app.core.proof import canonical, get_signing_key
+    from app.models.models import ProofRecord
+
+    client, org_id, _ = auth_client
+    other = client.post("/v1/auth/bootstrap", json={"name": "Other proof workspace"})
+    assert other.status_code == 201
+    other_org = other.json()["org"]["id"]
+    key = get_signing_key()
+    with SessionLocal() as db:
+        head = db.query(ProofRecord).order_by(ProofRecord.created_at.desc()).first()
+        digest = head.payload_digest
+        start = datetime.now(timezone.utc)
+        for index in range(502):
+            tenant_id = other_org if index % 2 else org_id
+            receipt_id = f"historic-link-{index:03}"
+            created_at = start + timedelta(microseconds=index)
+            previous = "f" * 64 if index in (0, 1) else digest
+            body = canonical({"what": "audit.check", "when": created_at.isoformat(), "where": {"org_id": tenant_id},
+                              "who": {}, "why": {}, "payload": {"index": index}})
+            digest = hashlib.sha256(body).hexdigest()
+            db.add(ProofRecord(id=receipt_id, org_id=tenant_id, what="audit.check", created_at=created_at,
+                               prev_hash=previous, payload_digest=digest,
+                               canonical_bytes=base64.urlsafe_b64encode(body).decode(),
+                               signature=base64.urlsafe_b64encode(key.sign(body + previous.encode())).decode()))
+        db.commit()
+
+    assert client.get("/v1/proof/chain").json()["chain_ok"] is True
+    report = client.get("/v1/proof/report")
+    assert report.status_code == 200, report.text
+    body = report.json()
+    assert body["chain_ok"] is False
+    assert body["broken_ids"] == ["historic-link-000"]
+    assert body["signature_verified"] == body["total_records"]
+    assert client.get("/v1/proof/count").json() == {"total_records": body["total_records"]}
+    other_report = client.get("/v1/proof/report", headers={"Authorization": f"Bearer {other.json()['access_token']}"})
+    assert other_report.status_code == 200, other_report.text
+    assert other_report.json()["broken_ids"] == ["historic-link-001"]
+
+
 def test_proof_export_filters_and_escapes_csv(auth_client):
     client, org_id, _ = auth_client
     assert client.post("/v1/proof/emit", json={"what": "=CMD_TEST", "payload": {"a": 1}}).status_code == 201

@@ -21,7 +21,7 @@ test("a new workspace gets a short sidebar, a setup guide, and honest device sta
   await sidebar.getByRole("button", { name: "Show fewer tools" }).click();
 
   const guide = page.getByRole("region", { name: "Setup guide" });
-  await expect(guide).toContainText("1 of 5 done");
+  await expect(guide).toContainText("1 of 6 done");
   await expect(guide).toContainText("Next: install the agent");
   await guide.getByRole("button", { name: "Start" }).click();
 

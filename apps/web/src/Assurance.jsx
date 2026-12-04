@@ -3,6 +3,7 @@ import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 
 const date = (value) => (value ? new Date(value).toLocaleString() : "—");
 const sevTone = (s) => ({ critical: "bad", high: "bad", medium: "warn", low: "neutral" }[s] || "neutral");
+const FINDINGS_PER_PAGE = 100;
 const CHECK_LABELS = {
   imprint_matches: "Token covers this chain head",
   signature_valid: "Authority signature valid",
@@ -16,64 +17,104 @@ const CHECK_LABELS = {
 /* ------------------------------------------------------------------ */
 
 export function VulnerabilitiesPage({ api, canWrite, onOpenDevice }) {
-  const [data, setData] = useState({ counts: {}, findings: [] });
+  const [response, setResponse] = useState(null);
   const [status, setStatus] = useState("open");
   const [severity, setSeverity] = useState("");
   const [exploitedOnly, setExploitedOnly] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const [scan, setScan] = useState(null);
   const [job, setJob] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [findingsError, setFindingsError] = useState("");
 
-  async function load() {
-    setError("");
-    try { const result = await api(`/v1/vulnerabilities?status=${status}${severity ? `&severity=${severity}` : ""}${exploitedOnly ? "&exploited_only=true" : ""}`); setData(result); setJob(result.scan_job || null); } catch (e) { setError(e.message); }
-  }
-  useEffect(() => { load(); }, [status, severity, exploitedOnly]);
+  const params = new URLSearchParams({ status, limit: FINDINGS_PER_PAGE, offset });
+  if (severity) params.set("severity", severity);
+  if (exploitedOnly) params.set("exploited_only", "true");
+  const query = `/v1/vulnerabilities?${params}`;
+  useEffect(() => {
+    let active = true;
+    setFindingsError("");
+    api(query).then((data) => {
+      if (!active) return;
+      setResponse({ query, data });
+      setJob((current) => {
+        const incoming = data.scan_job;
+        if (!current || (incoming && Date.parse(incoming.updated_at) >= Date.parse(current.updated_at))) return incoming || null;
+        return current;
+      });
+    }).catch((err) => { if (active) setFindingsError(err.message); });
+    return () => { active = false; };
+  }, [query, refresh]);
+
   useEffect(() => {
     if (!job || !["queued", "running"].includes(job.status)) return;
     let active = true;
+    let pending = false;
     const timer = setInterval(async () => {
-      try { const next = await api(`/v1/vulnerabilities/scans/${job.id}`); if (!active) return; setJob(next); if (next.status === "completed") { setScan(next.result); await load(); } }
-      catch (e) { if (active) setError(e.message); }
+      if (pending) return;
+      pending = true;
+      try {
+        const next = await api(`/v1/vulnerabilities/scans/${job.id}`);
+        if (!active) return;
+        setError("");
+        setJob(next);
+        if (next.status === "completed") {
+          setScan(next.result);
+          setOffset(0);
+          setRefresh((version) => version + 1);
+        }
+      } catch (e) { if (active) setError(e.message); }
+      finally { pending = false; }
     }, 3000);
     return () => { active = false; clearInterval(timer); };
-  }, [job?.id, job?.status, status, severity, exploitedOnly]);
+  }, [job?.id, job?.status]);
 
   async function runScan() {
     setBusy(true); setError("");
     try { setJob(await api("/v1/vulnerabilities/scan?background=true", { method: "POST" })); setScan(null); } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
+  const data = response?.data || {};
   const c = data.counts || {};
   const coverage = scan || data.last_scan;
-  const hosts = new Set(data.findings.map((f) => f.device_id)).size;
+  const currentPage = response?.query === query;
+  const findings = currentPage ? data.findings : [];
+  const findingCount = currentPage ? data.findings_total ?? findings.length : 0;
+  const rangeStart = findings.length ? offset + 1 : 0;
+  const rangeEnd = findings.length ? offset + findings.length : 0;
   return (
     <div className="ops-page">
       <PageHead eyebrow="Exposure" title="Know which endpoints are exploitable." description="Installed packages are matched against the OSV database of distribution security advisories. Covered today: Ubuntu, Debian, Alpine, Rocky Linux and AlmaLinux. Advisories on CISA's Known Exploited Vulnerabilities list are flagged and listed first.">
         {canWrite && <button className="ops-button primary" onClick={runScan} disabled={busy || ["queued", "running"].includes(job?.status)}>{busy ? "Queueing assessment…" : ["queued", "running"].includes(job?.status) ? "Matching packages…" : "Scan now"}</button>}
       </PageHead>
       {error && <p role="alert">{error}</p>}
-      {coverage?.advisory_details_unavailable > 0 && <p className="ops-note">{coverage.advisory_details_unavailable} matched advisories have unavailable details. New matches show an unknown severity; existing ratings are retained. Rerun the assessment to refresh their details.</p>}
+      {coverage?.advisory_details_unavailable > 0 && <p className="ops-note">Details fetched for {coverage.advisory_details_available} of {coverage.advisories_matched} distinct advisories. Details were unavailable for {coverage.advisory_details_unavailable}. Previously recorded ratings are retained.</p>}
+      {coverage?.provider_unavailable_endpoints?.length > 0 && <p className="ops-note">OSV could not assess {coverage.provider_unavailable_endpoints.join(", ")}. Their previous findings remain available.</p>}
+      {coverage?.devices_with_partial_inventory?.length > 0 && <p className="ops-note">Partial package inventory for {coverage.devices_with_partial_inventory.join(", ")}. Collect a complete inventory to verify which findings are resolved.</p>}
       {job && <p role={job.status === "failed" ? "alert" : "status"} className="ops-note">Scan #{job.id} · {job.status} · {job.progress}{job.error ? ` · ${job.error}` : ""}. You can leave this page; the job and result are saved.</p>}
       <p className="ops-note">{coverage ? `${coverage.devices_covered} of ${data.total_endpoints ?? "registered"} endpoints assessed at ${date(coverage.scanned_at)}. Unassessed endpoints: ${coverage.devices_not_covered?.join(", ") || "none at scan time"}.${coverage.proof_id ? ` Proof receipt: ${coverage.proof_id}.` : ""}` : "No completed vulnerability assessment recorded. Zero findings does not establish that endpoints are free of vulnerabilities. Run a scan after collecting supported OS and package inventory."}</p>
-      {scan && <p role="status" className="ops-muted">Scanned {scan.devices_covered} endpoint{scan.devices_covered === 1 ? "" : "s"}; {scan.new_findings} new finding{scan.new_findings === 1 ? "" : "s"}.{scan.devices_not_covered.length ? ` Not covered (unsupported OS or no package inventory yet): ${scan.devices_not_covered.slice(0, 6).join(", ")}${scan.devices_not_covered.length > 6 ? "…" : ""}.` : ""}</p>}
+      {scan && <p role="status" className="ops-muted">{scan.new_findings} new finding{scan.new_findings === 1 ? "" : "s"}.</p>}
       <Metrics items={[
         ["Actively exploited", c.known_exploited || 0, data.kev_available ? "On CISA's Known Exploited list: fix first" : "CISA list unavailable right now"],
         ["Critical", c.critical || 0, "Open advisories"],
         ["High", c.high || 0, "Open advisories"],
-        ["Medium / low", (c.medium || 0) + (c.low || 0), `${c.unknown || 0} not yet rated`],
-        ["Endpoints affected", hosts, status === "open" ? "With at least one open finding" : "In this view"],
+        ["Medium / low", (c.medium || 0) + (c.low || 0), "Open advisories"],
+        ["Unrated", c.unknown || 0, "Open findings with no severity rating"],
+        ["Endpoints affected", data.affected_endpoints || 0, "Workspace endpoints with open findings"],
       ]} />
       <div className="ops-toolbar">
-        <div className="segmented" role="group" aria-label="Finding status">{[["open", "Open"], ["resolved", "Resolved"], ["all", "All"]].map(([k, l]) => <button key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>)}</div>
+        <div className="segmented" role="group" aria-label="Finding status">{[["open", "Open"], ["resolved", "Resolved"], ["all", "All"]].map(([k, l]) => <button key={k} aria-pressed={status === k} onClick={() => { setStatus(k); setOffset(0); }}>{l}</button>)}</div>
         <label className="sr-only" htmlFor="vuln-sev">Severity</label>
-        <label className="toggle-inline"><input type="checkbox" checked={exploitedOnly} onChange={(e) => setExploitedOnly(e.target.checked)} /> Actively exploited only</label>
-        <select id="vuln-sev" value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="">All severities</option>{["critical", "high", "medium", "low", "unknown"].map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <label className="toggle-inline"><input type="checkbox" checked={exploitedOnly} onChange={(e) => { setExploitedOnly(e.target.checked); setOffset(0); }} /> Actively exploited only</label>
+        <select id="vuln-sev" value={severity} onChange={(e) => { setSeverity(e.target.value); setOffset(0); }}><option value="">All severities</option>{["critical", "high", "medium", "low", "unknown"].map((s) => <option key={s} value={s}>{s === "unknown" ? "unrated" : s}</option>)}</select>
       </div>
-      {data.findings.length ? (
+      {findingsError && <div className="ops-toolbar"><p role="alert">{findingsError}</p><button className="ops-button" onClick={() => setRefresh((version) => version + 1)}>Retry findings</button></div>}
+      {currentPage ? <div className="ops-toolbar"><p className="ops-muted" role="status">Showing {rangeStart}–{rangeEnd} of {findingCount} matching findings</p><nav className="segmented" aria-label="Findings pages"><button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - FINDINGS_PER_PAGE))}>Previous</button><button disabled={offset + FINDINGS_PER_PAGE >= findingCount} onClick={() => setOffset(offset + FINDINGS_PER_PAGE)}>Next</button></nav></div> : !findingsError && <p role="status" className="ops-muted">Loading findings…</p>}
+      {findings.length ? (
         <DataTable columns={["Severity", "Advisory", "Package", "Endpoint", "Remediation"]}>
-          {data.findings.map((f) => (
+          {findings.map((f) => (
             <tr key={f.id}>
               <td><Status tone={sevTone(f.severity)}>{f.severity}</Status>{f.known_exploited && <><br /><Status tone="bad">actively exploited</Status></>}</td>
               <td><strong><a className="ops-link" href={`https://osv.dev/vulnerability/${encodeURIComponent(f.vuln_id)}`} target="_blank" rel="noreferrer noopener">{f.vuln_id}</a></strong><small>{[f.aliases.slice(0, 2).join(", "), f.summary.slice(0, 140)].filter(Boolean).join(" · ")}</small>{f.known_exploited && <small className="kev-note">CISA lists {f.known_exploited.cve} as exploited in the wild{f.known_exploited.ransomware ? ", including by ransomware" : ""}. Federal fix-by date: {f.known_exploited.due}.</small>}</td>
@@ -83,7 +124,7 @@ export function VulnerabilitiesPage({ api, canWrite, onOpenDevice }) {
             </tr>
           ))}
         </DataTable>
-      ) : <Empty title={status === "open" ? "No open findings" : "Nothing to show"}>{status === "open" ? "Either nothing installed matches a known advisory, or no supported endpoint has reported its packages yet. Agents report packages with their inventory; scans run daily." : "Change the filter to see other findings."}</Empty>}
+      ) : currentPage && <Empty title="No matching findings">{severity || exploitedOnly || status !== "open" ? "Change the filters to see other findings." : "Run an assessment after a supported endpoint reports its installed packages."}</Empty>}
     </div>
   );
 }
@@ -160,8 +201,21 @@ export function ProbableCause({ api, nodeId, onSelect }) {
 export function AnchorsPanel({ api, apiBase, canWrite, authToken }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [planNote, setPlanNote] = useState("");
   const [error, setError] = useState("");
-  async function load() { try { setData(await api("/v1/anchors")); } catch (e) { setError(e.message); } }
+  async function load() {
+    setError("");
+    try {
+      setData(await api("/v1/anchors"));
+      setPlanNote("");
+    } catch (e) {
+      if (e.status === 402 || /\b402\b|plan required|assured/i.test(String(e.message || ""))) {
+        setPlanNote("Independent RFC 3161 timestamping requires the Assured plan.");
+      } else {
+        setError(e.message);
+      }
+    }
+  }
   useEffect(() => { load(); }, []);
   async function download(id) {
     const r = await fetch(`${apiBase}/v1/anchors/${id}/token`, { headers: { Authorization: `Bearer ${authToken}` } });
@@ -175,7 +229,8 @@ export function AnchorsPanel({ api, apiBase, canWrite, authToken }) {
   return (
     <section className="card ops-section" aria-label="Independent timestamps">
       <div className="ops-toolbar"><div><h2>Independent timestamps</h2><p className="ops-muted">The ledger head is timestamped by an outside RFC 3161 authority{data ? ` (${data.authorities.join(", ")})` : ""}. A rewrite of history after an anchor is detectable even by someone who holds ProofOS's signing key.</p></div>
-        {canWrite && <button className="ops-button primary" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { await api("/v1/anchors", { method: "POST" }); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>{busy ? "Requesting…" : "Anchor now"}</button>}</div>
+        {canWrite && !planNote && <button className="ops-button primary" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { await api("/v1/anchors", { method: "POST" }); await load(); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>{busy ? "Requesting…" : "Anchor now"}</button>}</div>
+      {planNote && <p className="ops-note">{planNote}</p>}
       {error && <p role="alert">{error}</p>}
       {latest?.verification && <ul className="check-list" aria-label="Latest anchor checks">{Object.entries(latest.verification.checks).map(([k, ok]) => <li key={k}><Status tone={ok ? "good" : "bad"}>{ok ? "pass" : "fail"}</Status> {CHECK_LABELS[k] || k}</li>)}</ul>}
       {data?.anchors?.length ? <DataTable columns={["Timestamped", "Records covered", "Chain head", "Verified", ""]}>
