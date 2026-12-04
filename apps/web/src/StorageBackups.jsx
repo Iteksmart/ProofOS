@@ -29,7 +29,7 @@ export function StoragePage({ api, canWrite }) {
   const failing = endpoint ? disks.filter((disk) => ["unhealthy", "warning"].includes((disk.health || "").toLowerCase())).length : t.failing_disks;
   return (
     <div className="ops-page">
-      <PageHead eyebrow="Operations" title="Storage" description={`Every volume on every endpoint, how fast it is filling, and the health of the disks underneath. Alerts at ${data.thresholds.warning_percent}% and ${data.thresholds.critical_percent}% full, and when a volume will be full within ${data.thresholds.forecast_days} days.`} />
+      <PageHead eyebrow="Operations" title="Storage" description={`Track volume capacity and disk health across your endpoints. Monitored volumes alert at ${data.thresholds.warning_percent}% and ${data.thresholds.critical_percent}% full, or when capacity is forecast to run out within ${data.thresholds.forecast_days} days.`} />
       {error && <p role="alert">{error}</p>}
       <div className="ops-toolbar">
         <label className="field"><span>Storage endpoint</span>
@@ -45,11 +45,12 @@ export function StoragePage({ api, canWrite }) {
         ["Warnings", warnings, "Nearly full or filling fast"],
         ["Failing disks", failing, "Reported by the drive or OS"],
       ]} />
-      {volumes.length ? <DataTable columns={["Endpoint", "Device", "Mountpoints", "Capacity", "Used", "Free", "Growth", "Full in", ""]}>
+      {volumes.length ? <DataTable columns={["Endpoint", "Device", "Filesystem UUID", "Mountpoints", "Capacity", "Used", "Free", "Growth", "Full in", ""]}>
         {volumes.map((v) => { const key = `${v.device_id}|${v.volume_key}`; return <React.Fragment key={key}>
           <tr>
             <td><strong>{v.hostname}</strong></td>
-            <td className="font-mono">{v.device || "Not reported"}<small>{v.filesystem || "—"}</small></td>
+            <td className="font-mono">{v.device || "Not reported"}<small>{v.filesystem || "—"}{v.read_only && " · Read-only"}</small></td>
+            <td>{v.fs_uuid ? <code className="break-all">{v.fs_uuid}</code> : <span className="ops-muted">Not reported</span>}</td>
             <td>{v.mountpoints.join(", ") || "—"}</td>
             <td>{size(v.total_bytes, 1)}</td>
             <td><Status tone={v.monitored ? TONE[v.status] : "neutral"}>{v.used_percent}%</Status><small>{size(v.used_bytes)}</small></td>
@@ -58,7 +59,7 @@ export function StoragePage({ api, canWrite }) {
             <td>{v.days_to_full == null ? "—" : <Status tone={v.days_to_full < data.thresholds.forecast_days ? "warn" : "neutral"}>{v.days_to_full < 1 ? "under a day" : `${Math.round(v.days_to_full)} days`}</Status>}</td>
             <td><button className="ops-link" onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Close" : "Investigate"}</button></td>
           </tr>
-          {open === key && <tr><td colSpan={9}><VolumeTools api={api} v={v} canWrite={canWrite} /></td></tr>}
+          {open === key && <tr><td colSpan={10}><VolumeTools api={api} v={v} canWrite={canWrite} /></td></tr>}
         </React.Fragment>; })}
       </DataTable> : <Empty title="No volumes yet">Volumes appear after an agent sends its hourly inventory.</Empty>}
       {disks.length > 0 && <section className="card ops-section" aria-label="Disk health"><h2 className="ops-section-title">Disk health</h2>

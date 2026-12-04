@@ -14,11 +14,12 @@ import re
 
 from sqlalchemy.orm import Session
 
-from app.models.models import Device, DeviceInventory, StorageSample
-from app.services.monitoring import raise_alert, resolve_alert
+from app.models.models import Alert, Device, DeviceInventory, StorageSample
+from app.services.monitoring import fingerprint, raise_alert, resolve_alert
 
 WARN_PCT, CRIT_PCT, FORECAST_DAYS = 85.0, 95.0, 14
-SKIP_FS = {"squashfs", "tmpfs", "devtmpfs", "overlay", "iso9660", "udf", "cdfs", "proc", "sysfs", "nsfs", "fuse.snapfuse"}
+READ_ONLY_FS = {"erofs", "squashfs", "iso9660", "cdfs", "fuse.snapfuse"}
+SKIP_FS = READ_ONLY_FS | {"tmpfs", "devtmpfs", "overlay", "udf", "proc", "sysfs", "nsfs"}
 SKIP_PREFIX = ("/snap/", "/run", "/sys", "/proc", "/dev", "/var/lib/docker/", "/boot/efi")
 MIN_BYTES = 1 << 30  # capacity includes small volumes; alerts retain the existing threshold
 NON_VOLUME_FS = {"tmpfs", "devtmpfs", "overlay", "proc", "sysfs", "nsfs"}
@@ -46,11 +47,13 @@ def unique_volumes(disks: list[dict]) -> list[dict]:
     """Retain a single capacity reading and all distinct mountpoints per volume."""
     groups = {}
     for disk in sorted(disks, key=lambda d: d.get("mountpoint") or ""):
-        if not disk.get("total_bytes") or (disk.get("filesystem") or "").lower() in NON_VOLUME_FS:
+        fs = (disk.get("filesystem") or "").lower()
+        if not disk.get("total_bytes") or fs in NON_VOLUME_FS:
             continue
         device, uuid, key = _identity(disk)
         volume = groups.setdefault(key, {**disk, "device": device, "fs_uuid": uuid,
-                                         "volume_key": key, "mountpoints": []})
+                                         "volume_key": key, "read_only": fs in READ_ONLY_FS,
+                                         "mountpoints": []})
         mountpoint = disk.get("mountpoint")
         if mountpoint and mountpoint not in volume["mountpoints"]:
             volume["mountpoints"].append(mountpoint)
@@ -75,6 +78,26 @@ def _alert_mount(disk: dict) -> str | None:
         return None
     return min((mount for mount in disk["mountpoints"] if not mount.startswith(SKIP_PREFIX)),
                key=lambda mount: (len(mount), mount), default=None)
+
+
+def resolve_read_only_alerts(db: Session, device: Device, volumes: list[dict]) -> list[int]:
+    """Close prior space alerts for inherently read-only volumes in this snapshot."""
+    read_only_mounts = {mount for volume in volumes if volume["read_only"] for mount in volume["mountpoints"]}
+    # An overmount can leave the same path in a writable volume's inventory.
+    other_mounts = {mount for volume in volumes if not volume["read_only"] for mount in volume["mountpoints"]}
+    fingerprints = {
+        fingerprint(device.org_id, device.id, kind, f"{prefix}:{device.id}:{mount}")
+        for mount in read_only_mounts - other_mounts
+        for kind, prefix in (("storage.full", "storage"), ("storage.forecast", "forecast"))
+    }
+    if not fingerprints:
+        return []
+    alerts = (db.query(Alert).filter(Alert.org_id == device.org_id, Alert.device_id == device.id,
+                                   Alert.acked.is_(False), Alert.fingerprint.in_(fingerprints))
+              .order_by(Alert.id).with_for_update().all())
+    for alert in alerts:
+        alert.acked = True
+    return [alert.id for alert in alerts]
 
 
 def _sample_query(db: Session, device_id: int, disk: dict):
@@ -123,7 +146,9 @@ def record(db: Session, device: Device, disks: list[dict], health: list[dict]) -
     """Store a sample per volume (at most one per 50 minutes), then raise or clear storage alerts."""
     t = now()
     views = []
-    mount_choices = ((disk, _alert_mount(disk)) for disk in unique_volumes(disks))
+    volumes = unique_volumes(disks)
+    resolve_read_only_alerts(db, device, volumes)
+    mount_choices = ((disk, _alert_mount(disk)) for disk in volumes)
     monitored = [(disk, mount) for disk, mount in mount_choices if mount is not None]
     for disk, monitor_mount in monitored[:64]:
         last = _sample_query(db, device.id, disk).order_by(StorageSample.at.desc()).first()

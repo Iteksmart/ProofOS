@@ -51,6 +51,56 @@ def test_volume_thresholds_health_and_overview(auth_client):
     assert _alerts(c, org_id, "storage.full") == []
 
 
+def test_read_only_storage_keeps_capacity_and_clears_false_alerts(auth_client):
+    from app.core.db import SessionLocal
+    from app.models.models import Alert, StorageSample
+    from app.services.monitoring import raise_alert
+
+    c, org_id, _ = auth_client
+    endpoint, agent = _dev(c, org_id, "htch-runtime", "Ubuntu 24.04")
+    device_id = endpoint["id"]
+    fs_uuid = "34a2a435-d426-489f-9fa7-b5e34241d4d1"
+    erofs = {"device": "/dev/vdc1", "filesystem": "erofs", "total_bytes": 4618940416, "free_bytes": 0}
+    disks = [
+        {**erofs, "mountpoint": "/etc/hosts"}, {**erofs, "mountpoint": "/home/hatch"},
+        {"device": "/dev/mapper/rv", "mountpoint": "/home/hatch", "filesystem": "btrfs",
+         "fs_uuid": fs_uuid, "total_bytes": 161042399232, "free_bytes": 2 * GB},
+        {"device": "/dev/vdc4", "mountpoint": "/opt/hatch-private/configs", "filesystem": "squashfs",
+         "total_bytes": 94765056, "free_bytes": 0},
+    ]
+    with SessionLocal() as db:
+        false_alert, _ = raise_alert(db, org_id, device_id, "storage.full", "critical", "Read-only image reported full",
+                                     f"storage:{device_id}:/etc/hosts")
+        false_forecast, _ = raise_alert(db, org_id, device_id, "storage.forecast", "warning", "Read-only image forecast",
+                                        f"forecast:{device_id}:/etc/hosts")
+        writable_alert, _ = raise_alert(db, org_id, device_id, "storage.full", "critical", "Writable Btrfs is almost full",
+                                         f"storage:{device_id}:/home/hatch")
+        db.commit()
+        false_ids = [false_alert.id, false_forecast.id]
+        writable_id = writable_alert.id
+
+    _inv(c, endpoint, agent, disks)
+    for _ in range(2):
+        assert [alert["id"] for alert in _alerts(c, org_id, "storage.full")] == [writable_id]
+        assert _alerts(c, org_id, "storage.forecast") == []
+        _inv(c, endpoint, agent, disks)
+    with SessionLocal() as db:
+        assert all(db.get(Alert, alert_id).acked for alert_id in false_ids)
+        assert [sample.mountpoint for sample in db.query(StorageSample).filter_by(device_id=device_id)] == ["/home/hatch"]
+
+    endpoint_storage = c.get(f"/v1/devices/{device_id}/inventory").json()["storage"]
+    fleet = c.get("/v1/storage").json()
+    assert len(endpoint_storage["volumes"]) == len(fleet["volumes"]) == 3
+    assert endpoint_storage["totals"]["total_bytes"] == fleet["totals"]["total_bytes"] == 165756104704
+    assert fleet["totals"]["critical"] == 1
+    for volumes in (endpoint_storage["volumes"], fleet["volumes"]):
+        by_device = {v["device"]: v for v in volumes}
+        assert by_device["/dev/vdc1"]["read_only"] and by_device["/dev/vdc1"]["used_percent"] == 100
+        assert by_device["/dev/vdc1"]["fs_uuid"] is None
+        assert by_device["/dev/mapper/rv"]["fs_uuid"] == fs_uuid
+    assert next(v for v in fleet["volumes"] if v["device"] == "/dev/vdc1")["monitored"] is False
+
+
 def test_growth_forecast(auth_client):
     c, org_id, _ = auth_client
     d, agent = _dev(c, org_id, "db-srv-01")

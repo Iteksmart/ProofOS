@@ -8,13 +8,14 @@ test("endpoint and fleet storage show the server's aggregate without recounting 
   const GiB = 2 ** 30;
   const volume = {
     device_id: 26357, hostname: "htch-runtime", device: "/dev/mapper/rv", volume_key: "rv",
-    filesystem: "btrfs", mountpoints: ["/home/hatch", "/var/lib/hatch/git"],
+    filesystem: "btrfs", fs_uuid: "34a2a435-d426-489f-9fa7-b5e34241d4d1",
+    mountpoints: ["/home/hatch", "/var/lib/hatch/git"],
     total_bytes: 150 * GiB, used_bytes: 2 * GiB, free_bytes: 148 * GiB, used_percent: 1.3,
     status: "ok", monitored: true,
   };
   const smallVolume = {
     ...volume, device: "/dev/mapper/opt_hatch_private", volume_key: "private",
-    filesystem: "squashfs", mountpoints: ["/opt/hatch-private/configs"],
+    filesystem: "squashfs", fs_uuid: null, read_only: true, mountpoints: ["/opt/hatch-private/configs"],
     total_bytes: 90 * 2 ** 20, used_bytes: 90 * 2 ** 20, free_bytes: 0, used_percent: 100,
     monitored: false,
   };
@@ -35,6 +36,9 @@ test("endpoint and fleet storage show the server's aggregate without recounting 
   expect(endpointTable.getByText("/home/hatch, /var/lib/hatch/git")).toBeTruthy();
   expect(endpointTable.getByText(/150\.1 GB total/)).toBeTruthy();
   expect(endpointTable.getByText("2.0 GB (1.3%)")).toBeTruthy();
+  expect(endpointTable.getByRole("columnheader", { name: "Filesystem UUID" })).toBeTruthy();
+  expect(endpointTable.getByText(volume.fs_uuid)).toBeTruthy();
+  expect(within(endpointTable.getByRole("row", { name: /opt_hatch_private/ })).getByText("Not reported")).toBeTruthy();
   unmount();
 
   const other = { ...volume, device_id: 26355, hostname: "muse-vm", mountpoints: ["/muse"] };
@@ -56,4 +60,8 @@ test("endpoint and fleet storage show the server's aggregate without recounting 
   expect(screen.getAllByRole("row")).toHaveLength(3);
   expect(screen.getByText("/home/hatch, /var/lib/hatch/git")).toBeTruthy();
   expect(screen.getByText("/dev/mapper/opt_hatch_private")).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Filesystem UUID" })).toBeTruthy();
+  expect(screen.getByText(volume.fs_uuid)).toBeTruthy();
+  expect(within(screen.getByRole("row", { name: /opt_hatch_private/ })).getByText("Not reported")).toBeTruthy();
+  expect(screen.getByText("squashfs · Read-only")).toBeTruthy();
 });

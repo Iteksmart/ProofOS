@@ -45,9 +45,11 @@ export function InventoryDetail({ snapshot }) {
         <h3 className="ops-section-title">Storage</h3>
         {volumes.length > 0 && <small className="ops-muted">{volumes.length} {volumes.length === 1 ? "volume" : "volumes"} · {bytes(totals.total_bytes)} total · {bytes(totals.used_bytes)} used · {bytes(totals.free_bytes)} free</small>}
       </div>
-      {volumes.length ? <DataTable columns={["Device", "Filesystem", "Capacity", "Used", "Free", "Mountpoints"]}>
+      {volumes.length ? <DataTable columns={["Device", "Filesystem", "Filesystem UUID", "Capacity", "Used", "Free", "Mountpoints"]}>
         {volumes.map((volume) => <tr key={volume.volume_key}>
-          <td><code>{volume.device || "Not reported"}</code></td><td>{volume.filesystem || "—"}</td>
+          <td><code>{volume.device || "Not reported"}</code></td>
+          <td>{volume.filesystem || "—"}{volume.read_only && <small>Read-only</small>}</td>
+          <td>{volume.fs_uuid ? <code className="break-all">{volume.fs_uuid}</code> : <span className="ops-muted">Not reported</span>}</td>
           <td>{bytes(volume.total_bytes)}</td><td>{bytes(volume.used_bytes)} ({volume.used_percent}%)</td>
           <td>{bytes(volume.free_bytes)}</td><td>{volume.mountpoints.join(", ") || "—"}</td>
         </tr>)}
