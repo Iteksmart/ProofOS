@@ -13,24 +13,40 @@ const TONE = { ok: "good", warning: "warn", critical: "bad", success: "good", fa
 /* ------------------------------------------------------------------ Storage */
 export function StoragePage({ api, canWrite }) {
   const [data, setData] = useState(null);
+  const [endpointId, setEndpointId] = useState("");
   const [open, setOpen] = useState(null);
   const [error, setError] = useState("");
   const load = () => api("/v1/storage").then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, []);
   if (!data) return <div className="ops-page"><p className="ops-muted">{error || "Loading storage…"}</p></div>;
-  const t = data.totals;
+  const endpoints = data.endpoint_totals ?? [];
+  const endpoint = endpoints.find((entry) => String(entry.device_id) === endpointId);
+  const volumes = endpoint ? data.volumes.filter((volume) => volume.device_id === endpoint.device_id) : data.volumes;
+  const disks = endpoint ? data.disks.filter((disk) => disk.device_id === endpoint.device_id) : data.disks;
+  const t = endpoint ?? data.totals;
+  const critical = endpoint ? volumes.filter((volume) => volume.status === "critical").length : t.critical;
+  const warnings = endpoint ? volumes.filter((volume) => volume.status === "warning").length : t.warning;
+  const failing = endpoint ? disks.filter((disk) => ["unhealthy", "warning"].includes((disk.health || "").toLowerCase())).length : t.failing_disks;
   return (
     <div className="ops-page">
       <PageHead eyebrow="Operations" title="Storage" description={`Every volume on every endpoint, how fast it is filling, and the health of the disks underneath. Alerts at ${data.thresholds.warning_percent}% and ${data.thresholds.critical_percent}% full, and when a volume will be full within ${data.thresholds.forecast_days} days.`} />
       {error && <p role="alert">{error}</p>}
+      <div className="ops-toolbar">
+        <label className="field"><span>Storage endpoint</span>
+          <select className="field-input" value={endpoint ? endpointId : ""} onChange={(event) => { setEndpointId(event.target.value); setOpen(null); }}>
+            <option value="">All endpoints</option>
+            {endpoints.map((entry) => <option key={entry.device_id} value={entry.device_id}>{entry.hostname}</option>)}
+          </select>
+        </label>
+      </div>
       <Metrics items={[
-        ["Capacity", size(t.total_bytes, 1), `${size(t.used_bytes, 1)} used · ${size(t.free_bytes, 1)} free`],
-        ["Critical volumes", t.critical, `${data.thresholds.critical_percent}% full or more`],
-        ["Warnings", t.warning, "Nearly full or filling fast"],
-        ["Failing disks", t.failing_disks, "Reported by the drive or OS"],
+        ["Capacity", size(t.total_bytes, 1), `${volumes.length} ${volumes.length === 1 ? "volume" : "volumes"} · ${size(t.used_bytes, 1)} used · ${size(t.free_bytes, 1)} free`],
+        ["Critical volumes", critical, `${data.thresholds.critical_percent}% full or more`],
+        ["Warnings", warnings, "Nearly full or filling fast"],
+        ["Failing disks", failing, "Reported by the drive or OS"],
       ]} />
-      {data.volumes.length ? <DataTable columns={["Endpoint", "Device", "Mountpoints", "Capacity", "Used", "Free", "Growth", "Full in", ""]}>
-        {data.volumes.map((v) => { const key = `${v.device_id}|${v.volume_key}`; return <React.Fragment key={key}>
+      {volumes.length ? <DataTable columns={["Endpoint", "Device", "Mountpoints", "Capacity", "Used", "Free", "Growth", "Full in", ""]}>
+        {volumes.map((v) => { const key = `${v.device_id}|${v.volume_key}`; return <React.Fragment key={key}>
           <tr>
             <td><strong>{v.hostname}</strong></td>
             <td className="font-mono">{v.device || "Not reported"}<small>{v.filesystem || "—"}</small></td>
@@ -45,8 +61,8 @@ export function StoragePage({ api, canWrite }) {
           {open === key && <tr><td colSpan={9}><VolumeTools api={api} v={v} canWrite={canWrite} /></td></tr>}
         </React.Fragment>; })}
       </DataTable> : <Empty title="No volumes yet">Volumes appear after an agent sends its hourly inventory.</Empty>}
-      {data.disks.length > 0 && <section className="card ops-section" aria-label="Disk health"><h2 className="ops-section-title">Disk health</h2>
-        <DataTable columns={["Endpoint", "Disk", "Size", "Health"]}>{data.disks.map((d, i) => <tr key={i}><td>{d.hostname}</td><td>{d.model || d.name}<small>{d.media}</small></td>
+      {disks.length > 0 && <section className="card ops-section" aria-label="Disk health"><h2 className="ops-section-title">Disk health</h2>
+        <DataTable columns={["Endpoint", "Disk", "Size", "Health"]}>{disks.map((d, i) => <tr key={i}><td>{d.hostname}</td><td>{d.model || d.name}<small>{d.media}</small></td>
           <td>{size(d.size_bytes)}</td><td><Status tone={d.health === "healthy" ? "good" : d.health === "unknown" ? "neutral" : "bad"}>{d.health}</Status>{d.detail && <small>{d.detail}</small>}</td></tr>)}</DataTable></section>}
     </div>
   );

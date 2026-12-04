@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { InventoryDetail } from "./Operations";
 import { StoragePage } from "./StorageBackups";
@@ -37,9 +37,21 @@ test("endpoint and fleet storage show the server's aggregate without recounting 
   expect(endpointTable.getByText("2.0 GB (1.3%)")).toBeTruthy();
   unmount();
 
+  const other = { ...volume, device_id: 26355, hostname: "muse-vm", mountpoints: ["/muse"] };
   render(<StoragePage api={async () => ({
-    ...storage, disks: [], thresholds: { warning_percent: 85, critical_percent: 95, forecast_days: 14 },
+    volumes: [...storage.volumes, other],
+    totals: { ...storage.totals, total_bytes: storage.totals.total_bytes + other.total_bytes,
+      used_bytes: storage.totals.used_bytes + other.used_bytes, free_bytes: storage.totals.free_bytes + other.free_bytes },
+    endpoint_totals: [
+      { device_id: volume.device_id, hostname: volume.hostname, ...storage.totals },
+      { device_id: other.device_id, hostname: other.hostname, total_bytes: other.total_bytes,
+        used_bytes: other.used_bytes, free_bytes: other.free_bytes },
+    ],
+    disks: [], thresholds: { warning_percent: 85, critical_percent: 95, forecast_days: 14 },
   })} canWrite={false} />);
+  await screen.findByText("300.1 GB", { exact: true });
+  expect(screen.getAllByRole("row")).toHaveLength(4);
+  fireEvent.change(screen.getByLabelText("Storage endpoint"), { target: { value: "26357" } });
   await screen.findByText("150.1 GB", { exact: true });
   expect(screen.getAllByRole("row")).toHaveLength(3);
   expect(screen.getByText("/home/hatch, /var/lib/hatch/git")).toBeTruthy();
