@@ -77,6 +77,7 @@ class Ticket(Base):
     status: Mapped[str] = mapped_column(String(20), default="open", index=True)
     priority: Mapped[str] = mapped_column(String(20), default="normal", index=True)
     severity: Mapped[str] = mapped_column(String(10), default="P3", index=True)  # P1..P4 (auto-classified)
+    category: Mapped[str] = mapped_column(String(20), default="general", server_default="general")
     assignee: Mapped[str] = mapped_column(String(255), default="", index=True)
     device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), nullable=True, index=True)
     customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)

@@ -484,6 +484,60 @@ def test_ticket_sla_due(auth_client):
     assert r.json()["due_at"] is not None
 
 
+def test_ticket_form_options_and_routing_fields(auth_client):
+    from datetime import datetime, timedelta
+
+    from app.core.db import SessionLocal
+    from app.models.models import Org
+
+    client, org_id, _ = auth_client
+    with SessionLocal() as db:
+        db.get(Org, org_id).plan = "professional"
+        db.commit()
+    email = "ticket-owner@proofos.dev"
+    created_user = client.post("/v1/auth/users", json={"org_id": org_id, "email": email, "password": "Long test password", "role": "engineer"})
+    assert created_user.status_code == 201, created_user.text
+    customer = client.post("/v1/customers", json={"name": "Ticket customer"})
+    assert customer.status_code == 201, customer.text
+    customer_id = customer.json()["id"]
+    options = client.get("/v1/tickets/form-options").json()
+    assert email in options["owners"] and "network" in options["categories"]
+    assert options["customers_available"] and options["customers"] == [{"id": customer_id, "name": "Ticket customer"}]
+    assert options["sla_hours"]["high"] == 4
+
+    payload = {"org_id": org_id, "title": "Edge switch down", "priority": "high", "customer_id": customer_id, "assignee": email, "category": "network"}
+    assert client.post("/v1/tickets", json={**payload, "assignee": "outside@example.test"}).status_code == 422
+    result = client.post("/v1/tickets", json=payload)
+    assert result.status_code == 201, result.text
+    detail = client.get(f"/v1/tickets/{result.json()['id']}").json()
+    assert all(detail[key] == payload[key] for key in ("customer_id", "assignee", "category"))
+    duration = datetime.fromisoformat(detail["due_at"]) - datetime.fromisoformat(detail["created_at"])
+    assert abs(duration - timedelta(hours=4)) < timedelta(seconds=5)
+
+    with SessionLocal() as db:
+        db.get(Org, org_id).plan = "community"
+        db.commit()
+    community = client.get("/v1/tickets/form-options").json()
+    assert not community["customers_available"] and community["customers"] == [] and email in community["owners"]
+
+
+def test_last_seen_matches_list_detail_for_legacy_and_new_agents(auth_client):
+    client, org_id, _ = auth_client
+    device = client.post("/v1/devices", json={"org_id": org_id, "hostname": "last-seen"}).json()
+    path = f"/v1/devices/{device['id']}"
+
+    def list_and_detail():
+        row = next(d for d in client.get("/v1/devices", params={"org_id": org_id}).json() if d["id"] == device["id"])
+        return row["last_seen"], client.get(path).json()["last_seen"]
+
+    assert device["last_seen"] is None and list_and_detail() == (None, None)
+    for heartbeat in ({"status": "online"}, {"agent_version": "2.6.6"}):
+        result = client.post(f"{path}/heartbeat", json=heartbeat, headers={"X-Agent-Token": device["device_secret"]})
+        assert result.status_code == 200
+        listed, detail = list_and_detail()
+        assert listed == detail and listed.endswith("Z")
+
+
 def test_device_metrics_history(auth_client):
     client, org_id, _ = auth_client
     r = client.post("/v1/devices", json={"org_id": org_id, "hostname": "ws-m", "os": "Linux", "ip": "10.0.0.9"})
@@ -567,6 +621,24 @@ def test_monitor_run(auth_client):
     r = client.post("/v1/monitor/run", params={"org_id": org_id})
     assert r.status_code == 200, r.text
     assert "checked" in r.json()
+
+
+def test_acknowledging_an_alert_returns_confirmed_state_and_one_receipt(auth_client):
+    from app.core.db import SessionLocal
+    from app.models.models import Alert, ProofRecord
+
+    client, org_id, _ = auth_client
+    with SessionLocal() as db:
+        alert = Alert(org_id=org_id, message="Test acknowledgment", kind="qa", severity="warning")
+        db.add(alert)
+        db.commit()
+        alert_id = alert.id
+    for _ in range(2):
+        result = client.post(f"/v1/monitor/alerts/{alert_id}/ack", json={})
+        assert result.status_code == 200 and result.json()["acked"] is True
+    with SessionLocal() as db:
+        assert db.get(Alert, alert_id).acked
+        assert db.query(ProofRecord).filter_by(org_id=org_id, what="alert.acked").count() == 1
 
 
 def test_mcp_tools(auth_client):

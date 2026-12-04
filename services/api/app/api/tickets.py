@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -8,8 +9,9 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Device, Ticket, TicketComment
-from app.schemas.schemas import TicketCommentCreate, TicketCreate, TicketOut, TicketUpdate
+from app.models.models import Customer, Device, Ticket, TicketComment, User
+from app.schemas.schemas import TicketCategory, TicketCommentCreate, TicketCreate, TicketOut, TicketUpdate
+from app.services.plans import includes, org_plan
 
 router = APIRouter()
 
@@ -23,6 +25,7 @@ TRANSITIONS = {
 }
 
 SLA_HOURS = {"urgent": 1, "high": 4, "normal": 24, "low": 72}
+TICKET_STAFF = ("admin", "manager", "engineer")
 
 
 def _sla_due(priority: str) -> datetime:
@@ -53,8 +56,6 @@ def _scope(user, org_id: int) -> None:
 
 
 def _validate_customer_scope(db: Session, org_id: int, customer_id: int | None) -> None:
-    from app.models.models import Customer
-
     if customer_id is not None and not db.query(Customer).filter(Customer.id == customer_id, Customer.org_id == org_id).first():
         raise HTTPException(status_code=404, detail="customer not found in organization")
 
@@ -85,6 +86,23 @@ def list_tickets(
     return q.order_by(Ticket.created_at.desc()).limit(limit).all()
 
 
+@router.get("/form-options")
+def ticket_form_options(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in TICKET_STAFF:
+        raise HTTPException(status_code=403, detail="ticket staff only")
+    owners = db.query(User.email).filter(User.org_id == user.org_id, User.role.in_(TICKET_STAFF)).order_by(User.email).all()
+    customers_available = includes(org_plan(db, user.org_id), "psa")
+    customers = (db.query(Customer.id, Customer.name).filter(Customer.org_id == user.org_id)
+                 .order_by(Customer.name, Customer.id).all()) if customers_available else []
+    return {
+        "owners": [email for (email,) in owners],
+        "customers_available": customers_available,
+        "customers": [{"id": customer_id, "name": name} for customer_id, name in customers],
+        "categories": list(get_args(TicketCategory)),
+        "sla_hours": SLA_HOURS,
+    }
+
+
 @router.get("/{tid}", response_model=TicketOut)
 def get_ticket(tid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     t = _load(db, tid)
@@ -97,6 +115,10 @@ def create_ticket(payload: TicketCreate, db: Session = Depends(get_db), user=Dep
     _scope(user, payload.org_id)
     _validate_device_scope(db, payload.org_id, payload.device_id)
     _validate_customer_scope(db, payload.org_id, payload.customer_id)
+    assignee = payload.assignee.strip()
+    if assignee and not db.query(User.id).filter(User.org_id == payload.org_id, User.email == assignee,
+                                                User.role.in_(TICKET_STAFF)).first():
+        raise HTTPException(status_code=422, detail="Choose a ticket owner from this workspace.")
     customer_id = payload.customer_id
     if customer_id is None and payload.device_id is not None:
         device = db.query(Device).filter(Device.id == payload.device_id).first()
@@ -107,6 +129,8 @@ def create_ticket(payload: TicketCreate, db: Session = Depends(get_db), user=Dep
         body=payload.body or "",
         priority=payload.priority or "normal",
         severity=_severity(payload.priority or "normal", payload.title, payload.body or ""),
+        category=payload.category,
+        assignee=assignee,
         device_id=payload.device_id,
         customer_id=customer_id,
         due_at=_sla_due(payload.priority or "normal"),
@@ -152,7 +176,7 @@ def update_ticket(tid: int, payload: TicketUpdate, db: Session = Depends(get_db)
         from app.services.automation_engine import evaluate
 
         evaluate(db, t.org_id, f"ticket.{t.status}", {"ticket_id": t.id, "priority": t.priority, "status": t.status})
-    for field in ("title", "body", "priority", "assignee", "due_at"):
+    for field in ("title", "body", "priority", "assignee", "due_at", "category"):
         val = getattr(payload, field)
         if val is not None:
             setattr(t, field, val)

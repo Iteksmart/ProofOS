@@ -844,7 +844,10 @@ tr.row-selected td { background: var(--acc-soft); }
 
 /* Service desk and admin (shared design) */
 .ticket-new { padding: 18px 20px; }
-.ticket-new-grid { display: grid; grid-template-columns: 2fr 2fr 1fr 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 8px; }
+.ticket-new-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: end; margin-top: 8px; }
+.ticket-new-grid .wide { grid-column: span 2; }
+.ticket-new-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.ticket-new-grid .ticket-sla { align-self: center; }
 .ticket-new-grid label, .ticket-fields label, .admin-add label { display: grid; gap: 4px; font-size: 11.5px; color: var(--tx-dim); }
 .ticket-new-grid input, .ticket-new-grid select, .ticket-fields input, .ticket-fields select, .admin-add input, .admin-add select, .ticket-reply textarea {
   width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--w); font-size: 13px; }

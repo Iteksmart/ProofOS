@@ -41,7 +41,9 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   expect(conn.ok()).toBeTruthy();
   await page.getByRole("button", { name: "Overview", exact: true }).filter({ visible: true }).first().click();
   await expect(page.locator(".setup-steps li.done", { hasText: "Connect alerts and data" })).toBeVisible();
-  await expect(page.getByText("2 of 5 done.", { exact: false })).toBeVisible();
+  // The upgrade request above created a real workspace ticket.
+  await expect(page.locator(".setup-steps li.done", { hasText: "Create your first ticket" })).toBeVisible();
+  await expect(page.getByText("3 of 5 done.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Hide guide", exact: true }).click();
   expect((await request.post(`${API}/v1/devices/${firstEndpoint.id}/heartbeat`, { headers: { "X-Agent-Token": firstEndpoint.device_secret }, data: { agent_version: "2.6.4" } })).ok()).toBeTruthy();
   expect((await request.post(`${API}/v1/monitor/definitions`, { headers, data: { name: "Pilot ping", kind: "ping", host: "127.0.0.1" } })).ok()).toBeTruthy();
@@ -53,6 +55,11 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   await expect(guide).toContainText("5 of 5 done");
   await expect(guide.getByText("Invite a teammate", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Init checklist", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/client onboarding checklist is available on Professional/)).toBeVisible();
+  await page.getByRole("button", { name: "Tickets", exact: true }).filter({ visible: true }).first().click();
+  const ticketForm = page.getByRole("form", { name: "New ticket" });
+  await expect(ticketForm.getByLabel("Ticket customer").locator("option:checked")).toHaveText("Available on Professional");
+  await expect(ticketForm.getByLabel("Ticket customer")).toBeDisabled();
   for (const name of ["Time", "Dashboards", "Access", "Audit"]) {
     await page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
     await expect(page.getByRole("region", { name: "Plan required" })).toBeVisible();

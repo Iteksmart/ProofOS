@@ -180,13 +180,13 @@ def list_alerts(org_id: int, limit: int = Query(100, le=500), db: Session = Depe
 
 @router.post("/alerts/{alert_id}/ack")
 def ack_alert(alert_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    a = db.query(Alert).filter(Alert.id == alert_id).first()
+    a = db.query(Alert).filter(Alert.id == alert_id).with_for_update().first()
     if not a:
         raise HTTPException(status_code=404, detail="alert not found")
     _scope(user, a.org_id)
+    if a.acked:
+        return a
     a.acked = True
-    db.commit()
-    db.refresh(a)
     emit(
         db,
         "alert.acked",

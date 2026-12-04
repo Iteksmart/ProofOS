@@ -169,6 +169,7 @@ def compliance_report(db: Session = Depends(get_db), user=Depends(get_current_us
             unchecked += 1
     return {
         "org_id": user.org_id,
+        "checked_at": datetime.now(timezone.utc),
         "total_records": len(recs),
         "chain_ok": len(broken_own) == 0,
         "broken_ids": broken_own,

@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ProofBadge } from "@proofos/ui";
 import { AnchorsPanel } from "./Assurance";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
+import { toDate } from "./shared";
 
 const FRAMEWORKS = [
   ["all", "All evidence"],
@@ -17,16 +18,32 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
   const [activeVerify, setActiveVerify] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [chainError, setChainError] = useState("");
+  const [checked, setChecked] = useState(null);
+  const request = useRef(0);
+  const checking = useRef(false);
 
-  async function loadSummary() {
-    setBusy(true);
-    setError("");
+  async function loadSummary(manual = false) {
+    if (checking.current) return;
+    const current = ++request.current;
+    if (manual) {
+      checking.current = true;
+      setBusy(true);
+      setChecked(null);
+      setChainError("");
+    }
     try {
-      setReport(await api("/v1/proof/report"));
+      const result = await api("/v1/proof/report", { cache: "no-store", signal: AbortSignal.timeout(20000) });
+      if (current !== request.current) return;
+      setReport(result);
+      if (manual) setChecked(result);
     } catch (e) {
-      setError(e.message);
+      if (current === request.current && (manual || !report)) setChainError(`Could not verify the chain. ${e.message || "Please retry."}`);
     } finally {
-      setBusy(false);
+      if (manual) {
+        checking.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -83,6 +100,8 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
   }, [proofs, query, framework, report]);
 
   const domains = report?.frameworks?.[framework === "all" ? "soc2" : framework] || null;
+  const chainPassed = checked?.chain_ok && checked.signature_verified === checked.total_records;
+  const checkedTime = toDate(checked?.checked_at)?.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
   return (
     <div className="ops-page">
@@ -91,12 +110,17 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
         title="Verifiable proof & compliance."
         description="Every write emits a canonical SHA-256 + Ed25519 receipt linked into the tamper-evident hash chain. Verify individual receipts or export scoped compliance evidence."
       >
-        <button className="ops-button" onClick={loadSummary} disabled={busy}>
+        <button className="ops-button" onClick={() => loadSummary(true)} disabled={busy}>
           {busy ? "Verifying…" : "Verify chain"}
         </button>
       </PageHead>
 
       {error && <p role="alert">{error}</p>}
+      {chainError && <p className="ops-note" role="alert">{chainError}</p>}
+      {checked && <section className="card ops-note" role={chainPassed ? "status" : "alert"} aria-label="Chain verification result">
+        <strong>{chainPassed ? "Chain verified" : "Chain verification found problems"}</strong>
+        <p>{checked.total_records - (checked.broken_ids?.length || 0)}/{checked.total_records} links intact · {checked.signature_verified}/{checked.total_records} signatures verified{checkedTime && ` · Checked ${checkedTime}`}.</p>
+      </section>}
 
       <Metrics
         items={[

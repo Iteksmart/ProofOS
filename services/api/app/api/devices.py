@@ -37,6 +37,15 @@ def _scope_check(db: Session, user, org_id: int) -> None:
         raise HTTPException(status_code=403, detail="org scope mismatch")
 
 
+def _has_seen_source(device: Device) -> bool:
+    return bool(device.agent_version or device.cloud_provider or device.device_type == "network")
+
+
+def _device_out(device: Device, heartbeat_recorded: bool) -> DeviceOut:
+    last_seen = _utc(device.last_seen) if _has_seen_source(device) or heartbeat_recorded else None
+    return DeviceOut.model_validate(device).model_copy(update={"status": effective_status(device), "last_seen": last_seen})
+
+
 @router.get("", response_model=list[DeviceOut])
 def list_devices(
     org_id: int,
@@ -51,8 +60,11 @@ def list_devices(
     if q:
         query = query.filter(Device.hostname.ilike(f"%{q}%"))
     rows = query.all() if status else query.limit(limit).all()
-    return [DeviceOut.model_validate(d).model_copy(update={"status": effective_status(d)})
-        for d in rows if not status or effective_status(d) == status][:limit]
+    matched = [d for d in rows if not status or effective_status(d) == status][:limit]
+    legacy_ids = [d.id for d in matched if not _has_seen_source(d)]
+    reporting = {device_id for (device_id,) in db.query(DeviceMetric.device_id)
+                 .filter(DeviceMetric.device_id.in_(legacy_ids)).distinct()} if legacy_ids else set()
+    return [_device_out(d, d.id in reporting) for d in matched]
 
 
 @router.get("/inventory")
@@ -187,7 +199,8 @@ def get_device(device_id: int, db: Session = Depends(get_db), user=Depends(get_c
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
     _scope_check(db, user, dev.org_id)
-    return DeviceOut.model_validate(dev).model_copy(update={"status": effective_status(dev)})
+    has_legacy_heartbeat = not _has_seen_source(dev) and db.query(DeviceMetric.id).filter_by(device_id=dev.id).first() is not None
+    return _device_out(dev, has_legacy_heartbeat)
 
 
 @router.post("", response_model=DeviceCreateOut, status_code=201)
@@ -242,7 +255,7 @@ def create_device(payload: DeviceCreate, db: Session = Depends(get_db), user=Dep
         disk=dev.disk,
         mem=dev.mem,
         agent_version=dev.agent_version,
-        last_seen=dev.last_seen,
+        last_seen=None,
         device_secret=secret,
     )
 

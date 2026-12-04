@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { deviceStatus, relative, when as fmtWhen } from "./shared";
+import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
 import { DeviceActivity, InventoryDetail, InventoryPage, IntegrationsPage, ReportsPage, ScriptHistory, TelemetryChart } from "./Operations";
 import CommandMenu from "./CommandMenu";
@@ -126,6 +126,14 @@ function Stat({ label, value, sub }) {
   );
 }
 
+function LastSeen({ value, compact = false }) {
+  const date = toDate(value);
+  if (!date) return <span className="ops-muted">Never seen</span>;
+  const absolute = fmtWhen(value);
+  const age = relative(value);
+  return <time dateTime={date.toISOString()} title={absolute}>{compact ? age : `${absolute} (${age})`}</time>;
+}
+
 function Table({ head, children, empty = "Nothing here yet. Add the first one above." }) {
   const rows = React.Children.toArray(children).filter(Boolean);
   return (
@@ -210,7 +218,7 @@ export default function App() {
   const [tickets, setTickets] = useState([]);
   const [proofs, setProofs] = useState([]);
   const [proofTotal, setProofTotal] = useState(null);
-  const [ackingAlertId, setAckingAlertId] = useState(null);
+  const [ackingAlerts, setAckingAlerts] = useState(() => new Set());
   const [devicePatchAction, setDevicePatchAction] = useState(null);
   const [automations, setAutomations] = useState([]);
   const [monitor, setMonitor] = useState([]);
@@ -220,19 +228,23 @@ export default function App() {
   const [err, setErr] = useState("");
   const [notice, setNotice] = useState("");
   const [unavailableWorkspaceData, setUnavailableWorkspaceData] = useState([]);
-  const workspaceLoad = useRef(0);
+  const workspaceLoad = useRef({ sequence: 0, key: null, promise: null });
+  const workspaceKey = `${orgId}/${authToken}`;
+  const [workspaceReadyKey, setWorkspaceReadyKey] = useState(null);
+  const [deviceLoad, setDeviceLoad] = useState(null);
   const [plan, setPlan] = useState(null);
   const [planError, setPlanError] = useState("");
+  const [planAttempt, setPlanAttempt] = useState(0);
   useEffect(() => { setErr(""); setNotice(""); }, [view]);
   useEffect(() => {
     if (!authToken) return;
     let active = true;
     setPlan(null); setPlanError("");
-    const refresh = () => api("/v1/plans/current").then((p) => { if (active) setPlan(p); }).catch((e) => { if (active) setPlanError(e.message); });
+    const refresh = () => api("/v1/plans/current", { signal: AbortSignal.timeout(12000) }).then((p) => { if (active) { setPlan(p); setPlanError(""); } }).catch((e) => { if (active) setPlanError(e.message); });
     refresh();
     const timer = setInterval(refresh, 30000);
     return () => { active = false; clearInterval(timer); };
-  }, [authToken, orgId]);
+  }, [authToken, orgId, planAttempt]);
   const [loading, setLoading] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [googleSignup, setGoogleSignup] = useState(null); // { token, email, name } after a new person signs in with Google
@@ -247,7 +259,6 @@ export default function App() {
   const [verifyResult, setVerifyResult] = useState("");
   const [aiQuery, setAiQuery] = useState("Summarise offline devices");
   const [aiResult, setAiResult] = useState("");
-  const [newTicket, setNewTicket] = useState({ title: "", body: "", priority: "normal", device_id: "", customer_id: "" });
   const [newScript, setNewScript] = useState({ name: "", body: "echo ok", version: "1.0.0" });
   const [newDevice, setNewDevice] = useState({ hostname: "", os: "", ip: "", device_type: "workstation", customer_id: "" });
   const [enrolled, setEnrolled] = useState(null);
@@ -331,6 +342,8 @@ export default function App() {
   const [devicePatchReport, setDevicePatchReport] = useState(null);
   const devicePatchRequest = useRef(0);
   const [customers, setCustomers] = useState([]);
+  const [customerLoad, setCustomerLoad] = useState(null);
+  const customerRequest = useRef(0);
   const [newPatch, setNewPatch] = useState({ name: "", device_id: "", category: "security", severity: "moderate", available_version: "" });
   const [apmSummary, setApmSummary] = useState(null);
   const [pushTokens, setPushTokens] = useState([]);
@@ -344,10 +357,14 @@ export default function App() {
   const [newPolicy, setNewPolicy] = useState({ name: "", blocked_apps: "", network_allowlist: "" });
   const [killSwitch, setKillSwitch] = useState(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(({ background = false } = {}) => {
     if (!authToken) return;
-    const request = ++workspaceLoad.current;
+    const active = workspaceLoad.current;
+    if (background && active.promise && active.key === workspaceKey) return active.promise;
+    const request = ++active.sequence;
+    active.key = workspaceKey;
     setLoading(true);
+    setDeviceLoad((current) => current?.key === workspaceKey && current.phase === "ready" ? current : { key: workspaceKey, phase: "loading" });
     const lists = [
       ["devices", "Devices", `/v1/devices?org_id=${orgId}`, setDevices],
       ["tickets", "Tickets", `/v1/tickets?org_id=${orgId}`, setTickets],
@@ -356,38 +373,46 @@ export default function App() {
       ["monitor", "Monitors", `/v1/monitor?org_id=${orgId}`, setMonitor],
       ["monitor", "Alerts", `/v1/monitor/alerts?org_id=${orgId}`, setAlerts],
       [null, "", `/v1/scripts?org_id=${orgId}`, setScripts],
-      [null, "", `/v1/approvals?org_id=${orgId}`, setApprovals],
+      ["approvals", "Action approvals", `/v1/approvals?org_id=${orgId}`, setApprovals],
       [null, "", `/v1/auth/users?org_id=${orgId}`, setUsers],
       [null, "", `/v1/audits?org_id=${orgId}`, setAudits],
       [null, "", `/v1/analytics/anomalies?org_id=${orgId}`, setAnomalies],
     ];
-    const results = await Promise.allSettled([
-      ...lists.map(([, , path]) => api(path)), api("/v1/ops/kill-switch"), api("/v1/proof/count"),
-    ]);
-    if (request !== workspaceLoad.current) return;
-    const unavailable = [];
-    lists.forEach(([view, label, , setList], index) => {
-      const result = results[index];
-      if (result.status === "fulfilled" && Array.isArray(result.value)) setList(result.value);
-      else if (view) unavailable.push({ view, label });
+    const read = (path) => api(path, { signal: AbortSignal.timeout(15000) });
+    const tasks = lists.map(async ([view, label, path, setList]) => {
+      try {
+        const rows = await read(path);
+        if (!Array.isArray(rows)) throw new Error(`${label || "Workspace list"} response is invalid.`);
+        if (request === active.sequence) {
+          setList(rows);
+          if (view === "devices") setDeviceLoad({ key: workspaceKey, phase: "ready" });
+        }
+        return null;
+      } catch {
+        if (request === active.sequence && view === "devices") setDeviceLoad({ key: workspaceKey, phase: "error" });
+        return view ? { view, label } : null;
+      }
     });
-    const killSwitchResult = results[lists.length];
-    if (killSwitchResult.status === "fulfilled") setKillSwitch(killSwitchResult.value);
-    const proofCountResult = results[lists.length + 1];
-    if (proofCountResult.status === "fulfilled" && typeof proofCountResult.value?.total_records === "number") {
-      setProofTotal(proofCountResult.value.total_records);
-    }
-    setUnavailableWorkspaceData(unavailable);
-    setLoading(false);
-  }, [authToken, orgId]);
+    active.promise = Promise.all([Promise.all(tasks), read("/v1/ops/kill-switch").catch(() => null), read("/v1/proof/count").catch(() => null)])
+      .then(([issues, killSwitchResult, proofCountResult]) => {
+        if (request !== active.sequence) return;
+        if (killSwitchResult) setKillSwitch(killSwitchResult);
+        setProofTotal(typeof proofCountResult?.total_records === "number" ? proofCountResult.total_records : null);
+        setUnavailableWorkspaceData(issues.filter(Boolean));
+        setWorkspaceReadyKey(workspaceKey);
+        setLoading(false);
+        active.promise = null;
+      });
+    return active.promise;
+  }, [authToken, orgId, workspaceKey]);
 
   useEffect(() => {
     load();
-    return () => { workspaceLoad.current += 1; };
+    return () => { workspaceLoad.current.sequence += 1; workspaceLoad.current.promise = null; };
   }, [load]);
   useEffect(() => {
     if (!authToken) return;
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(() => load({ background: true }), 30000);
     return () => clearInterval(timer);
   }, [authToken, load]);
 
@@ -466,7 +491,7 @@ export default function App() {
       ws = new WebSocket(wsUrl);
       ws.onmessage = () => {
         clearTimeout(timer);
-        timer = setTimeout(load, 300);
+        timer = setTimeout(() => load({ background: true }), 300);
       };
     } catch {
       /* WS unavailable — polling still works via Refresh */
@@ -793,6 +818,23 @@ export default function App() {
     }
   }
 
+  async function acknowledgeAlert(id) {
+    setAckingAlerts((current) => new Set(current).add(id));
+    try {
+      await runAction(async () => {
+        const confirmed = await api(`/v1/monitor/alerts/${id}/ack`, { method: "POST", body: "{}" });
+        setAlerts((current) => current.map((a) => a.id === id ? { ...a, ...confirmed } : a));
+        load();
+      }, `Alert #${id} acknowledged.`);
+    } finally {
+      setAckingAlerts((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
   async function confirmDeviceAction() {
     const { kind, device } = deviceAction;
     if (kind === "delete") {
@@ -865,7 +907,20 @@ export default function App() {
       setApmSummary(apm);
     } catch { setAnomalies([]); setApmSummary(null); }
   }
-  async function loadCustomers() { try { setCustomers(await api("/v1/customers")); } catch { setCustomers([]); } }
+  async function loadCustomers() {
+    const request = ++customerRequest.current;
+    setCustomerLoad({ key: workspaceKey, phase: "loading" });
+    try {
+      const rows = await api("/v1/customers", { signal: AbortSignal.timeout(12000) });
+      if (!Array.isArray(rows)) throw new Error("Customer list is unavailable.");
+      if (request === customerRequest.current) {
+        setCustomers(rows);
+        setCustomerLoad({ key: workspaceKey, phase: "ready" });
+      }
+    } catch {
+      if (request === customerRequest.current) setCustomerLoad({ key: workspaceKey, phase: "error" });
+    }
+  }
   async function loadPatches() { try { setPatches(await api(`/v1/patches?org_id=${orgId}`)); } catch { setPatches([]); } }
   useEffect(() => {
     if (!authToken || view !== "patches") return;
@@ -910,10 +965,10 @@ export default function App() {
     if (view === "analytics") loadAnomalies();
     if (view === "vms") loadVms();
     if (view === "patches") loadPatches();
-    if (["devices", "tickets", "patches", "customers"].includes(view)) loadCustomers();
+    if (plan?.features.psa && ["dash", "onboarding", "devices", "tickets", "patches", "customers"].includes(view)) loadCustomers();
     if (view === "admin") loadPush();
     if (view === "enclaves") loadEnclaves();
-  }, [view, plan?.plan]);
+  }, [view, plan?.plan, orgId]);
 
   if (!authToken && resetToken) {
     return (
@@ -1011,12 +1066,23 @@ export default function App() {
 
   const offline = devices.filter((d) => ["offline", "stale"].includes(deviceStatus(d)));
   const openTickets = tickets.filter((t) => t.status === "open");
+  const openAlertCount = alerts.filter((a) => !a.acked).length;
+  const pendingApprovalCount = approvals.filter((a) => a.status === "pending").length;
   const alertsByDevice = {};
   alerts.filter((a) => !a.acked && a.device_id).forEach((a) => {
     const bucket = (alertsByDevice[a.device_id] ||= { critical: 0, warning: 0 });
     bucket[a.severity === "critical" ? "critical" : "warning"] += 1;
   });
   const patchReport = devicePatchReport?.orgId === orgId ? devicePatchReport : null;
+  const workspaceReady = workspaceReadyKey === workspaceKey;
+  const devicePhase = deviceLoad?.key === workspaceKey ? deviceLoad.phase : "loading";
+  const failedLists = new Set(unavailableWorkspaceData.map((entry) => entry.label));
+  const overviewCount = (value, ...sources) => !workspaceReady ? "…" : sources.some((source) => failedLists.has(source)) ? "—" : value;
+  const customerPhase = customerLoad?.key === workspaceKey ? customerLoad.phase : "loading";
+  const setupPhase = (workspaceReady && (failedLists.has("Devices") || failedLists.has("Tickets"))) || planError
+    || (plan?.features.psa && customerPhase === "error") ? "error"
+    : workspaceReady && plan && (!plan.features.psa || customerPhase === "ready") ? "ready" : "loading";
+  const retrySetup = () => { load(); if (planError) setPlanAttempt((n) => n + 1); if (plan?.features.psa) loadCustomers(); };
   const staleWorkspaceLabels = unavailableWorkspaceData
     .filter((entry) => view === "dash" || entry.view === view).map((entry) => entry.label);
   const patchesByDevice = patchReport?.byDevice;
@@ -1067,7 +1133,7 @@ export default function App() {
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
     .filter((g) => g.items.length);
-  const emptyWorkspace = devices.length === 0 && tickets.length === 0;
+  const emptyWorkspace = workspaceReady && !failedLists.has("Devices") && !failedLists.has("Tickets") && devices.length === 0 && tickets.length === 0;
   const claims = tokenClaims(authToken);
   const canWrite = ["admin", "manager"].includes(claims.role);
   const activeLabel = nav.find(([id]) => id === view)?.[1] || "Workspace";
@@ -1173,7 +1239,7 @@ export default function App() {
       </section>}
       {err && <div role="alert" className="mx-4 md:mx-6 mt-3 flex items-center justify-between gap-3 text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2"><span>{err}</span><button type="button" aria-label="Dismiss error" onClick={() => setErr("")} className="text-xs text-red-200 hover:text-white shrink-0">✕</button></div>}
       {notice && <div role="status" className="mx-4 md:mx-6 mt-3 flex items-center justify-between gap-3 text-sm text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2"><span>{notice}</span><button type="button" aria-label="Dismiss notice" onClick={() => setNotice("")} className="text-xs text-emerald-200 hover:text-white shrink-0">✕</button></div>}
-      {loading && <div role="status" className="load-bar"><span className="sr-only">Loading workspace…</span></div>}
+      {loading && !workspaceReady && <div role="status" className="load-bar"><span className="sr-only">Loading workspace…</span></div>}
 
       <div className="lg:flex lg:items-start">
         <aside aria-label="Main navigation" className="sidebar hidden lg:flex lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto px-3 py-5">
@@ -1203,7 +1269,7 @@ export default function App() {
         {view === "backups" && <BackupsPage api={api} canWrite={canWrite} devices={devices} />}
         {view === "power" && <PowerPage api={api} canWrite={canWrite} devices={devices} />}
         {view === "continuum" && <ContinuumPage api={api} canWrite={canWrite} devices={devices} />}
-        {view === "malerts" && <MobileAlerts api={api} alerts={alerts} devices={devices} reload={load} />}
+        {view === "malerts" && <MobileAlerts api={api} alerts={alerts} devices={devices} ackingAlerts={ackingAlerts} onAcknowledge={acknowledgeAlert} />}
         {view === "mapprovals" && <MobileApprovals api={api} approvals={approvals} canApprove={["admin", "manager"].includes(claims.role)} reload={load} />}
         {view === "vybe" && <VybePage api={api} orgId={orgId} devices={devices} canWrite={canWrite} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }} />}
         {view === "autofix" && <AutoFixPage api={api} isAdmin={claims.role === "admin"} go={(v, id) => { setView(v); if (v === "tickets" && id) openTicket(id); }} />}
@@ -1219,18 +1285,18 @@ export default function App() {
         {view === "customers" && <CustomersPage api={api} devices={devices} canWrite={canWrite} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} onChanged={() => { load(); loadCustomers(); }} />}
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
-        {(view === "dash" || view === "devices") && <UsageBanner api={api} devices={devices} />}
-        {view === "dash" && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} />}
+        {(view === "dash" || view === "devices") && devicePhase === "ready" && <UsageBanner api={api} devices={devices} />}
+        {view === "dash" && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} />}
         {view === "dash" && (
           <>
-            <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus"><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{alerts.filter((a) => !a.acked).length + approvals.filter((a) => a.status === "pending").length}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{alerts.filter((a) => !a.acked).length} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{approvals.filter((a) => a.status === "pending").length} <small>↗</small></strong></button></div></div></section>
-            <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-              <Stat label="Devices" value={devices.length} sub={`${offline.length} offline`} />
-              <Stat label="Open tickets" value={openTickets.length} sub={`${tickets.length} total`} />
-              <Stat label="Proof records" value={proofTotal ?? proofs.length} sub="hash-chained" />
-              <Stat label="Alerts" value={alerts.filter((a) => !a.acked).length} sub="unacked" />
-              <Stat label="Action approvals" value={approvals.filter((a) => a.status === "pending").length} sub="human-gated" />
-              <Stat label="Audit score" value={audits[0] ? audits[0].score : "—"} sub={audits[0] ? `#${audits[0].id} ${audits[0].kind}` : "run an audit"} />
+            <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus" aria-busy={!workspaceReady}><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{overviewCount(openAlertCount + pendingApprovalCount, "Alerts")}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{overviewCount(openAlertCount, "Alerts")} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{overviewCount(pendingApprovalCount)} <small>↗</small></strong></button></div></div></section>
+            <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" aria-label="Workspace metrics" aria-busy={!workspaceReady}>
+              <Stat label="Devices" value={overviewCount(devices.length, "Devices")} sub={workspaceReady && !failedLists.has("Devices") ? `${offline.length} offline` : undefined} />
+              <Stat label="Open tickets" value={overviewCount(openTickets.length, "Tickets")} sub={workspaceReady && !failedLists.has("Tickets") ? `${tickets.length} total` : undefined} />
+              <Stat label="Proof records" value={overviewCount(proofTotal ?? proofs.length, ...(proofTotal == null ? ["Proof records"] : []))} sub="hash-chained" />
+              <Stat label="Alerts" value={overviewCount(openAlertCount, "Alerts")} sub="unacked" />
+              <Stat label="Action approvals" value={overviewCount(pendingApprovalCount)} sub="human-gated" />
+              <Stat label="Audit score" value={overviewCount(audits[0]?.score ?? "—")} sub={workspaceReady ? (audits[0] ? `#${audits[0].id} ${audits[0].kind}` : "run an audit") : undefined} />
             </section>
 
             <div><div className="segmented" role="group" aria-label="Dashboard view">
@@ -1249,7 +1315,7 @@ export default function App() {
                 <button onClick={() => setView("audit")} className="btn-ghost px-4 py-2 rounded-lg text-sm">Run audit</button>
               </div>
             </section>}
-            {dashMode === "executive" && (
+            {dashMode === "executive" && workspaceReady && (
               <div className="card p-4">
                 <h2 className="font-semibold mb-2">Executive summary</h2>
                 <p className="text-sm text-slate-300">
@@ -1264,20 +1330,20 @@ export default function App() {
             <section className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
               <div className="card p-4">
                 <h2 className="font-semibold mb-3">Device health</h2>
-                <Bars data={deviceHealth} />
+                {workspaceReady && !failedLists.has("Devices") ? <Bars data={deviceHealth} /> : <p className="ops-muted">{workspaceReady ? "Unavailable" : "Loading…"}</p>}
               </div>
               <div className="card p-4">
                 <h2 className="font-semibold mb-3">Tickets by status</h2>
-                <Bars data={ticketStatus} />
+                {workspaceReady && !failedLists.has("Tickets") ? <Bars data={ticketStatus} /> : <p className="ops-muted">{workspaceReady ? "Ticket counts unavailable" : "Loading tickets…"}</p>}
               </div>
               <div className="card p-4">
                 <h2 className="font-semibold mb-3">Open alerts</h2>
-                <Bars data={alertSev} />
+                {workspaceReady && !failedLists.has("Alerts") ? <Bars data={alertSev} /> : <p className="ops-muted">{workspaceReady ? "Alert counts unavailable" : "Loading alerts…"}</p>}
                 <button className="text-xs text-sky-400 hover:underline mt-2" onClick={() => setView("monitor")}>View monitor →</button>
               </div>
               <div className="card p-4">
                 <h2 className="font-semibold mb-3">Devices by type</h2>
-                <Bars data={deviceTypes} />
+                {workspaceReady && !failedLists.has("Devices") ? <Bars data={deviceTypes} /> : <p className="ops-muted">{workspaceReady ? "Device types unavailable" : "Loading device types…"}</p>}
               </div>
             </section>
 
@@ -1400,7 +1466,7 @@ export default function App() {
               </select>
               <button className="ops-button" onClick={() => runAction(async () => { const j = await api(`/v1/devices/refresh-status?org_id=${orgId}`, { method: "POST", body: "{}" }); load(); return j; }, (j) => `Status sync: ${j.changed} changed, ${j.alerts} alert(s).`)}>Sync statuses</button>
               <div className="segmented" role="group" aria-label="Endpoint status filter">{[["all", "All"], ["online", "Online"], ["attention", "Offline or stale"], ["alerts", "With open alerts"], ["patches", "Patches pending"]].map(([key, label]) => <button key={key} aria-pressed={deviceStatusFilter === key} onClick={() => setDeviceStatusFilter(key)}>{label}</button>)}</div>
-              <span className="device-result-count">{filteredDevices.length} of {devices.length} endpoints</span>
+              {devicePhase === "ready" && <span className="device-result-count">{filteredDevices.length} of {devices.length} endpoints</span>}
             </div>
             <details className="card device-enrollment"><summary><span className="device-enrollment-icon">+</span><span>Register an endpoint<small>Create a device identity and retrieve its agent enrollment secret.</small></span><span className="device-enrollment-arrow">↗</span></summary><div className="device-enrollment-fields">
               <input className={inputCls} placeholder="hostname" value={newDevice.hostname} onChange={(e) => setNewDevice({ ...newDevice, hostname: e.target.value })} />
@@ -1442,7 +1508,7 @@ export default function App() {
                 </div>}
                 <div className="device-status-strip">
                   <div><span>Open alerts</span><strong>{alertsByDevice[selDevice.id] ? <span className="alert-counts"><span className="critical">{alertsByDevice[selDevice.id].critical} critical</span><span className="warning">{alertsByDevice[selDevice.id].warning} warning</span></span> : "None"}</strong></div>
-                  <div><span>Last seen</span><strong title={fmtWhen(selDevice.last_seen)}>{selDevice.last_seen ? relative(selDevice.last_seen) : "Never"}</strong></div>
+                  <div><span>Last seen</span><strong><LastSeen value={selDevice.last_seen} compact /></strong></div>
                   <div><span>Pending patches</span><strong><PatchCount summary={selectedPatchSummary} unavailable={patchReport?.unavailable} /></strong></div>
                   <div><span>Agent</span><strong>{selDevice.agent_version || "Not installed"}</strong></div>
                   <div><span>Reboot</span><strong className={selDevice.reboot_required ? "text-warn" : ""}>{selDevice.reboot_required ? "Required" : "Not required"}</strong></div>
@@ -1464,7 +1530,7 @@ export default function App() {
                   <div><span className="text-slate-500">OS</span><div>{selDevice.os || "—"}</div></div>
                   <div><span className="text-slate-500">IP</span><div>{selDevice.ip || "—"}</div></div>
                   <div><span className="text-slate-500">Status</span><div><HealthPill status={deviceStatus(selDevice)} /></div></div>
-                  <div><span className="text-slate-500">Last seen</span><div className="text-xs">{selDevice.last_seen ? `${fmtWhen(selDevice.last_seen)} (${relative(selDevice.last_seen)})` : "Never — no agent yet"}</div></div>
+                  <div><span className="text-slate-500">Last seen</span><div className="text-xs"><LastSeen value={selDevice.last_seen} /></div></div>
                 </div>
                 {(devicePanelTab === "overview" || devicePanelTab === "monitoring") && <TelemetryChart metrics={deviceMetrics} />}
                 {devicePanelTab === "monitoring" && <div className="mb-3">
@@ -1568,7 +1634,9 @@ export default function App() {
               <button className="ops-link" onClick={() => setSelectedIds(new Set())}>Clear selection</button>
             </div>}
             {bulkResult && <div className="ops-note" role="status"><strong>{bulkResult.action === "run_script" ? "Script queued" : bulkResult.action === "create_ticket" ? "Tickets created" : bulkResult.action === "install_software" ? "Install queued" : "Uninstall queued"}: {bulkResult.succeeded} of {bulkResult.requested} endpoints.</strong>{bulkResult.failed > 0 && ` ${bulkResult.failed} failed: ${bulkResult.results.filter((r) => !r.ok).map((r) => `#${r.device_id} ${r.error}`).join("; ")}.`} Recorded as signed proof {bulkResult.proof_id.slice(0, 10)}…. <button className="ops-link" onClick={() => setBulkResult(null)}>Dismiss</button></div>}
-            <Table head={[<input key="all" type="checkbox" aria-label="Select all shown endpoints" checked={filteredDevices.length > 0 && filteredDevices.every((d) => selectedIds.has(d.id))} onChange={(e) => setSelectedIds(e.target.checked ? new Set(filteredDevices.map((d) => d.id)) : new Set())} />, "Hostname", "Type", "OS / IP", "Status", "Open alerts", "Pending patches", "CPU", "Disk", "Mem"]}>
+            {devicePhase === "loading" && <div className="card ops-note" role="status">Loading devices…</div>}
+            {devicePhase === "error" && <div className="card ops-note" role="alert">Could not load devices. <button className="ops-button" onClick={() => load()}>Retry devices</button></div>}
+            {devicePhase === "ready" && filteredDevices.length > 0 && <Table head={[<input key="all" type="checkbox" aria-label="Select all shown endpoints" checked={filteredDevices.every((d) => selectedIds.has(d.id))} onChange={(e) => setSelectedIds(e.target.checked ? new Set(filteredDevices.map((d) => d.id)) : new Set())} />, "Hostname", "Type", "OS / IP", "Status", "Last seen", "Open alerts", "Pending patches", "CPU", "Disk", "Mem"]}>
               {filteredDevices.map((d) => (
                 <tr key={d.id} className={`cursor-pointer hover:bg-slate-800/50 ${selectedIds.has(d.id) ? "row-selected" : ""}`} onClick={() => openDevice(d.id)}>
                   <td className="pl-4 py-3 w-8" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${d.hostname}`} checked={selectedIds.has(d.id)} onChange={(e) => { const next = new Set(selectedIds); if (e.target.checked) next.add(d.id); else next.delete(d.id); setSelectedIds(next); }} /></td>
@@ -1576,6 +1644,7 @@ export default function App() {
                   <td className="px-4 py-3 text-xs text-slate-400">{(d.device_type || "workstation").replace("_", " ")}</td>
                   <td className="px-4 py-3 text-slate-400">{[d.os, d.ip].filter(Boolean).join(" · ") || "—"}</td>
                   <td className="px-4 py-3"><HealthPill status={deviceStatus(d)} /></td>
+                  <td className="px-4 py-3 whitespace-nowrap"><LastSeen value={d.last_seen} /></td>
                   <td className="px-4 py-3">{alertsByDevice[d.id] ? <span className="alert-counts">{alertsByDevice[d.id].critical > 0 && <span className="critical" title="Unacknowledged critical alerts">{alertsByDevice[d.id].critical}</span>}{alertsByDevice[d.id].warning > 0 && <span className="warning" title="Unacknowledged warnings">{alertsByDevice[d.id].warning}</span>}</span> : <span className="text-slate-600">—</span>}</td>
                   <td className="px-4 py-3"><PatchCount summary={patchesByDevice?.get(d.id)} unavailable={patchReport?.unavailable} /></td>
                   <td className="px-4 py-3">{Number(d.cpu || 0).toFixed(0)}%</td>
@@ -1583,14 +1652,14 @@ export default function App() {
                   <td className="px-4 py-3">{Number(d.mem || 0).toFixed(0)}%</td>
                 </tr>
               ))}
-            </Table>
-            {filteredDevices.length === 0 && <div className="ops-empty"><span className="ops-empty-symbol" aria-hidden="true">▣</span><h3>{devices.length ? "No endpoints match your filters" : "Bring your first endpoint into focus"}</h3><p>{devices.length ? "Try another hostname, device type, or status filter." : "Register an endpoint above, then run the agent to see live health, installed software, and operational history."}</p></div>}
+            </Table>}
+            {devicePhase === "ready" && filteredDevices.length === 0 && <div className="ops-empty"><span className="ops-empty-symbol" aria-hidden="true">▣</span><h3>{devices.length ? "No endpoints match your filters" : "Bring your first endpoint into focus"}</h3><p>{devices.length ? "Try another hostname, device type, or status filter." : "Register an endpoint above, then run the agent to see live health, installed software, and operational history."}</p></div>}
             <NetworkDiscovery api={api} devices={devices} canWrite={canWrite} onRegister={(r) => { setNewDevice({ ...newDevice, hostname: `device-${r.ip.replaceAll(".", "-")}`, ip: r.ip }); document.querySelector(".device-enrollment")?.setAttribute("open", ""); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
           </>
         )}
 
-        {view === "tickets" && <TicketsPage api={api} orgId={orgId} tickets={tickets} devices={devices} customers={customers} claims={claims} canWrite={canWrite}
-          runAction={runAction} load={load} newTicket={newTicket} setNewTicket={setNewTicket} selTicket={selTicket} setSelTicket={setSelTicket}
+        {view === "tickets" && <TicketsPage key={orgId} api={api} orgId={orgId} tickets={tickets} devices={devices} customers={customers} claims={claims}
+          runAction={runAction} load={load} selTicket={selTicket} setSelTicket={setSelTicket}
           openTicket={openTicket} updateTicket={updateTicket} comments={comments} commentText={commentText} setCommentText={setCommentText}
           commentPublic={commentPublic} setCommentPublic={setCommentPublic} addComment={addComment} />}
 
@@ -1608,18 +1677,7 @@ export default function App() {
                       <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}</small></td>
                       <td>{devices.find((d) => d.id === a.device_id)?.hostname || "—"}</td>
                       <td><small title={fmtWhen(a.last_seen_at || a.created_at)}>{relative(a.last_seen_at || a.created_at)}</small></td>
-                      <td><button className="ops-link" disabled={ackingAlertId === a.id} onClick={async () => {
-                        setAckingAlertId(a.id);
-                        try {
-                          await runAction(async () => {
-                            await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" });
-                            setAlerts((prev) => prev.map((row) => (row.id === a.id ? { ...row, acked: true } : row)));
-                            await load();
-                          }, "Alert acknowledged.");
-                        } finally {
-                          setAckingAlertId(null);
-                        }
-                      }}>{ackingAlertId === a.id ? "Acknowledging…" : "Acknowledge"}</button></td>
+                      <td><button className="ops-link" disabled={ackingAlerts.has(a.id)} onClick={() => acknowledgeAlert(a.id)}>{ackingAlerts.has(a.id) ? "Acknowledging…" : "Acknowledge"}</button></td>
                     </tr>
                   ))}
                 </Table>}
@@ -1877,7 +1935,7 @@ export default function App() {
 
         {view === "onboarding" && (
           <>
-            <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} standalone />
+            <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} standalone />
             {plan && !plan.features.psa && <p className="ops-note">The client onboarding checklist is available on Professional. You can complete the workspace setup above on {plan.name}.</p>}
             {plan?.features.psa && <>
             <div className="card form-row ops-toolbar">

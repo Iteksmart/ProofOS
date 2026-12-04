@@ -10,19 +10,41 @@ const statusTone = (s) => ({ open: "warn", in_progress: "neutral", pending: "neu
 const priorityTone = (p) => ({ urgent: "bad", high: "warn" }[p] || "neutral");
 const ACTIVE = ["open", "in_progress", "pending"];
 const TRANSITIONS = { open: ["in_progress", "pending", "closed", "cancelled"], in_progress: ["open", "pending", "resolved", "closed"], pending: ["open", "in_progress", "closed", "cancelled"], resolved: ["closed", "open", "in_progress"], closed: ["open"], cancelled: ["open"] };
-const BLANK_TICKET = { title: "", body: "", priority: "normal", device_id: "", customer_id: "" };
+const BLANK_TICKET = { title: "", body: "", priority: "normal", device_id: "", customer_id: "", assignee: "", category: "general" };
+const labelFor = (value) => value[0].toUpperCase() + value.slice(1);
 
 /* ------------------------------------------------------------------ */
 /* Tickets                                                             */
 /* ------------------------------------------------------------------ */
 
 export function TicketsPage(props) {
-  const { api, orgId, tickets, devices, customers, claims, canWrite, runAction, load,
-    newTicket, setNewTicket, selTicket, setSelTicket, openTicket, updateTicket,
+  const { api, orgId, tickets, devices, customers, claims, runAction, load,
+    selTicket, setSelTicket, openTicket, updateTicket,
     comments, commentText, setCommentText, commentPublic, setCommentPublic, addComment } = props;
   const [filter, setFilter] = useState("active");
   const [search, setSearch] = useState("");
-  const staff = !["viewer", "auditor"].includes(claims?.role);
+  const [newTicket, setNewTicket] = useState(BLANK_TICKET);
+  const [formOpen, setFormOpen] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [formOptions, setFormOptions] = useState(null);
+  const [optionsError, setOptionsError] = useState(false);
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
+  const staff = ["admin", "manager", "engineer"].includes(claims?.role);
+  useEffect(() => {
+    if (!staff) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+    setOptionsError(false);
+    api("/v1/tickets/form-options", { signal }).then((options) => {
+      if (!controller.signal.aborted) setFormOptions(options);
+    }).catch(() => {
+      if (!controller.signal.aborted) setOptionsError(true);
+    });
+    return () => controller.abort();
+  }, [api, orgId, staff, optionsAttempt]);
+  const categories = formOptions?.categories || [selTicket?.category || "general"];
+  const responseHours = formOptions?.sla_hours?.[newTicket.priority];
+  const ticketCustomers = formOptions?.customers || [];
   const host = (id) => devices.find((d) => d.id === id)?.hostname;
 
   const now = Date.now();
@@ -46,19 +68,24 @@ export function TicketsPage(props) {
 
   async function create(e) {
     e.preventDefault();
-    if (!newTicket.title.trim()) return;
-    await runAction(async () => {
-      await api("/v1/tickets", { method: "POST", body: JSON.stringify({ org_id: orgId, ...newTicket,
-        device_id: newTicket.device_id ? Number(newTicket.device_id) : null, customer_id: newTicket.customer_id ? Number(newTicket.customer_id) : null }) });
-      setNewTicket(BLANK_TICKET);
-      load();
-    }, "Ticket created.");
+    if (saving || !newTicket.title.trim()) return;
+    setSaving(true);
+    try {
+      await runAction(async () => {
+        await api("/v1/tickets", { method: "POST", body: JSON.stringify({ org_id: orgId, ...newTicket,
+          device_id: newTicket.device_id ? Number(newTicket.device_id) : null, customer_id: newTicket.customer_id ? Number(newTicket.customer_id) : null }) });
+        setNewTicket(BLANK_TICKET);
+        load();
+      }, "Ticket created.");
+    } finally { setSaving(false); }
   }
   const quick = (t, body, message) => runAction(async () => { await body(); load(); if (selTicket?.id === t.id) openTicket(t.id); }, message);
 
   return (
     <div className="ops-page">
-      <PageHead eyebrow="Service desk" title="Tickets" description="Create and track service requests by endpoint, customer, and priority. Replies can go to the customer's portal or stay internal." />
+      <PageHead eyebrow="Service desk" title="Tickets" description="Create and track service requests by endpoint, customer, and priority. Replies can go to the customer's portal or stay internal.">
+        {staff && !formOpen && <button type="button" className="ops-button primary" onClick={() => setFormOpen(true)}>New ticket</button>}
+      </PageHead>
       <Metrics items={[
         ["Open work", counts.active, "Open, in progress or waiting"],
         ["Past SLA", counts.breached, counts.breached ? "Needs attention now" : "All within target"],
@@ -66,23 +93,30 @@ export function TicketsPage(props) {
         ["High or urgent", counts.urgent, "Active, by priority"],
       ]} />
 
-      {staff && <form className="card ticket-new" aria-label="New ticket" onSubmit={create}>
+      {staff && formOpen && <form className="card ticket-new" aria-label="New ticket" onSubmit={create}>
         <h2 className="ops-section-title">New ticket</h2>
+        {optionsError && <p className="ops-note" role="alert">Ticket options could not load. <button type="button" className="ops-link" onClick={() => setOptionsAttempt((n) => n + 1)}>Retry options</button></p>}
         <div className="ticket-new-grid">
           <label className="wide">Title<input required placeholder="Title e.g. printer offline" value={newTicket.title} onChange={(e) => setNewTicket({ ...newTicket, title: e.target.value })} /></label>
           <label className="wide">Details<input placeholder="Details" value={newTicket.body} onChange={(e) => setNewTicket({ ...newTicket, body: e.target.value })} /></label>
           <label>Endpoint<select aria-label="Linked device" value={newTicket.device_id} onChange={(e) => setNewTicket({ ...newTicket, device_id: e.target.value })}>
             <option value="">No linked device</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label>
-          {customers.length > 0 && <label>Customer<select aria-label="Ticket customer" value={newTicket.customer_id} onChange={(e) => setNewTicket({ ...newTicket, customer_id: e.target.value })}>
-            <option value="">From the endpoint</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
           <label>Priority<select value={newTicket.priority} onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}>
-            {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</select></label>
-          <span className="ops-head-actions">
-            <button className="ops-button primary" type="submit">Create ticket</button>
-            {(newTicket.title || newTicket.body || newTicket.device_id || newTicket.customer_id || newTicket.priority !== "normal") && (
-              <button className="ops-button" type="button" onClick={() => setNewTicket(BLANK_TICKET)}>Cancel</button>
-            )}
-          </span>
+            {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{labelFor(p)}</option>)}</select></label>
+          <label>Customer<select aria-label="Ticket customer" value={newTicket.customer_id} disabled={!ticketCustomers.length} onChange={(e) => setNewTicket({ ...newTicket, customer_id: e.target.value })}>
+            <option value="">{!formOptions ? (optionsError ? "Unavailable" : "Loading customers…") : !formOptions.customers_available ? "Available on Professional" : ticketCustomers.length ? "From the endpoint" : "No customers in this workspace"}</option>
+            {ticketCustomers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label>Owner<select value={newTicket.assignee} disabled={!formOptions?.owners?.length} onChange={(e) => setNewTicket({ ...newTicket, assignee: e.target.value })}>
+            <option value="">{formOptions ? "Unassigned" : optionsError ? "Unavailable" : "Loading owners…"}</option>
+            {formOptions?.owners.map((email) => <option key={email}>{email}</option>)}</select></label>
+          <label>Category<select value={newTicket.category} disabled={!formOptions} onChange={(e) => setNewTicket({ ...newTicket, category: e.target.value })}>
+            {(formOptions?.categories || ["general"]).map((category) => <option key={category} value={category}>{labelFor(category)}</option>)}</select></label>
+          <div className="ticket-sla"><span>Response target (SLA)</span>
+            <strong>{responseHours ? `Within ${responseHours} ${responseHours === 1 ? "hour" : "hours"}` : optionsError ? "Unavailable" : "Loading target…"}</strong></div>
+        </div>
+        <div className="ticket-new-actions ops-head-actions">
+          <button className="ops-button" type="button" disabled={saving} onClick={() => { setNewTicket(BLANK_TICKET); setFormOpen(false); }}>Cancel</button>
+          <button className="ops-button primary" type="submit" disabled={saving}>{saving ? "Creating…" : "Create ticket"}</button>
         </div>
       </form>}
 
@@ -101,6 +135,8 @@ export function TicketsPage(props) {
             {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v} disabled={v !== selTicket.status && !TRANSITIONS[selTicket.status]?.includes(v)}>{l}</option>)}</select>{selTicket.status === "open" && <small>Move to In progress before resolving.</small>}</label>
           <label>Priority<select disabled={!staff} value={selTicket.priority} onChange={(e) => updateTicket({ priority: e.target.value })}>
             {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</select></label>
+          <label>Category<select disabled={!staff || !formOptions} value={selTicket.category || "general"} onChange={(e) => updateTicket({ category: e.target.value })}>
+            {categories.map((category) => <option key={category} value={category}>{labelFor(category)}</option>)}</select></label>
           <label>Owner<input disabled={!staff} placeholder="Unassigned" value={selTicket.assignee || ""} onChange={(e) => setSelTicket({ ...selTicket, assignee: e.target.value })}
             onBlur={(e) => updateTicket({ assignee: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); updateTicket({ assignee: selTicket.assignee || "" }); } }} /></label>
           <label>Endpoint<select disabled={!staff} value={selTicket.device_id || ""} onChange={(e) => updateTicket({ device_id: e.target.value ? Number(e.target.value) : null })}>

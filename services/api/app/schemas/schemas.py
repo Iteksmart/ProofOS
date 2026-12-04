@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
@@ -135,6 +136,9 @@ class DeviceMetricOut(BaseModel):
 
 
 # --- Tickets ---
+TicketCategory = Literal["general", "hardware", "software", "network", "security", "other"]
+
+
 class TicketCreate(BaseModel):
     org_id: int
     title: str = Field(min_length=3, max_length=500)
@@ -142,6 +146,8 @@ class TicketCreate(BaseModel):
     priority: str = "normal"
     device_id: int | None = None
     customer_id: int | None = None
+    assignee: str = Field(default="", max_length=255)
+    category: TicketCategory = "general"
 
 
 class TicketUpdate(BaseModel):
@@ -150,6 +156,7 @@ class TicketUpdate(BaseModel):
     status: str | None = None
     priority: str | None = None
     assignee: str | None = None
+    category: TicketCategory | None = None
     device_id: int | None = None
     customer_id: int | None = None
     due_at: datetime | None = None
@@ -170,6 +177,7 @@ class TicketOut(BaseModel):
     priority: str
     severity: str = "P3"
     assignee: str
+    category: TicketCategory = "general"
     device_id: int | None = None
     customer_id: int | None = None
     requester_email: str = ""

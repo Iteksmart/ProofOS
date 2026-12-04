@@ -53,8 +53,7 @@ export function NotificationsToggle({ api }) {
   </div>;
 }
 
-export function MobileAlerts({ api, alerts, devices, reload }) {
-  const [busy, setBusy] = useState(0);
+export function MobileAlerts({ api, alerts, devices, ackingAlerts, onAcknowledge }) {
   const names = Object.fromEntries(devices.map((d) => [d.id, d.hostname]));
   const open = alerts.filter((a) => !a.acked).sort((a, b) => (a.severity === "critical" ? 0 : 1) - (b.severity === "critical" ? 0 : 1) || b.id - a.id);
   return <div className="m-page">
@@ -63,8 +62,8 @@ export function MobileAlerts({ api, alerts, devices, reload }) {
     {open.length ? open.map((a) => <article key={a.id} className={`m-card ${a.severity}`}>
       <div className="m-card-top"><span className={`m-sev ${a.severity}`}>{a.severity}</span><small>{names[a.device_id] || ""} · {relative(a.created_at)}{a.occurrences > 1 ? ` · ${a.occurrences}×` : ""}</small></div>
       <p>{a.message}</p>
-      <button className="ops-button" disabled={busy === a.id} onClick={async () => { setBusy(a.id); try { await api(`/v1/monitor/alerts/${a.id}/ack`, { method: "POST", body: "{}" }); await reload(); } finally { setBusy(0); } }}>
-        {busy === a.id ? "…" : "Acknowledge"}</button>
+      <button className="ops-button" disabled={ackingAlerts.has(a.id)} onClick={() => onAcknowledge(a.id)}>
+        {ackingAlerts.has(a.id) ? "Acknowledging…" : "Acknowledge"}</button>
     </article>) : <p className="m-empty">No open alerts. All quiet.</p>}
   </div>;
 }

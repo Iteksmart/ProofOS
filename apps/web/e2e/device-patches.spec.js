@@ -37,7 +37,8 @@ test("device header and list refresh patch counts without losing the last report
   await page.route(route, (intercept) => intercept.fulfill({ status: 503, body: "" }), { times: 1 });
   await page.locator("aside").getByRole("button", { name: "Devices", exact: true }).click();
   const deviceButton = page.getByRole("button", { name: /^PATCH-PILOT Endpoint/ });
-  const patchCell = page.getByRole("row").filter({ has: deviceButton }).getByRole("cell").nth(6);
+  const column = await page.getByRole("columnheader", { name: "Pending patches" }).evaluate((cell) => cell.cellIndex);
+  const patchCell = page.getByRole("row").filter({ has: deviceButton }).getByRole("cell").nth(column);
   await expect(patchCell).toHaveText("Unavailable");
   await deviceButton.click();
   const patchHeader = page.locator(".device-status-strip")

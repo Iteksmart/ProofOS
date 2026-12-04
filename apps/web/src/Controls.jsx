@@ -530,27 +530,43 @@ export function DashboardsPage({ api, canWrite }) {
 /* First-run setup guide                                               */
 /* ------------------------------------------------------------------ */
 
-export function SetupGuide({ api, orgId, features, devices, customers, tickets, users, onNavigate, standalone = false }) {
-  const [extra, setExtra] = useState({});
+export function SetupGuide({ api, orgId, features, devices, customers, tickets, users, onNavigate, standalone = false, dataPhase = "ready", onRetry }) {
+  const [extra, setExtra] = useState(null);
+  const [extraError, setExtraError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const hideKey = `proofos_setup_hidden_${orgId}`;
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hideKey) === "1"; } catch { return false; } });
   useEffect(() => {
     let active = true;
     async function refresh() {
       const [monitors, connections] = await Promise.allSettled([
-        api("/v1/monitor/definitions"), api(`/v1/integrations/connections?org_id=${orgId}`),
+        api("/v1/monitor/definitions", { signal: AbortSignal.timeout(12000) }),
+        api(`/v1/integrations/connections?org_id=${orgId}`, { signal: AbortSignal.timeout(12000) }),
       ]);
       if (!active) return;
-      setExtra((current) => ({
-        monitors: monitors.status === "fulfilled" ? monitors.value.length > 0 : current.monitors,
-        connections: connections.status === "fulfilled"
-          ? connections.value.some((connection) => connection.enabled) : current.connections,
-      }));
+      if (monitors.status === "fulfilled" && Array.isArray(monitors.value) && connections.status === "fulfilled" && Array.isArray(connections.value)) {
+        setExtra({ monitors: monitors.value.length > 0, connections: connections.value.some((connection) => connection.enabled) });
+        setExtraError(false);
+      } else {
+        setExtraError(true);
+      }
     }
     refresh();
     const timer = setInterval(refresh, 30000);
     return () => { active = false; clearInterval(timer); };
-  }, [api, orgId]);
+  }, [api, orgId, attempt]);
+  if (hidden && !standalone) return null;
+  if (dataPhase !== "ready" || !extra) {
+    const failed = dataPhase === "error" || extraError;
+    return <section className="card setup-guide" aria-label="Setup guide">
+      <h2>Set up ProofOS</h2>
+      {failed ? <p role="alert">Could not load setup progress. <button className="ops-button" type="button" onClick={() => {
+        setExtraError(false);
+        setAttempt((n) => n + 1);
+        onRetry?.();
+      }}>Retry setup progress</button></p> : <p className="ops-muted" role="status">Loading setup progress…</p>}
+    </section>;
+  }
   const steps = [
     ["devices", "Register your first endpoint", "Give a server or laptop an identity in ProofOS.", devices.length > 0],
     ["devices", "Install the agent", "Open the endpoint and choose Get install command.", devices.some((d) => d.agent_version)],
@@ -560,7 +576,6 @@ export function SetupGuide({ api, orgId, features, devices, customers, tickets, 
     ...(features?.psa ? [["customers", "Add your first customer", "Group endpoints, tickets and billing by client.", (customers || []).length > 0]] : []),
   ];
   const done = steps.filter((s) => s[3]).length;
-  if (hidden && !standalone) return null;
   const next = steps.find((s) => !s[3]);
   const invited = users.length > 1;
   const visibleSteps = [...steps, ["admin", "Invite a teammate", "Optional. Add someone when you’re ready to share this workspace.", invited]];
