@@ -271,6 +271,8 @@ def refresh_status(db: Session = Depends(get_db), user=Depends(get_current_user)
 @router.post("/{device_id}/rotate-secret")
 def rotate_secret(device_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Regenerate the one-time agent secret for re-enrollment (admin/manager)."""
+    from app.services.patch_scan import REENROLLED_REASON, interrupt_scans
+
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
     dev = db.query(Device).filter(Device.id == device_id).first()
@@ -279,9 +281,9 @@ def rotate_secret(device_id: int, db: Session = Depends(get_db), user=Depends(ge
     _scope_check(db, user, dev.org_id)
     secret = _secrets.token_urlsafe(24)
     dev.secret_hash = hashlib.sha256(secret.encode()).hexdigest()
-    db.commit()
-    db.refresh(dev)
-    emit(db, "device.secret.rotated", {"device_id": dev.id}, actor_of(user), {"org_id": dev.org_id, "device_id": dev.id}, {"reason": "re-enrollment"})
+    affected = interrupt_scans(db, dev.org_id, dev.id, before=datetime.now(timezone.utc), reason=REENROLLED_REASON)
+    emit(db, "device.secret.rotated", {"device_id": dev.id, "interrupted_patch_scans": affected},
+         actor_of(user), {"org_id": dev.org_id, "device_id": dev.id}, {"reason": "re-enrollment"})
     return {"device_id": dev.id, "device_secret": secret}
 
 

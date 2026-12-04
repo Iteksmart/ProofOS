@@ -37,6 +37,19 @@ const DEVICE_ACTIONS = {
 };
 const VIEW_FEATURES = { customers: "psa", billing: "psa", changes: "psa", time: "psa", onboarding: "psa", consulting: "psa", access: "security", posture: "security", enclaves: "security", telemetry: "telemetry", dashboards: "telemetry", reports: "compliance", audit: "compliance" };
 
+function PatchCount({ summary, unavailable }) {
+  if (!summary) return <span className="text-slate-500">{unavailable ? "Unavailable" : "Checking…"}</span>;
+  if (summary.pending === 0 && summary.deploying === 0 && summary.scan_state !== "assessed") {
+    const label = { queued: "Scan queued", running: "Scanning", partial: "Partial scan" }[summary.scan_state];
+    return <span className="text-slate-500">{label || "Not assessed"}</span>;
+  }
+  return <span className="alert-counts">
+    <span className={summary.pending ? "warning" : undefined}>{summary.pending}</span>
+    {summary.critical > 0 && <span className="critical">{summary.critical} critical</span>}
+    {summary.deploying > 0 && <span>{summary.deploying} deploying</span>}
+  </span>;
+}
+
 function token() {
   return localStorage.getItem("proofos_token") || "";
 }
@@ -310,6 +323,8 @@ export default function App() {
   const [remoteSession, setRemoteSession] = useState(null);
   const [showAllNav, setShowAllNav] = useState(() => { try { return localStorage.getItem("proofos_nav_all") === "1"; } catch { return false; } });
   const [patches, setPatches] = useState([]);
+  const [devicePatchReport, setDevicePatchReport] = useState(null);
+  const devicePatchRequest = useRef(0);
   const [customers, setCustomers] = useState([]);
   const [newPatch, setNewPatch] = useState({ name: "", device_id: "", category: "security", severity: "moderate", available_version: "" });
   const [apmSummary, setApmSummary] = useState(null);
@@ -370,6 +385,36 @@ export default function App() {
     const timer = setInterval(load, 30000);
     return () => clearInterval(timer);
   }, [authToken, load]);
+
+  const loadDevicePatchReport = useCallback(async () => {
+    if (!authToken) return;
+    const request = ++devicePatchRequest.current;
+    try {
+      const report = await api("/v1/patching/compliance");
+      if (!Array.isArray(report.devices)) throw new Error("Patch report unavailable");
+      if (request === devicePatchRequest.current) {
+        const byDevice = new Map(report.devices.map((row) => [row.device_id, row]));
+        setDevicePatchReport({ orgId, byDevice, unavailable: false });
+      }
+    } catch {
+      if (request === devicePatchRequest.current) {
+        setDevicePatchReport((current) => ({
+          orgId, byDevice: current?.orgId === orgId ? current.byDevice : null, unavailable: true,
+        }));
+      }
+    }
+  }, [authToken, orgId]);
+
+  useEffect(() => {
+    if (!authToken || view !== "devices") return;
+    loadDevicePatchReport();
+    const timer = setInterval(loadDevicePatchReport, 15000);
+    return () => {
+      clearInterval(timer);
+      devicePatchRequest.current += 1;
+    };
+  }, [authToken, view, loadDevicePatchReport]);
+
   useEffect(() => {
     if (!authToken || view !== "devices" || !selDevice?.id) return;
     let active = true;
@@ -861,7 +906,7 @@ export default function App() {
     if (view === "analytics") loadAnomalies();
     if (view === "itechsmart") loadIts();
     if (view === "vms") loadVms();
-    if (view === "patches" || view === "devices") loadPatches();
+    if (view === "patches") loadPatches();
     if (["devices", "tickets", "patches", "customers"].includes(view)) loadCustomers();
     if (view === "admin") loadPush();
     if (view === "enclaves") loadEnclaves();
@@ -968,13 +1013,12 @@ export default function App() {
     const bucket = (alertsByDevice[a.device_id] ||= { critical: 0, warning: 0 });
     bucket[a.severity === "critical" ? "critical" : "warning"] += 1;
   });
-  const patchesByDevice = {};
-  patches.filter((p) => p.status === "pending" || p.status === "failed").forEach((p) => {
-    const bucket = (patchesByDevice[p.device_id] ||= { pending: 0, critical: 0 });
-    bucket.pending += 1;
-    if (p.severity === "critical") bucket.critical += 1;
-  });
-  const matchesStatus = (d) => deviceStatusFilter === "all" || (deviceStatusFilter === "online" ? deviceStatus(d) === "online" : deviceStatusFilter === "attention" ? deviceStatus(d) !== "online" : deviceStatusFilter === "patches" ? Boolean(patchesByDevice[d.id]) : Boolean(alertsByDevice[d.id]));
+  const patchReport = devicePatchReport?.orgId === orgId ? devicePatchReport : null;
+  const patchesByDevice = patchReport?.byDevice;
+  const selectedPatchSummary = patchesByDevice?.get(selDevice?.id);
+  const latestScanClear = selectedPatchSummary?.scan_state === "assessed"
+    && selectedPatchSummary.pending === 0 && selectedPatchSummary.deploying === 0;
+  const matchesStatus = (d) => deviceStatusFilter === "all" || (deviceStatusFilter === "online" ? deviceStatus(d) === "online" : deviceStatusFilter === "attention" ? deviceStatus(d) !== "online" : deviceStatusFilter === "patches" ? patchesByDevice?.get(d.id)?.pending > 0 : Boolean(alertsByDevice[d.id]));
   const filteredDevices = devices.filter((d) => (!fleetQuery || fleetQuery.ids.has(d.id)) && d.hostname.toLowerCase().includes(search.toLowerCase()) && (!deviceTypeFilter || d.device_type === deviceTypeFilter) && matchesStatus(d));
 
   const deviceHealth = [
@@ -1079,7 +1123,7 @@ export default function App() {
         <button className="workspace-search" onClick={() => setCommandOpen(true)} aria-label="Search workspace"><Icon name="search" /><span>Search your workspace</span><kbd>Ctrl K</kbd></button>
         <div className="ml-auto flex items-center gap-1">
           <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="icon-btn" title="Toggle theme" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
-          <button onClick={load} className="icon-btn" title="Reload workspace data" aria-label="Refresh"><Icon name="refresh" /><span className="hidden md:inline">Refresh</span></button>
+          <button onClick={() => { load(); if (view === "devices") loadDevicePatchReport(); }} className="icon-btn" title="Reload workspace data" aria-label="Refresh"><Icon name="refresh" /><span className="hidden md:inline">Refresh</span></button>
           <button onClick={() => { localStorage.removeItem("proofos_token"); localStorage.removeItem("proofos_org"); localStorage.removeItem("proofos_orgname"); setAuthToken(""); setSetupCredentials(null); setSelDevice(null); setSelTicket(null); setSelScript(null); setErr(""); setNotice(""); }} className="icon-btn danger" aria-label="Logout"><Icon name="logout" /><span className="hidden sm:inline">Logout</span></button>
         </div>
       </header>
@@ -1366,7 +1410,7 @@ export default function App() {
                 <div className="device-status-strip">
                   <div><span>Open alerts</span><strong>{alertsByDevice[selDevice.id] ? <span className="alert-counts"><span className="critical">{alertsByDevice[selDevice.id].critical} critical</span><span className="warning">{alertsByDevice[selDevice.id].warning} warning</span></span> : "None"}</strong></div>
                   <div><span>Last seen</span><strong title={fmtWhen(selDevice.last_seen)}>{selDevice.agent_version ? relative(selDevice.last_seen) : "Never"}</strong></div>
-                  <div><span>Pending patches</span><strong>{patchesByDevice[selDevice.id] ? `${patchesByDevice[selDevice.id].pending}${patchesByDevice[selDevice.id].critical ? ` (${patchesByDevice[selDevice.id].critical} critical)` : ""}` : "None reported"}</strong></div>
+                  <div><span>Pending patches</span><strong><PatchCount summary={selectedPatchSummary} unavailable={patchReport?.unavailable} /></strong></div>
                   <div><span>Agent</span><strong>{selDevice.agent_version || "Not installed"}</strong></div>
                   <div><span>Reboot</span><strong className={selDevice.reboot_required ? "text-warn" : ""}>{selDevice.reboot_required ? "Required" : "Not required"}</strong></div>
                   <div><span>Customer</span><strong>{customers.find((c) => c.id === selDevice.customer_id)?.name || "Unassigned"}</strong></div>
@@ -1377,7 +1421,7 @@ export default function App() {
                     ["overview", "Overview", "dash"],
                     ["monitoring", "Monitoring", "monitor"],
                     ["inventory", "Inventory", "inventory"],
-                    ["patches", `Patches (${devicePatches.filter((p) => p.status !== "installed").length})`, "patches"],
+                    ["patches", selectedPatchSummary && (selectedPatchSummary.pending > 0 || selectedPatchSummary.scan_state === "assessed") ? `Patches (${selectedPatchSummary.pending})` : "Patches", "patches"],
                     ["operations", "Operations", "scripts"],
                     ["activity", "Activity", "audit"],
                   ].map(([id, label, icon]) => <button key={id} role="tab" aria-selected={devicePanelTab === id} className={`px-3 py-2 text-xs border-b-2 ${devicePanelTab === id ? "border-violet-400 text-violet-200" : "border-transparent text-slate-500 hover:text-slate-300"}`} onClick={() => setDevicePanelTab(id)}><span className="tab-ico"><Icon name={icon} size={14} />{label}</span></button>)}
@@ -1405,8 +1449,39 @@ export default function App() {
                 </div>}
                 {devicePanelTab === "overview" && <button className="mb-3 text-xs text-violet-300 hover:underline" onClick={() => { setNewTicket({ title: `${selDevice.hostname}: `, body: "", priority: "normal", device_id: String(selDevice.id) }); setSelDevice(null); setView("tickets"); }}>Create linked incident ticket</button>}
                 {devicePanelTab === "patches" && <div className="mb-3">
-                  <div className="flex items-center justify-between gap-2 mb-2"><h3 className="text-xs text-slate-400">Patch posture</h3><button className="ops-link" onClick={() => runAction(() => api(`/v1/patches/scan?org_id=${orgId}&device_id=${selDevice.id}`, { method: "POST", body: "{}" }), (j) => `Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`)}>Scan for patches</button></div>
-                  {devicePatches.length === 0 ? <p className="text-sm text-slate-500">No patch inventory has been reported for this device. Run a scan to collect it.</p> : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">{devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950"><div><div className="font-medium">{p.name}</div><div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div></div><div className="flex items-center gap-2"><HealthPill status={p.severity} /><span className="text-slate-400">{p.status}</span>{["pending", "failed"].includes(p.status) && <button className="ops-link" onClick={() => runAction(async () => { const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" }); const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`); setDevicePatches(Array.isArray(refreshed) ? refreshed : []); return deployment; }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`)}>Deploy</button>}{p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}</div></div>)}</div>}
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="text-xs text-slate-400">Patch posture</h3>
+                    <button className="ops-link" onClick={() => runAction(async () => {
+                      const scan = await api(`/v1/patches/scan?org_id=${orgId}&device_id=${selDevice.id}`, { method: "POST", body: "{}" });
+                      await loadDevicePatchReport();
+                      return scan;
+                    }, (j) => `Patch scan queued as run #${j.run_id}. Results appear in Scripts → run history.`)}>Scan for patches</button>
+                  </div>
+                  {devicePatches.length === 0 ? <p className="text-sm text-slate-500">{latestScanClear
+                    ? "The latest scan reported no pending patches."
+                    : selectedPatchSummary?.pending > 0 || selectedPatchSummary?.deploying > 0
+                      ? "Waiting for the patch details to refresh."
+                      : "Patch details will appear after a scan reports candidates."}</p>
+                    : <div className="divide-y divide-slate-800 rounded border border-slate-800 overflow-hidden">
+                      {devicePatches.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs bg-slate-950">
+                        <div>
+                          <div className="font-medium">{p.name}</div>
+                          <div className="text-slate-500">{p.category} · {p.current_version || "unknown"} → {p.available_version || "latest"}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <HealthPill status={p.severity} />
+                          <span className="text-slate-400">{p.status}</span>
+                          {["pending", "failed"].includes(p.status) && <button className="ops-link" onClick={() => runAction(async () => {
+                            const deployment = await api(`/v1/patches/${p.id}/deploy`, { method: "POST", body: "{}" });
+                            await loadDevicePatchReport();
+                            const refreshed = await api(`/v1/patches?org_id=${orgId}&device_id=${selDevice.id}`);
+                            setDevicePatches(Array.isArray(refreshed) ? refreshed : []);
+                            return deployment;
+                          }, (d) => `Patch deployment queued as run #${d.run_id}; it will be marked installed only after the agent reports success.`)}>Deploy</button>}
+                          {p.status === "deploying" && <span className="text-amber-300">Awaiting agent</span>}
+                        </div>
+                      </div>)}
+                    </div>}
                 </div>}
                 {devicePanelTab === "operations" && <><div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Command console</h3>
@@ -1471,7 +1546,7 @@ export default function App() {
                   <td className="px-4 py-3 text-slate-400">{[d.os, d.ip].filter(Boolean).join(" · ") || "—"}</td>
                   <td className="px-4 py-3"><HealthPill status={deviceStatus(d)} /></td>
                   <td className="px-4 py-3">{alertsByDevice[d.id] ? <span className="alert-counts">{alertsByDevice[d.id].critical > 0 && <span className="critical" title="Unacknowledged critical alerts">{alertsByDevice[d.id].critical}</span>}{alertsByDevice[d.id].warning > 0 && <span className="warning" title="Unacknowledged warnings">{alertsByDevice[d.id].warning}</span>}</span> : <span className="text-slate-600">—</span>}</td>
-                  <td className="px-4 py-3">{patchesByDevice[d.id] ? <span className="alert-counts">{patchesByDevice[d.id].critical > 0 && <span className="critical" title="Critical patches pending">{patchesByDevice[d.id].critical} critical</span>}<span className="warning" title="All pending or failed patches">{patchesByDevice[d.id].pending}</span></span> : <span className="text-slate-600">—</span>}</td>
+                  <td className="px-4 py-3"><PatchCount summary={patchesByDevice?.get(d.id)} unavailable={patchReport?.unavailable} /></td>
                   <td className="px-4 py-3">{Number(d.cpu || 0).toFixed(0)}%</td>
                   <td className="px-4 py-3">{Number(d.disk || 0).toFixed(0)}%</td>
                   <td className="px-4 py-3">{Number(d.mem || 0).toFixed(0)}%</td>

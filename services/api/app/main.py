@@ -70,6 +70,7 @@ async def _broadcast_loop() -> None:
 
 async def _status_sync_loop() -> None:
     from app.core.db import SessionLocal
+    from app.services.patch_scan import interrupt_overdue_scans
     from app.services.status_sync import sync_device_statuses
 
     while True:
@@ -79,6 +80,7 @@ async def _status_sync_loop() -> None:
                 db = SessionLocal()
                 try:
                     sync_device_statuses(db)
+                    interrupt_overdue_scans(db)
                 finally:
                     db.close()
 

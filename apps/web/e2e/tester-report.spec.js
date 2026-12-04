@@ -39,6 +39,12 @@ test("Linux vault selection, queued history and reinstallation survive navigatio
   await expect(history).toContainText("pending");
   await nav("Devices");
   await page.getByRole("button", { name: /^PILOT-LINUX Endpoint/ }).click();
+  const interruptedScan = await (await request.post(`${API}/v1/patches/scan?org_id=${auth.org.id}&device_id=${device.id}`, { headers })).json();
+  const agentHeaders = { "X-Agent-Token": device.device_secret };
+  const started = await request.post(`${API}/v1/agent/runs/${interruptedScan.run_id}/start`, { headers: agentHeaders });
+  expect(started.ok()).toBeTruthy();
+  const streamed = await request.post(`${API}/v1/agent/runs/${interruptedScan.run_id}/output`, { headers: agentHeaders, data: { chunk: "Refreshing APT package indexes…" } });
+  expect(streamed.ok()).toBeTruthy();
   await expect(page.getByRole("button", { name: "Get install command", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Get install command", exact: true }).click();
   const installConfirmation = page.getByRole("dialog", { name: "Generate install command" });
@@ -47,8 +53,15 @@ test("Linux vault selection, queued history and reinstallation survive navigatio
   await expect(page.getByLabel("Install command", { exact: true })).toContainText(/--server-key [0-9a-f]{64}/);
   await page.getByRole("tab", { name: "Operations", exact: true }).click();
   await expect(page.getByText(`#${queued.run_id} ·`, { exact: false }).first()).toBeVisible();
+  const interrupted = page.locator(".ops-run").filter({ hasText: `#${interruptedScan.run_id} · patch-scan` });
+  await expect(interrupted.locator("summary")).toContainText("interrupted");
+  await interrupted.locator("summary").click();
+  await expect(interrupted.locator("pre")).toContainText("Refreshing APT package indexes…");
+  await interrupted.getByRole("button", { name: "Verify interruption receipt" }).click();
+  await expect(page.getByText(`Run #${interruptedScan.run_id}: Signed interruption matches`)).toBeVisible();
   await nav("Scripts");
   await expect(history).toContainText(`#${queued.run_id}`);
+  await expect(history.locator(".ops-run").filter({ hasText: `#${interruptedScan.run_id} ·` }).locator("summary")).toContainText("interrupted");
   await page.screenshot({ path: "../../proofos-tester-run-history.png", fullPage: true });
   await nav("Vulnerabilities");
   await page.getByRole("button", { name: "Scan now", exact: true }).click();

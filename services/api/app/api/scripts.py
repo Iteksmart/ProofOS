@@ -104,10 +104,12 @@ def get_run(run_id: int, db: Session = Depends(get_db), user=Depends(get_current
 
 @router.post("/runs/{run_id}/complete")
 def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db), request: Request = None):
-    r = db.query(ScriptRun).filter(ScriptRun.id == run_id).first()
+    r = db.get(ScriptRun, run_id, with_for_update=True)
     if not r:
         raise HTTPException(status_code=404, detail="run not found")
     verify_agent(request, db, r.device_id)
+    if r.status == "interrupted":
+        raise HTTPException(status_code=409, detail="patch scan was interrupted; a fresh scan is required")
     if r.completed_at is not None:
         if r.exit_code != payload.exit_code or not (payload.output or "").startswith(r.output or ""):
             raise HTTPException(status_code=409, detail="run already completed with a different result")
@@ -175,7 +177,7 @@ def cancel_run(run_id: int, db: Session = Depends(get_db), user=Depends(get_curr
     """Stop a queued run before it starts, or ask the agent to kill a running one."""
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
-    r = db.query(ScriptRun).filter(ScriptRun.id == run_id).first()
+    r = db.get(ScriptRun, run_id, with_for_update=True)
     if not r:
         raise HTTPException(status_code=404, detail="run not found")
     _scope(user, r.org_id)
@@ -204,15 +206,24 @@ def run_evidence(run_id: int, db: Session = Depends(get_db), user=Depends(get_cu
     command_hash = hashlib.sha256((script.body if script else "").encode()).hexdigest()
     output_hash = hashlib.sha256(run.output.encode()).hexdigest()
     result_matches = False
+    interruption_matches = False
     for record in db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id,
-            ProofRecord.what.in_(["command.queued", "script.completed"])).order_by(ProofRecord.created_at).yield_per(200):
+            ProofRecord.what.in_(["command.queued", "script.completed", "patch.scan.interrupted", "device.secret.rotated"])).order_by(ProofRecord.created_at).yield_per(200):
         body = decode_canonical(record) or {}
         payload = body.get("payload", {})
-        if payload.get("run_id") != run.id:
+        affected = []
+        if record.what == "patch.scan.interrupted":
+            affected = payload.get("runs", [])
+        elif record.what == "device.secret.rotated":
+            affected = payload.get("interrupted_patch_scans", [])
+        interruption = next((entry for entry in affected if entry.get("run_id") == run.id), None)
+        if payload.get("run_id") != run.id and not interruption:
             continue
         verification = verify(record)
         if record.what == "script.completed":
             result_matches = verification["verified"] and payload.get("command_sha256") == command_hash and payload.get("output_sha256") == output_hash and payload.get("exit_code") == run.exit_code
+        if interruption and run.status == "interrupted":
+            interruption_matches = interruption_matches or (verification["verified"] and interruption.get("output_sha256") == output_hash)
         receipts.append({"id": record.id, "body": body, "canonical_bytes": record.canonical_bytes,
             "signature": record.signature, "prev_hash": record.prev_hash, "payload_digest": record.payload_digest, "verification": verification})
     from app.services.recovery import evaluate
@@ -220,8 +231,11 @@ def run_evidence(run_id: int, db: Session = Depends(get_db), user=Depends(get_cu
     recovery = evaluate(db, run)
     return {"run_id": run.id, "device_id": run.device_id, "status": run.status, "exit_code": run.exit_code,
         "output": run.output, "command_sha256": command_hash, "output_sha256": output_hash,
-        "signed_result_matches": result_matches, "public_key_hex": public_key_hex(), "receipts": receipts,
-        "recovery_verified": recovery["verified"], "recovery": recovery, "trust_note": "Signatures verify recorded agent results, not endpoint integrity or service recovery. Pin the public key independently."}
+        "signed_result_matches": result_matches, "signed_interruption_matches": interruption_matches,
+        "public_key_hex": public_key_hex(), "receipts": receipts,
+        "recovery_verified": recovery["verified"], "recovery": recovery,
+        "trust_note": "ProofOS recorded the interruption. The agent did not return a final result." if run.status == "interrupted"
+        else "Signatures verify recorded agent results, not endpoint integrity or service recovery. Pin the public key independently."}
 
 
 @router.get("/{script_id}", response_model=ScriptOut)

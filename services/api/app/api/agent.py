@@ -28,7 +28,7 @@ class OutputIn(BaseModel):
 
 
 def _run_for_agent(db: Session, request: Request, run_id: int) -> ScriptRun:
-    run = db.get(ScriptRun, run_id)
+    run = db.get(ScriptRun, run_id, with_for_update=True)
     if not run:
         raise HTTPException(status_code=404, detail="run not found")
     verify_agent(request, db, run.device_id)
@@ -134,7 +134,7 @@ def _token_valid(db: Session, device_id: int, token: str) -> bool:
 
 def _ws_output(device_id: int, run_id: int, chunk: str) -> None:
     with SessionLocal() as db:
-        run = db.get(ScriptRun, run_id)
+        run = db.get(ScriptRun, run_id, with_for_update=True)
         if run and run.device_id == device_id and run.status in {"running", "cancelling"}:
             agent_jobs.append_output(db, run, chunk)
 

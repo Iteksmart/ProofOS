@@ -1,15 +1,66 @@
 """Turn package-manager listings returned by the agent into patch records."""
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import re
 
 from sqlalchemy.orm import Session
 
-from app.models.models import Patch
+from app.core.proof import emit
+from app.models.models import Patch, Script, ScriptRun
+from app.services.agent_jobs import PATCH_SCAN_TIMEOUT
 
 SCAN_PREFIX = "patch-scan"
 COMPLETE_MARKER = "PROOFOS_PATCH_SCAN_COMPLETE"
 PARTIAL_MARKER = "PROOFOS_PATCH_SCAN_PARTIAL"
+RESULT_GRACE = dt.timedelta(minutes=5)
+REENROLLED_REASON = "The agent credential changed during the scan. No final result was received."
+DEADLINE_REASON = "The scan's execution and result delivery window elapsed without a final result."
+
+
+def _active_scans(db: Session, before: dt.datetime):
+    return db.query(ScriptRun).join(Script, Script.id == ScriptRun.script_id).filter(
+        Script.name == SCAN_PREFIX,
+        ScriptRun.status.in_(("running", "cancelling")),
+        ScriptRun.completed_at.is_(None),
+        ScriptRun.started_at < before,
+    )
+
+
+def interrupt_scans(db: Session, org_id: int, device_id: int, *, before: dt.datetime,
+                    reason: str, run_id: int | None = None) -> list[dict]:
+    """Record lost scans without treating partial output as an agent result. Caller commits with proof."""
+    query = _active_scans(db, before).filter(ScriptRun.org_id == org_id, ScriptRun.device_id == device_id)
+    if run_id is not None:
+        query = query.filter(ScriptRun.id == run_id)
+    now = dt.datetime.now(dt.timezone.utc)
+    interrupted = []
+    for run in query.order_by(ScriptRun.id).with_for_update(of=ScriptRun):
+        run.status = "interrupted"
+        run.completed_at = now
+        run.exit_code = None
+        previous_output = run.output or ""
+        separator = "\n\n" if previous_output else ""
+        run.output = f"{previous_output}{separator}[ProofOS] {reason}"
+        interrupted.append({"run_id": run.id, "output_sha256": hashlib.sha256(run.output.encode()).hexdigest()})
+    return interrupted
+
+
+def interrupt_overdue_scans(db: Session, now: dt.datetime | None = None) -> int:
+    now = now or dt.datetime.now(dt.timezone.utc)
+    cutoff = now - dt.timedelta(seconds=PATCH_SCAN_TIMEOUT) - RESULT_GRACE
+    endpoints = (_active_scans(db, cutoff).with_entities(ScriptRun.org_id, ScriptRun.device_id)
+        .distinct().order_by(ScriptRun.org_id, ScriptRun.device_id).limit(100).all())
+    total = 0
+    for org_id, device_id in endpoints:
+        affected = interrupt_scans(db, org_id, device_id, before=cutoff, reason=DEADLINE_REASON)
+        if affected:
+            emit(db, "patch.scan.interrupted", {"runs": affected, "reason": DEADLINE_REASON},
+                 {"actor_id": "patch-scan-scheduler", "actor_type": "system"},
+                 {"org_id": org_id, "device_id": device_id}, {"reason": "patch scan result deadline elapsed"})
+            total += len(affected)
+    return total
 
 
 def authoritative(output: str) -> bool:

@@ -31,6 +31,7 @@ MONITORS_PURPOSE = "proofos.agent.monitors.v1"
 RELEASE_PURPOSE = "proofos.agent.release.v1"
 JOB_TTL = dt.timedelta(hours=24)  # queued jobs older than this are never executed
 DEFAULT_TIMEOUT = 600
+PATCH_SCAN_TIMEOUT = 3600
 MAX_STORED_OUTPUT = 20000
 DIST = pathlib.Path(__file__).resolve().parent.parent / "agent_dist" / "proofos-agent.pyz"
 
@@ -45,7 +46,9 @@ def _aware(value: dt.datetime) -> dt.datetime:
 
 def timeout_for(script: Script) -> int:
     """Long-running maintenance gets more time; everything else the default."""
-    if script.name.startswith(("patch-deploy:", "patch-scan", "software-")):
+    if script.name.startswith("patch-scan"):
+        return PATCH_SCAN_TIMEOUT
+    if script.name.startswith(("patch-deploy:", "software-")):
         return 3600
     return DEFAULT_TIMEOUT
 
