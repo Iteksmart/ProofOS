@@ -2,11 +2,11 @@ import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative } from "./shared";
 
-export function size(n) {
+export function size(n, precision) {
   if (n == null) return "—";
   const u = ["B", "KB", "MB", "GB", "TB", "PB"]; let i = 0; let v = Number(n);
   while (Math.abs(v) >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
-  return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${u[i]}`;
+  return `${v.toFixed(i === 0 ? 0 : precision ?? (v >= 100 ? 0 : 1))} ${u[i]}`;
 }
 const TONE = { ok: "good", warning: "warn", critical: "bad", success: "good", failed: "bad", running: "neutral", queued: "neutral", never: "neutral" };
 
@@ -24,22 +24,25 @@ export function StoragePage({ api, canWrite }) {
       <PageHead eyebrow="Operations" title="Storage" description={`Every volume on every endpoint, how fast it is filling, and the health of the disks underneath. Alerts at ${data.thresholds.warning_percent}% and ${data.thresholds.critical_percent}% full, and when a volume will be full within ${data.thresholds.forecast_days} days.`} />
       {error && <p role="alert">{error}</p>}
       <Metrics items={[
-        ["Capacity", size(t.total_bytes), `${size(t.used_bytes)} used`],
+        ["Capacity", size(t.total_bytes, 1), `${size(t.used_bytes, 1)} used · ${size(t.free_bytes, 1)} free`],
         ["Critical volumes", t.critical, `${data.thresholds.critical_percent}% full or more`],
         ["Warnings", t.warning, "Nearly full or filling fast"],
         ["Failing disks", t.failing_disks, "Reported by the drive or OS"],
       ]} />
-      {data.volumes.length ? <DataTable columns={["Endpoint", "Volume", "Used", "Growth", "Full in", ""]}>
-        {data.volumes.map((v) => { const key = `${v.device_id}|${v.mountpoint}`; return <React.Fragment key={key}>
+      {data.volumes.length ? <DataTable columns={["Endpoint", "Device", "Mountpoints", "Capacity", "Used", "Free", "Growth", "Full in", ""]}>
+        {data.volumes.map((v) => { const key = `${v.device_id}|${v.volume_key}`; return <React.Fragment key={key}>
           <tr>
             <td><strong>{v.hostname}</strong></td>
-            <td className="font-mono">{v.mountpoint}<small>{v.filesystem} · {size(v.total_bytes)}</small></td>
-            <td><Status tone={TONE[v.status]}>{v.used_percent}%</Status><div className="bar" aria-hidden="true"><i style={{ width: `${Math.min(100, v.used_percent)}%` }} /></div><small>{size(v.free_bytes)} free</small></td>
-            <td>{v.growth_bytes_per_day == null ? <span className="ops-muted">learning</span> : `${v.growth_bytes_per_day >= 0 ? "+" : ""}${size(v.growth_bytes_per_day)}/day`}</td>
+            <td className="font-mono">{v.device || "Not reported"}<small>{v.filesystem || "—"}</small></td>
+            <td>{v.mountpoints.join(", ") || "—"}</td>
+            <td>{size(v.total_bytes, 1)}</td>
+            <td><Status tone={v.monitored ? TONE[v.status] : "neutral"}>{v.used_percent}%</Status><small>{size(v.used_bytes)}</small></td>
+            <td>{size(v.free_bytes, 1)}</td>
+            <td>{v.growth_bytes_per_day == null ? <span className="ops-muted">{v.monitored ? "learning" : "—"}</span> : `${v.growth_bytes_per_day >= 0 ? "+" : ""}${size(v.growth_bytes_per_day)}/day`}</td>
             <td>{v.days_to_full == null ? "—" : <Status tone={v.days_to_full < data.thresholds.forecast_days ? "warn" : "neutral"}>{v.days_to_full < 1 ? "under a day" : `${Math.round(v.days_to_full)} days`}</Status>}</td>
             <td><button className="ops-link" onClick={() => setOpen(open === key ? null : key)}>{open === key ? "Close" : "Investigate"}</button></td>
           </tr>
-          {open === key && <tr><td colSpan={6}><VolumeTools api={api} v={v} canWrite={canWrite} /></td></tr>}
+          {open === key && <tr><td colSpan={9}><VolumeTools api={api} v={v} canWrite={canWrite} /></td></tr>}
         </React.Fragment>; })}
       </DataTable> : <Empty title="No volumes yet">Volumes appear after an agent sends its hourly inventory.</Empty>}
       {data.disks.length > 0 && <section className="card ops-section" aria-label="Disk health"><h2 className="ops-section-title">Disk health</h2>

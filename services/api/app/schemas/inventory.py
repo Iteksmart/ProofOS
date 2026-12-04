@@ -15,6 +15,7 @@ class Hardware(BaseModel):
 
 class Disk(BaseModel):
     device: str = Field(max_length=255)
+    fs_uuid: str | None = Field(default=None, max_length=255)
     mountpoint: str = Field(max_length=1024)
     filesystem: str = Field(default="", max_length=100)
     total_bytes: int = Field(ge=0)

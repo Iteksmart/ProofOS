@@ -29,6 +29,8 @@ export function InventoryDetail({ snapshot }) {
   const data = snapshot?.inventory;
   if (!data) return <Empty title="Waiting for the first inventory">Run agent v1.1.0 or later with this device’s enrollment secret. Hardware, storage, network, and installed software are collected at startup and hourly.</Empty>;
   const hardware = data.hardware || {};
+  const volumes = snapshot.storage?.volumes ?? [];
+  const totals = snapshot.storage?.totals;
   const software = (data.software || []).filter((s) => `${s.name} ${s.version} ${s.publisher}`.toLowerCase().includes(query.toLowerCase()));
   return <div className="ops-section-stack">
     <div className="ops-inline-meta"><Status tone={fresh(snapshot.collected_at) ? "good" : "warn"}>{fresh(snapshot.collected_at) ? "Fresh inventory" : "Inventory older than 24h"}</Status><span>Received {date(snapshot.collected_at)}</span></div>
@@ -38,7 +40,19 @@ export function InventoryDetail({ snapshot }) {
       ["Installed memory", bytes(hardware.memory_bytes)], ["Last boot", hardware.boot_time ? date(hardware.boot_time) : null], ["Operating system", data.os],
     ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not reported"}</dd></div>)}</dl>
     {snapshot.os_support && <p className="ops-note">{snapshot.os_support.product}: security updates through {snapshot.os_support.security_updates_through}. {snapshot.os_support.note} <a className="ops-link" href={snapshot.os_support.source} target="_blank" rel="noreferrer">Microsoft support lifecycle ↗</a></p>}
-    <div><h3 className="ops-section-title">Storage</h3>{data.disks.length ? <DataTable columns={["Volume", "Filesystem", "Capacity", "Free"]}>{data.disks.map((d, i) => <tr key={i}><td><strong>{d.mountpoint}</strong><small>{d.device}</small></td><td>{d.filesystem || "—"}</td><td>{bytes(d.total_bytes)}</td><td>{bytes(d.free_bytes)}</td></tr>)}</DataTable> : <p className="ops-muted">No volumes reported.</p>}</div>
+    <section aria-label="Storage">
+      <div className="ops-toolbar">
+        <h3 className="ops-section-title">Storage</h3>
+        {volumes.length > 0 && <small className="ops-muted">{volumes.length} {volumes.length === 1 ? "volume" : "volumes"} · {bytes(totals.total_bytes)} total · {bytes(totals.used_bytes)} used · {bytes(totals.free_bytes)} free</small>}
+      </div>
+      {volumes.length ? <DataTable columns={["Device", "Filesystem", "Capacity", "Used", "Free", "Mountpoints"]}>
+        {volumes.map((volume) => <tr key={volume.volume_key}>
+          <td><code>{volume.device || "Not reported"}</code></td><td>{volume.filesystem || "—"}</td>
+          <td>{bytes(volume.total_bytes)}</td><td>{bytes(volume.used_bytes)} ({volume.used_percent}%)</td>
+          <td>{bytes(volume.free_bytes)}</td><td>{volume.mountpoints.join(", ") || "—"}</td>
+        </tr>)}
+      </DataTable> : <p className="ops-muted">No volumes reported.</p>}
+    </section>
     <div><h3 className="ops-section-title">Network interfaces</h3><div className="ops-network-grid">{data.networks.map((n, i) => <div key={i}><strong>{n.name}</strong><code>{n.address}</code></div>)}</div></div>
     <div><div className="ops-toolbar"><div><h3 className="ops-section-title">Installed software</h3><p className="ops-muted">{data.software.length} packages · collection {data.software_status}</p></div><input aria-label="Search installed software" placeholder="Search name, version, publisher" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
       {software.length ? <div className="ops-scroll"><DataTable columns={["Application / package", "Version", "Publisher"]}>{software.map((s, i) => <tr key={i}><td>{s.name}</td><td><code>{s.version || "—"}</code></td><td>{s.publisher || "—"}</td></tr>)}</DataTable></div> : <Empty title={query ? "No matching software" : "Software not reported"}>{query ? "Try a different search." : "Check the collection status and agent permissions."}</Empty>}

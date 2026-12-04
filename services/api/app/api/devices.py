@@ -99,11 +99,13 @@ def device_activity(device_id: int, db: Session = Depends(get_db), user=Depends(
 def get_inventory(device_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     dev = get_device(device_id, db, user)
     snap = db.query(DeviceInventory).filter(DeviceInventory.device_id == dev.id).first()
+    from app.services import storage
     from app.services.os_support import support_for
 
     data = json.loads(snap.payload) if snap else None
     return {"device_id": dev.id, "collected_at": _utc(snap.collected_at) if snap else None,
-        "inventory": data, "os_support": support_for(f"{dev.os} {(data or {}).get('os', '')}")}
+        "inventory": data, "storage": storage.inventory_storage((data or {}).get("disks") or []),
+        "os_support": support_for(f"{dev.os} {(data or {}).get('os', '')}")}
 
 
 @router.post("/{device_id}/inventory")

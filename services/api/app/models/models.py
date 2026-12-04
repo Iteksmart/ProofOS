@@ -1151,11 +1151,15 @@ class StorageSample(Base):
     """Used and total bytes of one volume at one time (from the agent's hourly inventory); drives forecasts."""
 
     __tablename__ = "storage_samples"
-    __table_args__ = (Index("ix_storage_samples_device_mount_at", "device_id", "mountpoint", "at"),)
+    __table_args__ = (
+        Index("ix_storage_samples_device_mount_at", "device_id", "mountpoint", "at"),
+        Index("ix_storage_samples_device_volume_at", "device_id", "volume_key", "at"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_storage_samples_org"), index=True)
     device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_storage_samples_device"))
     mountpoint: Mapped[str] = mapped_column(String(1024))
+    volume_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     total_bytes: Mapped[int] = mapped_column(BigInteger)
     used_bytes: Mapped[int] = mapped_column(BigInteger)
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

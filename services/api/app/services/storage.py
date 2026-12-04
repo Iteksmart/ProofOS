@@ -8,7 +8,9 @@ Fed by the agent's hourly inventory. Alerts open on a condition and clear when i
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
+import re
 
 from sqlalchemy.orm import Session
 
@@ -18,7 +20,8 @@ from app.services.monitoring import raise_alert, resolve_alert
 WARN_PCT, CRIT_PCT, FORECAST_DAYS = 85.0, 95.0, 14
 SKIP_FS = {"squashfs", "tmpfs", "devtmpfs", "overlay", "iso9660", "udf", "cdfs", "proc", "sysfs", "nsfs", "fuse.snapfuse"}
 SKIP_PREFIX = ("/snap/", "/run", "/sys", "/proc", "/dev", "/var/lib/docker/", "/boot/efi")
-MIN_BYTES = 1 << 30  # ignore volumes under 1 GiB (EFI, recovery partitions)
+MIN_BYTES = 1 << 30  # capacity includes small volumes; alerts retain the existing threshold
+NON_VOLUME_FS = {"tmpfs", "devtmpfs", "overlay", "proc", "sysfs", "nsfs"}
 
 
 def now() -> dt.datetime:
@@ -29,21 +32,56 @@ def aware(v):
     return v if v is None or v.tzinfo else v.replace(tzinfo=dt.timezone.utc)
 
 
-def counted(disk: dict) -> bool:
-    fs, mount = (disk.get("filesystem") or "").lower(), disk.get("mountpoint") or ""
-    return disk.get("total_bytes", 0) >= MIN_BYTES and fs not in SKIP_FS and not mount.startswith(SKIP_PREFIX)
+def _identity(disk: dict) -> tuple[str, str | None, str]:
+    device = disk.get("device") or ""
+    if device.startswith("/dev/") and (disk.get("filesystem") or "").lower() == "btrfs":
+        device = re.sub(r"\[/[^\]]*\]$", "", device)  # psutil can include a btrfs subvolume suffix
+    uuid = (disk.get("fs_uuid") or "").strip() or None
+    # Separate loop device paths can share an image. The report has no reliable backing-file identity.
+    identity = ["device", device, uuid] if device else ["mountpoint", disk.get("mountpoint") or "", uuid]
+    return device, uuid, hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def unique_volumes(disks: list[dict]) -> list[dict]:
-    """Bind mounts and btrfs subvolumes share capacity with their backing device."""
-    volumes = {}
-    for disk in sorted(disks, key=lambda d: (len(d.get("mountpoint", "")), d.get("mountpoint", ""))):
-        if not counted(disk):
+    """Retain a single capacity reading and all distinct mountpoints per volume."""
+    groups = {}
+    for disk in sorted(disks, key=lambda d: d.get("mountpoint") or ""):
+        if not disk.get("total_bytes") or (disk.get("filesystem") or "").lower() in NON_VOLUME_FS:
             continue
-        source = str(disk.get("device") or "").split("[", 1)[0]
-        key = (source, disk.get("filesystem")) if source else ("mount", disk.get("mountpoint"))
-        volumes.setdefault(key, disk)
-    return list(volumes.values())
+        device, uuid, key = _identity(disk)
+        volume = groups.setdefault(key, {**disk, "device": device, "fs_uuid": uuid,
+                                         "volume_key": key, "mountpoints": []})
+        mountpoint = disk.get("mountpoint")
+        if mountpoint and mountpoint not in volume["mountpoints"]:
+            volume["mountpoints"].append(mountpoint)
+    return list(groups.values())
+
+
+def totals(volumes: list[dict]) -> dict:
+    total = sum(v["total_bytes"] for v in volumes)
+    free = sum(min(v["total_bytes"], v["free_bytes"]) for v in volumes)
+    used = total - free
+    return {"total_bytes": total, "used_bytes": used, "free_bytes": free,
+            "used_percent": round(100 * used / total, 1) if total else 0.0}
+
+
+def inventory_storage(disks: list[dict]) -> dict:
+    volumes = unique_volumes(disks)
+    return {"volumes": [{**volume, **totals([volume])} for volume in volumes], "totals": totals(volumes)}
+
+
+def _alert_mount(disk: dict) -> str | None:
+    if disk["total_bytes"] < MIN_BYTES or (disk.get("filesystem") or "").lower() in SKIP_FS:
+        return None
+    return min((mount for mount in disk["mountpoints"] if not mount.startswith(SKIP_PREFIX)),
+               key=lambda mount: (len(mount), mount), default=None)
+
+
+def _sample_query(db: Session, device_id: int, disk: dict):
+    return db.query(StorageSample).filter(
+        StorageSample.device_id == device_id,
+        StorageSample.volume_key == disk["volume_key"],
+    )
 
 
 def growth(samples: list[StorageSample]) -> float | None:
@@ -61,17 +99,23 @@ def growth(samples: list[StorageSample]) -> float | None:
 
 
 def volume_view(db: Session, device: Device, disk: dict) -> dict:
-    total, free = int(disk.get("total_bytes") or 0), int(disk.get("free_bytes") or 0)
-    used = max(0, total - free)
-    pct = round(used / total * 100, 1) if total else 0.0
-    since = now() - dt.timedelta(days=14)
-    samples = db.query(StorageSample).filter(StorageSample.device_id == device.id, StorageSample.mountpoint == disk["mountpoint"],
-                                             StorageSample.at >= since).order_by(StorageSample.at).all()
-    rate = growth(samples)
-    days_left = round(free / rate, 1) if rate and rate > 0 else None
-    status = "critical" if pct >= CRIT_PCT else "warning" if pct >= WARN_PCT or (days_left is not None and days_left < FORECAST_DAYS) else "ok"
-    return {"device_id": device.id, "hostname": device.hostname, "mountpoint": disk["mountpoint"], "filesystem": disk.get("filesystem", ""),
-            "total_bytes": total, "used_bytes": used, "free_bytes": free, "used_percent": pct,
+    usage = totals([disk])
+    monitor = _alert_mount(disk) is not None
+    rate = None
+    if monitor:
+        since = now() - dt.timedelta(days=14)
+        samples = (_sample_query(db, device.id, disk).filter(StorageSample.at >= since)
+                   .order_by(StorageSample.at, StorageSample.mountpoint, StorageSample.id))
+        by_timestamp = {}
+        for sample in samples:
+            by_timestamp.setdefault(sample.at, sample)
+        rate = growth(list(by_timestamp.values()))
+    days_left = round(usage["free_bytes"] / rate, 1) if rate and rate > 0 else None
+    pct = usage["used_percent"]
+    status = "ok"
+    if monitor and (pct >= WARN_PCT or (days_left is not None and days_left < FORECAST_DAYS)):
+        status = "critical" if pct >= CRIT_PCT else "warning"
+    return {"device_id": device.id, "hostname": device.hostname, **disk, **usage, "monitored": monitor,
             "growth_bytes_per_day": round(rate) if rate is not None else None, "days_to_full": days_left, "status": status}
 
 
@@ -79,25 +123,27 @@ def record(db: Session, device: Device, disks: list[dict], health: list[dict]) -
     """Store a sample per volume (at most one per 50 minutes), then raise or clear storage alerts."""
     t = now()
     views = []
-    for disk in unique_volumes(disks)[:64]:
-        last = db.query(StorageSample).filter(StorageSample.device_id == device.id, StorageSample.mountpoint == disk["mountpoint"]).order_by(
-            StorageSample.at.desc()).first()
+    mount_choices = ((disk, _alert_mount(disk)) for disk in unique_volumes(disks))
+    monitored = [(disk, mount) for disk, mount in mount_choices if mount is not None]
+    for disk, monitor_mount in monitored[:64]:
+        last = _sample_query(db, device.id, disk).order_by(StorageSample.at.desc()).first()
         if last is None or t - aware(last.at) >= dt.timedelta(minutes=50):
-            db.add(StorageSample(org_id=device.org_id, device_id=device.id, mountpoint=disk["mountpoint"][:1024],
-                                 total_bytes=int(disk["total_bytes"]), used_bytes=max(0, int(disk["total_bytes"]) - int(disk["free_bytes"])), at=t))
+            usage = totals([disk])
+            db.add(StorageSample(org_id=device.org_id, device_id=device.id, mountpoint=disk["mountpoint"],
+                                 volume_key=disk["volume_key"], total_bytes=usage["total_bytes"], used_bytes=usage["used_bytes"], at=t))
             db.flush()
         v = volume_view(db, device, disk)
         views.append(v)
-        key = f"storage:{device.id}:{disk['mountpoint']}"
+        key = f"storage:{device.id}:{monitor_mount}"
         if v["used_percent"] >= WARN_PCT:
             raise_alert(db, device.org_id, device.id, "storage.full", "critical" if v["used_percent"] >= CRIT_PCT else "warning",
-                        f"{device.hostname} {disk['mountpoint']} is {v['used_percent']}% full ({_gb(v['free_bytes'])} free)", key)
+                        f"{device.hostname} {monitor_mount} is {v['used_percent']}% full ({_gb(v['free_bytes'])} free)", key)
         else:
             resolve_alert(db, device.org_id, device.id, "storage.full", key)
-        fkey = f"forecast:{device.id}:{disk['mountpoint']}"
+        fkey = f"forecast:{device.id}:{monitor_mount}"
         if v["days_to_full"] is not None and v["days_to_full"] < FORECAST_DAYS and v["used_percent"] < CRIT_PCT:
             raise_alert(db, device.org_id, device.id, "storage.forecast", "warning",
-                        f"{device.hostname} {disk['mountpoint']} will be full in about {v['days_to_full']:g} days "
+                        f"{device.hostname} {monitor_mount} will be full in about {v['days_to_full']:g} days "
                         f"(growing {_gb(v['growth_bytes_per_day'])} a day)", fkey)
         else:
             resolve_alert(db, device.org_id, device.id, "storage.forecast", fkey)
@@ -123,17 +169,23 @@ def _gb(n) -> str:
 def fleet(db: Session, org_id: int) -> dict:
     devices = {d.id: d for d in db.query(Device).filter(Device.org_id == org_id).all()}
     volumes, disks = [], []
+    by_endpoint = {}
     for inv in db.query(DeviceInventory).filter(DeviceInventory.org_id == org_id).all():
         dev = devices.get(inv.device_id)
         if dev is None or dev.status == "retired":
             continue
         payload = json.loads(inv.payload or "{}")
-        volumes += [volume_view(db, dev, d) for d in unique_volumes(payload.get("disks") or [])]
+        current = [volume_view(db, dev, d) for d in unique_volumes(payload.get("disks") or [])]
+        by_endpoint[dev.id] = current
+        volumes.extend(current)
         disks += [{"device_id": dev.id, "hostname": dev.hostname, **d} for d in payload.get("disk_health") or []]
     order = {"critical": 0, "warning": 1, "ok": 2}
     volumes.sort(key=lambda v: (order[v["status"]], -(v["used_percent"])))
-    return {"volumes": volumes, "disks": disks, "totals": {
-        "total_bytes": sum(v["total_bytes"] for v in volumes), "used_bytes": sum(v["used_bytes"] for v in volumes),
+    return {"volumes": volumes, "disks": disks, "endpoint_totals": [
+        {"device_id": device_id, "hostname": devices[device_id].hostname, **totals(current)}
+        for device_id, current in by_endpoint.items()
+    ], "totals": {
+        **totals(volumes),
         "critical": sum(1 for v in volumes if v["status"] == "critical"), "warning": sum(1 for v in volumes if v["status"] == "warning"),
         "failing_disks": sum(1 for d in disks if (d.get("health") or "").lower() in ("unhealthy", "warning"))},
         "thresholds": {"warning_percent": WARN_PCT, "critical_percent": CRIT_PCT, "forecast_days": FORECAST_DAYS}}
