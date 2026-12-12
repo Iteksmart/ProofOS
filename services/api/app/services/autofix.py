@@ -357,3 +357,32 @@ def overview(db: Session, org_id: int) -> dict:
                    "detail": json.loads(r.detail or "{}"), "ticket_id": r.ticket_id, "approval_id": r.approval_id,
                    "created_at": _aware(r.created_at), "finished_at": _aware(r.finished_at)} for r in rows],
     }
+
+
+def report(db: Session, org_id: int, days: int = 30) -> dict:
+    """Per-playbook results over a period, suitable for a monthly service report."""
+    since = _now() - dt.timedelta(days=days)
+    rows = db.query(AutoFix).filter(AutoFix.org_id == org_id, AutoFix.created_at >= since).all()
+    by: dict[str, dict] = {}
+    for r in rows:
+        b = by.setdefault(r.playbook or "none", {"playbook": r.playbook, "label": PLAYBOOKS.get(r.playbook, ("No fix",))[0],
+                                                  "total": 0, "fixed": 0, "failed": 0, "declined": 0, "skipped": 0, "waiting": 0, "_secs": []})
+        b["total"] += 1
+        key = r.status if r.status in ("fixed", "failed", "declined", "skipped") else "waiting"
+        b[key] += 1
+        if r.status == "fixed" and r.finished_at and r.created_at:
+            b["_secs"].append((_aware(r.finished_at) - _aware(r.created_at)).total_seconds())
+    out = []
+    for b in sorted(by.values(), key=lambda x: -x["total"]):
+        secs = b.pop("_secs")
+        done = b["fixed"] + b["failed"]
+        b["success_rate"] = round(100 * b["fixed"] / done) if done else None
+        b["avg_seconds_to_fix"] = round(sum(secs) / len(secs)) if secs else None
+        out.append(b)
+    total = sum(b["total"] for b in out)
+    fixed = sum(b["fixed"] for b in out)
+    failed = sum(b["failed"] for b in out)
+    return {"days": days, "total": total, "fixed": fixed, "failed": failed,
+            "success_rate": round(100 * fixed / (fixed + failed)) if fixed + failed else None,
+            "tickets_opened": sum(1 for r in rows if r.ticket_id), "playbooks": out,
+            "note": "Success rate counts only fixes that finished (fixed or failed). Declined, skipped and waiting items are listed separately."}

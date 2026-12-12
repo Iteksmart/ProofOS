@@ -126,7 +126,7 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 |---|---|
 | Independent penetration test; outside check of the proof ledger | Owner |
 | Signed single-binary agent with MSI/pkg (no Python) | ⏳ |
-| Importer from NinjaOne / ConnectWise (CSV) | ⏳ |
+| Importer from NinjaOne (CSV: clients and devices) | ✅ API · web screen, ConnectWise, tickets ⏳ |
 | Auto-fix effectiveness report; drill failure opens a ticket | ⏳ |
 
 **Days 61-90: pilots and buyer-asked gaps**

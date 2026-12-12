@@ -20,6 +20,11 @@ def overview(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return autofix.overview(db, user.org_id)
 
 
+@router.get("/report")
+def report(days: int = 30, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return autofix.report(db, user.org_id, max(1, min(days, 365)))
+
+
 class SettingsIn(BaseModel):
     enabled: bool
     playbooks: list[str] = Field(default_factory=list, max_length=20)

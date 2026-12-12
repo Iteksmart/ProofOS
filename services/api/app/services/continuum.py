@@ -268,6 +268,20 @@ def start_drill(db: Session, svc: ContinuumService, who: str) -> ContinuumDrill:
     return drill
 
 
+def _drill_ticket(db: Session, drill: ContinuumDrill, svc: ContinuumService, problems: list[str], receipt_id: str) -> None:
+    """A failed drill is a recovery gap: open one ticket, with the signed result attached, so it is not missed."""
+    from app.models.models import Ticket
+    if db.query(Ticket.id).filter(Ticket.org_id == drill.org_id, Ticket.title == f"Recovery drill failed: {svc.name}",
+                                  Ticket.status != "closed").first():
+        return  # already tracked; do not open a second ticket for the same service
+    db.add(Ticket(org_id=drill.org_id, title=f"Recovery drill failed: {svc.name}",
+                  body=("The recovery drill for this service did not meet its targets:\n- " + "\n- ".join(problems[:10]) +
+                        f"\n\nSigned result: proof record {receipt_id} (anyone can check it at /v1/proof/public/{receipt_id}).\n"
+                        f"Drill #{drill.id}."),
+                  status="open", priority="high", severity="P2", category="general", assignee=""))
+    db.commit()
+
+
 def follow_drills(db: Session) -> int:
     finished = 0
     for drill in db.query(ContinuumDrill).filter(ContinuumDrill.status == "running").all():
@@ -302,8 +316,10 @@ def follow_drills(db: Session) -> int:
         d.update(measured_rto_seconds=worst_rto, measured_rpo_seconds=worst_rpo, problems=problems)
         drill.detail, drill.status, drill.finished_at = json.dumps(d), ("failed" if problems else "passed"), _now()
         db.commit()
-        emit(db, f"continuum.drill.{drill.status}", {"drill_id": drill.id, "service": svc.name, "measured_rto_seconds": worst_rto,
-                                                     "measured_rpo_seconds": worst_rpo, "problems": problems},
-             {"actor_id": "continuum", "actor_type": "system"}, {"org_id": drill.org_id}, {"reason": "recovery drill result"})
+        rec = emit(db, f"continuum.drill.{drill.status}", {"drill_id": drill.id, "service": svc.name, "measured_rto_seconds": worst_rto,
+                                                           "measured_rpo_seconds": worst_rpo, "problems": problems},
+                   {"actor_id": "continuum", "actor_type": "system"}, {"org_id": drill.org_id}, {"reason": "recovery drill result"})
+        if problems:
+            _drill_ticket(db, drill, svc, problems, rec.id)
         finished += 1
     return finished

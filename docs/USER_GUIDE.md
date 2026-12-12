@@ -352,6 +352,16 @@ For this to work after an outage, the collector itself must come back first: put
 on a UPS and set them to power on when power returns. Commands to do the same by hand are in **Vybe → Command
 vault**, category **Power**.
 
+### 3.18a Moving from NinjaOne or another RMM
+
+Export your device list from the old system as CSV (NinjaOne: Devices, Export). Columns are matched by name: device
+name ("System Name"), client ("Organization"), operating system, IP address and role ("Node Class"). Admins and managers
+can send the file's text to `POST /v1/migrate/ninja/preview` to see how many devices and clients would be added, then to
+`POST /v1/migrate/ninja/import` to create them. Clients are created as customers; servers and network devices are
+recognised from the role. Imported devices show as awaiting an agent until you install the ProofOS agent on them, and
+importing the same file again adds nothing twice. Nothing is changed in the old system, so you can run both side by
+side during a pilot. Tickets, contacts and patch history are not imported yet.
+
 ### 3.19 Threat defence
 
 **Governance → Threat defence** shows attacks on your endpoints and how to stop them. Agents (version 2.7.0 and later)

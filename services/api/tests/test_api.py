@@ -1541,3 +1541,25 @@ def test_public_proof_check_reveals_only_the_verdict(auth_client):
     assert body["kind"] == "change"
     assert "do-not-show" not in r.text and "payload" not in body and "org_id" not in body
     assert client.get("/v1/proof/public/does-not-exist").status_code == 404
+
+
+def test_ninja_csv_import_is_previewed_and_idempotent(auth_client):
+    client, _org_id, _ = auth_client
+    csv_text = ("\ufeffSystem Name,Organization,Node Class,OS Name,IP Address\n"
+                "PC-01,Acme Dental,WINDOWS_WORKSTATION,Windows 11,10.0.0.5\n"
+                "SRV-01,Acme Dental,WINDOWS_SERVER,Windows Server 2022,\"10.0.0.2, 10.0.0.3\"\n"
+                "SW-01,Beta Law,SWITCH,,10.1.0.1\n"
+                ",Beta Law,WINDOWS_WORKSTATION,Windows 10,\n"
+                "pc-01,Acme Dental,WINDOWS_WORKSTATION,Windows 11,10.0.0.5\n")
+    pv = client.post("/v1/migrate/ninja/preview", json={"csv": csv_text})
+    assert pv.status_code == 200, pv.text
+    assert pv.json()["devices_new"] == 3 and pv.json()["customers"] == ["Acme Dental", "Beta Law"]
+    r = client.post("/v1/migrate/ninja/import", json={"csv": csv_text})
+    assert r.status_code == 200, r.text
+    assert r.json()["devices_added"] == 3 and r.json()["customers_added"] == 2
+    again = client.post("/v1/migrate/ninja/import", json={"csv": csv_text}).json()
+    assert again["devices_added"] == 0 and again["customers_added"] == 0
+    devs = {d["hostname"]: d for d in client.get("/v1/devices", params={"org_id": _org_id}).json()}
+    assert devs["SRV-01"]["device_type"] == "server" and devs["SW-01"]["device_type"] == "network"
+    assert devs["PC-01"]["status"] == "awaiting_agent" and devs["SRV-01"]["ip"] == "10.0.0.2"
+    assert client.post("/v1/migrate/ninja/import", json={"csv": ""}).status_code == 400
