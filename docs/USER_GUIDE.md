@@ -352,6 +352,20 @@ For this to work after an outage, the collector itself must come back first: put
 on a UPS and set them to power on when power returns. Commands to do the same by hand are in **Vybe → Command
 vault**, category **Power**.
 
+### 3.18e ConnectWise Manage and Autotask
+
+For MSPs that keep their tickets in ConnectWise Manage or Autotask, add the connector under **Integrations**. ProofOS
+tickets are created in your PSA (one board and company for ConnectWise, one company for Autotask), replies and notes go
+across as ticket notes, and resolving a ticket in ProofOS closes it there.
+
+- **ConnectWise Manage:** needs an API member (public and private key), your company ID, a client ID from
+  developer.connectwise.com, a board and a company identifier. For changes coming back, add a ConnectWise callback of type
+  "ticket" pointing at the address shown on the connector. ProofOS then reads the ticket from ConnectWise itself.
+- **Autotask:** needs an API user, secret, integration code, your zone address and a company ID. Autotask has no simple
+  callback, so **Push open tickets** also reads the status of linked tickets back.
+- Names (ConnectWise) and numbers (Autotask) for status and priority differ between setups; the defaults may need
+  adjusting. **Neither has been tried against a live ConnectWise or Autotask instance yet. Test with a sandbox company first.**
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

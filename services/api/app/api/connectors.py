@@ -25,20 +25,22 @@ from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Script, ScriptRun, Ticket
-from app.services import active_directory, alert_channels, cloud_inventory, generic_connectors, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
+from app.services import active_directory, alert_channels, autotask, cloud_inventory, connectwise, generic_connectors, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
 
 router = APIRouter()
 log = logging.getLogger("proofos.connectors")
-Kind = Literal["active_directory", "servicenow", "jira", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp", "mcp_server", "http_api"]
-SECRET_FIELDS = {"active_directory": set(), "jira": {"api_token"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key", "webhook_secret"},
+Kind = Literal["active_directory", "servicenow", "jira", "connectwise", "autotask", "slack", "teams", "pagerduty", "terraform", "ansible", "aws", "azure", "gcp", "mcp_server", "http_api"]
+SECRET_FIELDS = {"active_directory": set(), "jira": {"api_token"}, "connectwise": {"public_key", "private_key"}, "autotask": {"secret"}, "slack": {"webhook_url"}, "teams": {"webhook_url"}, "pagerduty": {"routing_key", "webhook_secret"},
                  "servicenow": {"username", "password", "oauth_token"}, "aws": {"access_key_id", "secret_access_key", "session_token"},
                  "azure": {"client_secret"}, "gcp": {"service_account_json"}, "terraform": set(), "ansible": set(),
                  "mcp_server": {"token"}, "http_api": {"api_key"}}
-CONFIG_FIELDS = {"active_directory": {"dc_device_id"}, "jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
+CONFIG_FIELDS = {"active_directory": {"dc_device_id"}, "connectwise": {"site_url", "company_id", "client_id", "board", "company_identifier", "status_new", "status_closed", "priority_urgent", "priority_high", "priority_normal", "priority_low"},
+                 "autotask": {"site_url", "integration_code", "username", "company_id", "queue_id", "status_new", "status_complete", "priority_urgent", "priority_high", "priority_normal", "priority_low"}, "jira": {"site_url", "project_key", "email", "issue_type"}, "slack": {"min_severity"}, "teams": {"min_severity"},
                  "pagerduty": {"min_severity"}, "servicenow": {"instance_url", "push_tickets"}, "aws": {"regions"}, "azure": {"tenant_id", "client_id", "subscription_id"},
                  "gcp": {"project_id"}, "terraform": {"require_approved_change"}, "ansible": set(),
                  "mcp_server": {"url", "auth_header", "auth_scheme"}, "http_api": {"base_url", "auth_header", "auth_scheme", "test_path"}}
-REQUIRED = {"active_directory": ["dc_device_id"], "jira": ["site_url", "project_key", "email", "api_token"], "slack": ["webhook_url"], "teams": ["webhook_url"],
+REQUIRED = {"active_directory": ["dc_device_id"], "connectwise": ["site_url", "company_id", "client_id", "board", "company_identifier", "public_key", "private_key"],
+            "autotask": ["site_url", "integration_code", "username", "company_id", "secret"], "jira": ["site_url", "project_key", "email", "api_token"], "slack": ["webhook_url"], "teams": ["webhook_url"],
             "pagerduty": ["routing_key"], "servicenow": ["instance_url"], "aws": ["access_key_id", "secret_access_key"], "azure": ["tenant_id", "client_id", "subscription_id", "client_secret"],
             "gcp": ["service_account_json"], "terraform": [], "ansible": [], "mcp_server": ["url"], "http_api": ["base_url"]}
 
@@ -58,7 +60,7 @@ def _own(db: Session, user, connector_id: int) -> Connector:
 def _out(c: Connector) -> dict:
     cfg = {k: v for k, v in json.loads(c.config or "{}").items() if k != "inbound_token_sha256"}
     base = f"/v1/connectors/{c.id}"
-    endpoints = {"pagerduty": {"webhook": f"{base}/pagerduty/webhook"}, "servicenow": {"webhook": f"{base}/servicenow/webhook"}, "jira": {"webhook": f"{base}/jira/webhook?token=<inbound token>"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
+    endpoints = {"pagerduty": {"webhook": f"{base}/pagerduty/webhook"}, "servicenow": {"webhook": f"{base}/servicenow/webhook"}, "jira": {"webhook": f"{base}/jira/webhook?token=<inbound token>"}, "connectwise": {"callback": f"{base}/connectwise/webhook?token=<inbound token>"}, "terraform": {"run_task": f"{base}/terraform/run-task"},
                  "ansible": {"inventory": f"{base}/ansible/inventory", "results": f"{base}/ansible/results"}}.get(c.kind, {})
     return {"id": c.id, "kind": c.kind, "name": c.name, "config": cfg, "has_credentials": bool(c.secret_enc), "enabled": c.enabled,
             "last_status": c.last_status, "last_message": c.last_message, "last_sync_at": c.last_sync_at, "endpoints": endpoints,
@@ -100,6 +102,13 @@ def create(payload: ConnectorIn, db: Session = Depends(get_db), user=Depends(get
             raise HTTPException(status_code=422, detail="site_url must look like https://acme.atlassian.net")
         if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,9}", str(s["project_key"])):
             raise HTTPException(status_code=422, detail="project_key must be a Jira project key such as OPS")
+    if payload.kind == "connectwise" and not connectwise.valid_site(s["site_url"]):
+        raise HTTPException(status_code=422, detail="site_url must look like https://api-na.myconnectwise.net")
+    if payload.kind == "autotask":
+        if not autotask.valid_site(s["site_url"]):
+            raise HTTPException(status_code=422, detail="site_url must look like https://webservices5.autotask.net (your Autotask zone)")
+        if not str(s["company_id"]).isdigit():
+            raise HTTPException(status_code=422, detail="company_id must be the numeric Autotask company ID")
     if payload.kind in {"slack", "teams"} and not alert_channels.valid_webhook(payload.kind, s["webhook_url"]):
         raise HTTPException(status_code=422, detail="webhook_url must be a Slack incoming webhook (hooks.slack.com)" if payload.kind == "slack"
                             else "webhook_url must be a Teams Workflows webhook address")
@@ -219,6 +228,10 @@ def test(connector_id: int, db: Session = Depends(get_db), user=Depends(get_curr
             msg = servicenow.test_connection(c, TRANSPORT)
         elif c.kind == "jira":
             msg = jira.test_connection(c, TRANSPORT)
+        elif c.kind == "connectwise":
+            msg = connectwise.test_connection(c, TRANSPORT)
+        elif c.kind == "autotask":
+            msg = autotask.test_connection(c, TRANSPORT)
         elif c.kind in {"slack", "teams", "pagerduty"}:
             msg = alert_channels.test(c, TRANSPORT)
         elif c.kind in {"mcp_server", "http_api"}:
@@ -261,12 +274,17 @@ def sync_now(connector_id: int, db: Session = Depends(get_db), user=Depends(get_
             db.add(run)
             db.flush()
             result, msg = {"run_id": run.id}, f"Collection queued on {dc.hostname}; results appear when the agent reports back"
-        elif c.kind in {"servicenow", "jira"}:
-            tracker = servicenow if c.kind == "servicenow" else jira
+        elif c.kind in {"servicenow", "jira", "connectwise", "autotask"}:
+            tracker = {"servicenow": servicenow, "jira": jira, "connectwise": connectwise, "autotask": autotask}[c.kind]
+            label = {"servicenow": "ServiceNow", "jira": "Jira", "connectwise": "ConnectWise Manage", "autotask": "Autotask"}[c.kind]
             tickets = db.query(Ticket).filter(Ticket.org_id == user.org_id, Ticket.status.in_(["open", "in_progress", "pending"])).limit(500).all()
             for t in tickets:
                 tracker.push_ticket(db, c, t, TRANSPORT)
-            result, msg = {"pushed": len(tickets)}, f"{len(tickets)} open tickets pushed to {'ServiceNow' if c.kind == 'servicenow' else 'Jira'}"
+            result, msg = {"pushed": len(tickets)}, f"{len(tickets)} open tickets pushed to {label}"
+            if c.kind == "autotask":  # no callbacks: read the status of linked tickets back now
+                pulled = autotask.pull_status(db, c, TRANSPORT)
+                result.update(pulled)
+                msg += f"; {pulled['changed']} status change(s) read back"
         else:
             raise HTTPException(status_code=409, detail="this connector has nothing to sync")
     except (RuntimeError, httpx.HTTPError, KeyError, ValueError) as exc:
@@ -329,6 +347,26 @@ def active_directory_view(connector_id: int, db: Session = Depends(get_db), user
     db.commit()
     return {"collected": True, "pending": pending, "summary": active_directory.summary(snap), "findings": active_directory.findings(snap),
             "imported": imported}
+
+
+@router.post("/{connector_id}/connectwise/webhook")
+async def connectwise_webhook(connector_id: int, request: Request, db: Session = Depends(get_db)):
+    """ConnectWise callbacks cannot set headers, so the inbound token travels as ?token=. The body only names the ticket."""
+    c = _inbound(db, connector_id, "connectwise", _token(request) or request.query_params.get("token", ""))
+    try:
+        payload = json.loads(await request.body())
+        assert isinstance(payload, dict)
+    except (ValueError, AssertionError) as exc:
+        raise HTTPException(status_code=422, detail="JSON object expected") from exc
+    try:
+        result = connectwise.apply_inbound(db, c, payload, TRANSPORT)
+    except (RuntimeError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail=f"ConnectWise could not be read: {exc}"[:300]) from exc
+    db.commit()
+    if result.get("changed"):
+        emit(db, "connectwise.ticket.updated", {"connector_id": c.id, **result}, {"actor_id": f"connector:{c.id}", "actor_type": "integration"},
+             {"org_id": c.org_id, "ticket_id": result["ticket_id"]}, {"reason": "ConnectWise ticket changed"})
+    return result
 
 
 @router.post("/{connector_id}/jira/webhook")

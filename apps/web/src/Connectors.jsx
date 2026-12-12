@@ -17,6 +17,14 @@ const KINDS = {
   jira: { name: "Jira", blurb: "Tickets become Jira issues; status, assignee and comments come back.", fields: [
     ["site_url", "Jira site", "https://acme.atlassian.net"], ["project_key", "Project key", "OPS"], ["email", "Account email", "bot@acme.com"],
     ["api_token", "API token", "", "password"], ["issue_type", "Issue type (optional)", "Task"]] },
+  connectwise: { name: "ConnectWise Manage", blurb: "Tickets become service tickets on one board for one company; status and owner come back through a ConnectWise callback. Names (board, status, priority) must match your ConnectWise setup. Not yet tried on a live instance: test with a sandbox company first.", fields: [
+    ["site_url", "ConnectWise site", "https://api-na.myconnectwise.net"], ["company_id", "Company ID (the one you log in with)", "acme"], ["client_id", "Client ID (from developer.connectwise.com)", "", "password"],
+    ["public_key", "API member public key", "", "password"], ["private_key", "API member private key", "", "password"], ["board", "Service board", "Service Desk"],
+    ["company_identifier", "Company identifier tickets are filed under", "AcmeDental"], ["status_closed", "Status for resolved tickets (optional)", "Closed"]] },
+  autotask: { name: "Autotask PSA", blurb: "Tickets become Autotask tickets for one company; notes go across and the status of linked tickets is read back when you press Push open tickets. Status and priority numbers differ per Autotask setup. Not yet tried on a live instance: test with a sandbox company first.", fields: [
+    ["site_url", "Autotask zone address", "https://webservices5.autotask.net"], ["integration_code", "API integration code", "", "password"], ["username", "API user", "api@acme.com"],
+    ["secret", "API secret", "", "password"], ["company_id", "Company ID (number)", "29682104"], ["queue_id", "Queue ID (optional)", ""],
+    ["status_new", "New status ID (optional)", "1"], ["status_complete", "Complete status ID (optional)", "5"]] },
   slack: { name: "Slack", blurb: "Alerts and urgent tickets posted to a channel, with resolved notices.", fields: [
     ["webhook_url", "Incoming webhook URL", "https://hooks.slack.com/services/...", "password"], ["min_severity", "Minimum severity (info, warning, critical)", "warning"]] },
   teams: { name: "Microsoft Teams", blurb: "Alerts and urgent tickets as cards in a channel (Workflows webhook).", fields: [
@@ -122,8 +130,8 @@ ${base}${c.endpoints.webhook}`);
           <td><Status tone={c.last_status === "ok" ? "good" : c.last_status === "error" ? "bad" : "neutral"}>{c.last_status === "never" ? "not used yet" : c.last_status}</Status></td>
           <td><small title={when(c.last_sync_at)}>{c.last_message || "—"}{c.last_sync_at ? ` · ${relative(c.last_sync_at)}` : ""}</small></td>
           <td className="row-actions">{canWrite && <>
-            {["servicenow", "jira", "slack", "teams", "pagerduty", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "test")}>Test</button>}
-            {["servicenow", "jira", "aws", "azure", "gcp", "active_directory"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : ["servicenow", "jira"].includes(c.kind) ? "Push open tickets" : c.kind === "active_directory" ? "Collect now" : "Import instances"}</button>}
+            {["servicenow", "jira", "connectwise", "autotask", "slack", "teams", "pagerduty", "aws", "azure", "gcp"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "test")}>Test</button>}
+            {["servicenow", "jira", "connectwise", "autotask", "aws", "azure", "gcp", "active_directory"].includes(c.kind) && <button className="ops-link" disabled={busy === c.id} onClick={() => act(c, "sync")}>{busy === c.id ? "Working…" : ["servicenow", "jira", "connectwise", "autotask"].includes(c.kind) ? "Push open tickets" : c.kind === "active_directory" ? "Collect now" : "Import instances"}</button>}
             {c.kind === "active_directory" && <button className="ops-link" onClick={() => viewDirectory(c)}>View directory</button>}
             {c.kind === "pagerduty" && <button className="ops-link" onClick={() => addSecret(c)}>Add signing secret</button>}
             <button className="ops-link danger" onClick={() => remove(c)}>Remove</button></>}</td>

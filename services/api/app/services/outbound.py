@@ -18,7 +18,7 @@ from app.models.models import Alert, Connector, Device, Ticket, TicketComment
 
 log = logging.getLogger("proofos.outbound")
 SYNC_ENABLED = True  # tests switch this off and call the services directly
-TICKET_KINDS = ("servicenow", "jira")
+TICKET_KINDS = ("servicenow", "jira", "connectwise", "autotask")
 ALERT_KINDS = ("slack", "teams", "pagerduty")
 TRANSPORT = None
 
@@ -31,9 +31,9 @@ def _mark(conn: Connector, ok: bool, message: str) -> None:
 
 def deliver(work: dict) -> None:
     from app.core.db import SessionLocal
-    from app.services import alert_channels, jira, servicenow
+    from app.services import alert_channels, autotask, connectwise, jira, servicenow
 
-    trackers = {"servicenow": servicenow, "jira": jira}
+    trackers = {"servicenow": servicenow, "jira": jira, "connectwise": connectwise, "autotask": autotask}
     with SessionLocal() as db:
         def connectors(org_id: int, kinds) -> list[Connector]:
             return db.query(Connector).filter(Connector.org_id == org_id, Connector.kind.in_(kinds), Connector.enabled.is_(True)).all()
