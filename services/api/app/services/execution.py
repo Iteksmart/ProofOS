@@ -77,6 +77,10 @@ def execute_approval(db: Session, approval: Approval) -> dict:
             {"reason": "approved execution"},
         )
         return {"run_id": run.id}
+    if approval.kind == "defence":
+        from app.services import secrespond
+
+        return secrespond.approved(db, approval)
     if approval.kind == "power":
         from app.services import power
 

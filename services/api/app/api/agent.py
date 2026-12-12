@@ -325,6 +325,63 @@ def agent_netpoll_result(nd_id: int, device_id: int, payload: dict, request: Req
 BACKUP_PURPOSE = "proofos.backup.v1"
 
 
+@router.get("/security-policy")
+def security_policy(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """The workspace's endpoint security settings, signed so a hijacked connection cannot switch detailed capture on."""
+    from app.api.defence import policy_for
+
+    dev = db.get(Device, device_id)
+    p = policy_for(db, dev.org_id) if dev else None
+    env = {"purpose": "proofos.secpolicy.v1", "device_id": device_id, "enabled": bool(p and p.enabled), "detail": bool(p and p.detail),
+           "logins": bool(p is None or p.logins), "watch_paths": json.loads(p.watch_paths) if p else [],
+           "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=10)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+class SecurityEventsIn(BaseModel):
+    events: list[dict] = Field(default_factory=list, max_length=200)
+
+
+@router.post("/security-events")
+def security_events(device_id: int, payload: SecurityEventsIn, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """Facts from an agent. Stored (bounded and rate-limited), judged by the detection rules, grouped into incidents."""
+    from app.services import secdetect
+
+    dev = db.get(Device, device_id)
+    if dev is None:
+        raise HTTPException(status_code=404, detail="unknown device")
+    return secdetect.ingest(db, dev, payload.events)
+
+
+@router.get("/defence-tasks")
+def defence_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """Signed containment steps for this endpoint (approved by a person, or automatic under every guardrail)."""
+    from app.services import secrespond
+
+    dev = db.get(Device, device_id)
+    tasks = secrespond.tasks_for(db, dev) if dev else []
+    env = {"purpose": "proofos.defence.v1", "device_id": device_id, "tasks": tasks,
+           "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+class DefenceResult(BaseModel):
+    status: str = Field(pattern="^(success|failed)$")
+    detail: str = Field(default="", max_length=500)
+    error: str = Field(default="", max_length=500)
+
+
+@router.post("/defence-tasks/{task_id}/result")
+def defence_result(task_id: int, device_id: int, payload: DefenceResult, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    from app.models.models import SecurityResponse
+    from app.services import secrespond
+
+    r = db.get(SecurityResponse, task_id)
+    if r is None or r.device_id != device_id or r.status != "running":
+        raise HTTPException(status_code=404, detail="task not found for this endpoint")
+    return {"status": secrespond.apply_result(db, r, payload.model_dump()).status}
+
+
 @router.get("/power-tasks")
 def power_tasks(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
     """Signed list of power actions for this collector (controller credentials included, sent only here)."""

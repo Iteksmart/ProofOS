@@ -32,7 +32,7 @@
         300
       ],
       "parameters": {
-        "url": "http://host.docker.internal:5280/v1/automation/leads",
+        "url": "http://host.docker.internal:15290/v1/automation/leads",
         "options": {
           "timeout": 30000
         },
@@ -117,7 +117,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=http://host.docker.internal:5280/v1/automation/leads/{{ $json.lead_id }}/{{ $json.path }}",
+        "url": "=http://host.docker.internal:15290/v1/automation/leads/{{ $json.lead_id }}/{{ $json.path }}",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.body) }}",
@@ -163,7 +163,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "url": "http://host.docker.internal:15290/v1/automation/notify",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"01 - sales pipeline\"}) }}",
@@ -194,7 +194,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "url": "http://host.docker.internal:15290/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({workflow: \"01 - sales pipeline\", execution_id: String($execution.id), status: \"awaiting_approval\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",

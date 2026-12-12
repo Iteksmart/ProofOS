@@ -134,6 +134,45 @@ def check_netconfig(msg: dict, *, public_key_hex: str, device_id: int, now: dt.d
     return [t for t in env.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("task_id"), int)][:20]
 
 
+DEFENCE_PURPOSE = "proofos.defence.v1"
+
+
+def check_defence(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> list[dict]:
+    """Verify the server-signed list of containment steps for this endpoint."""
+    env, sig = msg.get("envelope"), msg.get("signature", "")
+    if not isinstance(env, dict) or not isinstance(sig, str) or not verify_signature(env, sig, public_key_hex):
+        raise Rejected("defence task list signature does not verify against the pinned server key")
+    if env.get("purpose") != DEFENCE_PURPOSE or env.get("device_id") != device_id:
+        raise Rejected("defence task list is not addressed to this device")
+    try:
+        expires = dt.datetime.fromisoformat(env["expires_at"])
+    except (KeyError, ValueError) as exc:
+        raise Rejected("missing expiry") from exc
+    if (now or dt.datetime.now(dt.timezone.utc)) > expires:
+        raise Rejected("defence task list expired")
+    return [t for t in env.get("tasks", []) if isinstance(t, dict) and isinstance(t.get("task_id"), int)][:5]
+
+
+SECPOLICY_PURPOSE = "proofos.secpolicy.v1"
+
+
+def check_secpolicy(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> dict:
+    """Verify the server-signed security policy: whether to collect, how detailed, which extra paths to watch."""
+    env, sig = msg.get("envelope"), msg.get("signature", "")
+    if not isinstance(env, dict) or not isinstance(sig, str) or not verify_signature(env, sig, public_key_hex):
+        raise Rejected("security policy signature does not verify against the pinned server key")
+    if env.get("purpose") != SECPOLICY_PURPOSE or env.get("device_id") != device_id:
+        raise Rejected("security policy is not addressed to this device")
+    try:
+        expires = dt.datetime.fromisoformat(env["expires_at"])
+    except (KeyError, ValueError) as exc:
+        raise Rejected("missing expiry") from exc
+    if (now or dt.datetime.now(dt.timezone.utc)) > expires:
+        raise Rejected("security policy expired")
+    return {"enabled": bool(env.get("enabled", True)), "detail": bool(env.get("detail", False)), "logins": bool(env.get("logins", True)),
+            "watch_paths": [p for p in env.get("watch_paths", []) if isinstance(p, str)][:50]}
+
+
 POWER_PURPOSE = "proofos.power.v1"
 
 

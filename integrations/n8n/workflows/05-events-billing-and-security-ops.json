@@ -46,7 +46,7 @@
         300
       ],
       "parameters": {
-        "url": "=http://host.docker.internal:5280/v1/automation/events?after={{ $json.cursor }}",
+        "url": "=http://host.docker.internal:15290/v1/automation/events?after={{ $json.cursor }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -131,7 +131,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "url": "http://host.docker.internal:15290/v1/automation/notify",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"05 - events and security ops\"}) }}",
@@ -162,7 +162,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "url": "http://host.docker.internal:15290/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({workflow: \"05 - events and security ops\", execution_id: String($execution.id), status: \"success\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",

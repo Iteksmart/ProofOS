@@ -352,6 +352,34 @@ For this to work after an outage, the collector itself must come back first: put
 on a UPS and set them to power on when power returns. Commands to do the same by hand are in **Vybe → Command
 vault**, category **Power**.
 
+### 3.19 Threat defence
+
+**Governance → Threat defence** shows attacks on your endpoints and how to stop them. Agents (version 2.7.0 and later)
+report facts about each machine: programs that start, new network connections from risky programs, new listening
+ports, changes to important system files, new local administrators, failed sign-ins in bursts, and attempts to tamper
+with the agent. For the first ten minutes after install the agent only learns what is normal on that machine.
+
+- **Detection** uses fixed rules (for example, an Office program starting a command shell, a script running from a
+  temp folder, a new local administrator, many failed sign-ins). It works without any AI. Related signals on one
+  endpoint become one **incident**, and confidence rises as independent rules agree.
+- **Nemotron's second opinion:** for each incident Nemotron says how likely a real attack is and what would stop it.
+  Its answer is advice. It can only choose from a fixed list of steps, and text an attacker plants in file or
+  process names cannot make it do anything.
+- **Stopping it:** steps are worked out from the evidence: stop that one program, block an internet address, disable
+  a newly added login, isolate the endpoint from the network. Each needs an approval (Approvals page or the phone
+  app) and can be undone. Isolation keeps ProofOS reachable and ends by itself after an hour unless confirmed.
+- **Automatic response** is off by default. When an admin turns it on, only these low-impact steps run without a
+  person: stop a program, block an address, disable a new login. They run only on ordinary workstations, only when
+  the rules reach 90% confidence from two or more independent signals, and only when Nemotron independently rates
+  it high. Servers, collectors, network devices and isolation always need a person; nothing runs during a kill-switch
+  freeze or when Nemotron is unreachable. Every automatic step is announced at once and recorded in the proof ledger.
+- **Privacy:** passwords and keys in command lines are masked on the endpoint before anything is sent. **Detailed
+  capture** (the commands programs start with) is off by default and needs the admin to confirm that staff have been
+  told; the page includes a notice text (have a lawyer check it for your country). File contents are never read.
+
+ProofOS is a strong extra layer, not a replacement for dedicated endpoint protection, and no product stops every
+attack.
+
 ## 4. Agents page (the whole fleet)
 
 **Agents** lists every agent with its health, version and connection.

@@ -4,17 +4,19 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import logging
+import pathlib
+import sys
 import threading
 import time
 
 import httpx
 
-from proofos_agent import __version__, backups, executor, inventory, jobs, monitors, netconfig, netdev, power, updater
+from proofos_agent import __version__, backups, executor, inventory, jobs, defence, monitors, netconfig, netdev, power, security, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power", "security", "defence",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -234,8 +236,18 @@ class Agent:
             self.run_power()
         except Exception as exc:  # noqa: BLE001 - never let power control stop monitoring
             log.warning("power tasks failed: %s", exc)
+        try:
+            self.run_defence()
+        except Exception as exc:  # noqa: BLE001 - containment must never stop monitoring
+            log.warning("containment tasks failed: %s", exc)
 
     # ---------------------------------------------------------------- backups
+    def _security_step(self) -> None:
+        try:
+            self.run_security()
+        except Exception as exc:  # noqa: BLE001 - telemetry must never disturb the agent
+            log.warning("security telemetry failed: %s", exc)
+
     def _backups_and_configs(self) -> None:
         for step in (self.run_backups, self.run_netconfigs):
             try:
@@ -277,6 +289,46 @@ class Agent:
             log.info("config backup task=%s host=%s", task["task_id"], task.get("host"))
             result = netconfig.run_task(task)
             self.http.post(f"/v1/agent/netconfig-tasks/{task['task_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
+
+    # ---------------------------------------------------------------- containment
+    def run_defence(self) -> None:
+        if getattr(self, "_defence", None) is None:
+            self._defence = defence.Defence(self.cfg.state, self.cfg.api)
+        self._defence.tick()  # isolation always ends by itself when its time is up
+        r = self.http.get("/v1/agent/defence-tasks", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            tasks = jobs.check_defence(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("defence task list rejected: %s", exc)
+            return
+        for task in tasks:
+            log.warning("containment task=%s action=%s", task["task_id"], task.get("action"))
+            result = self._defence.run_task(task)
+            self.http.post(f"/v1/agent/defence-tasks/{task['task_id']}/result", params={"device_id": self.cfg.device_id}, json=result, timeout=60)
+
+    # ---------------------------------------------------------------- security telemetry
+    def run_security(self) -> None:
+        """Fetch the signed policy, look at the machine, send only what is new."""
+        if getattr(self, "_collector", None) is None:
+            agent_files = [str(p) for p in (self.cfg.state / "config.json", pathlib.Path(sys.argv[0])) if p and pathlib.Path(p).exists()]
+            self._collector = security.Collector(self.cfg.state, agent_files)
+        r = self.http.get("/v1/agent/security-policy", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            policy = jobs.check_secpolicy(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("security policy rejected: %s", exc)
+            return
+        if not policy["enabled"]:
+            return
+        events = self._collector.look(policy)
+        for i in range(0, len(events), security.MAX_EVENTS):
+            self.http.post("/v1/agent/security-events", params={"device_id": self.cfg.device_id}, json={"events": events[i:i + security.MAX_EVENTS]}, timeout=30).raise_for_status()
 
     # ---------------------------------------------------------------- remote power (collector)
     def run_power(self) -> None:
@@ -323,8 +375,8 @@ class Agent:
     def run_forever(self) -> int:
         log.info("ProofOS agent %s device=%s api=%s", __version__, self.cfg.device_id, self.cfg.api)
         threading.Thread(target=self.push_loop, name="push", daemon=True).start()
-        next_beat = next_inventory = next_poll = next_monitors = next_backups = 0.0
-        monitor_run = backup_run = None
+        next_beat = next_inventory = next_poll = next_monitors = next_backups = next_security = 0.0
+        monitor_run = backup_run = security_run = None
         next_update = time.monotonic() + 300
         backoff = self.cfg.interval
         while not self.stop.is_set():
@@ -336,6 +388,9 @@ class Agent:
                 if now >= next_monitors and (monitor_run is None or monitor_run.done()):
                     monitor_run = self.pool.submit(self.run_monitors)  # off the loop: probes can take seconds
                     next_monitors = now + 30
+                if now >= next_security and (security_run is None or security_run.done()):
+                    security_run = self.backup_pool.submit(self._security_step)  # its own track: never delays jobs or monitoring
+                    next_security = now + 60
                 if now >= next_backups and (backup_run is None or backup_run.done()):
                     backup_run = self.backup_pool.submit(self._backups_and_configs)  # its own track: never delays monitoring
                     next_backups = now + 60
@@ -366,5 +421,7 @@ class Agent:
                 backoff = min(backoff * 2, 300)
                 continue
             self.wake.wait(1.0 if self.running else 2.0)
+        if getattr(self, "_collector", None) is not None:
+            self._collector.stop()  # a clean stop: so an unclean one (kill, crash, power loss) is noticed at the next start
         self.pool.shutdown(wait=True, cancel_futures=False)
         return self.exit_code

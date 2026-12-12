@@ -26,6 +26,7 @@ from app.api import autofix as autofix_api
 from app.api import vybe as vybe_api
 from app.api import continuum as continuum_api
 from app.api import power as power_api
+from app.api import defence as defence_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
@@ -249,11 +250,35 @@ async def _monitor_loop() -> None:
             log.warning("monitor scheduler error: %s", e)
 
 
+async def _defence_loop() -> None:
+    """Endpoint defence: second opinions from Nemotron, proposals, automatic containment under guardrails, event retention."""
+    from app.core.db import SessionLocal
+    from app.services import secdetect, secrespond
+
+    def work(prune: bool) -> None:
+        db = SessionLocal()
+        try:
+            secrespond.sweep(db)
+            if prune:
+                secdetect.prune(db)
+        finally:
+            db.close()
+
+    tick = 0
+    while True:
+        await asyncio.sleep(30)
+        tick += 1
+        try:
+            await asyncio.to_thread(work, tick % 120 == 0)
+        except Exception as e:  # noqa: BLE001
+            log.warning("defence loop failed: %s", e)
+
+
 async def _scheduler_leader() -> None:
     """Run the background schedulers in exactly one API process (Redis lock); take over if the leader dies."""
     from app.services import push_bridge
 
-    loops = (_status_sync_loop, _patch_policy_loop, _anchor_loop, _vulnerability_loop, _security_monitor_loop, _slo_loop, _monitor_loop)
+    loops = (_status_sync_loop, _patch_policy_loop, _anchor_loop, _vulnerability_loop, _security_monitor_loop, _slo_loop, _monitor_loop, _defence_loop)
     tasks: list[asyncio.Task] = []
     try:
         while True:
@@ -487,3 +512,4 @@ app.include_router(autofix_api.router, prefix="/v1/autofix", tags=["autofix"], d
 app.include_router(vybe_api.router, prefix="/v1/vybe", tags=["vybe"])
 app.include_router(continuum_api.router, prefix="/v1/continuum", tags=["continuum"], dependencies=[Depends(plans_svc.gate("rmm"))])
 app.include_router(power_api.router, prefix="/v1/power", tags=["power"], dependencies=[Depends(plans_svc.gate("rmm"))])
+app.include_router(defence_api.router, prefix="/v1/defence", tags=["defence"], dependencies=[Depends(plans_svc.gate("security"))])

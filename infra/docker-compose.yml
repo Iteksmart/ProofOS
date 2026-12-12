@@ -21,7 +21,7 @@ services:
       - -c
       - max_connections=${PROOFOS_PG_MAX_CONNECTIONS:-200}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"  # not 5432: Windows can reserve ports 5355-5454 (Hyper-V), which blocked startup
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ${PROOFOS_WAL_ARCHIVE:-../backups/wal-archive}:/wal-archive

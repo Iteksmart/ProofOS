@@ -32,7 +32,7 @@
         300
       ],
       "parameters": {
-        "url": "http://host.docker.internal:5280/v1/automation/metrics",
+        "url": "http://host.docker.internal:15290/v1/automation/metrics",
         "options": {
           "timeout": 30000
         },
@@ -59,7 +59,7 @@
         300
       ],
       "parameters": {
-        "url": "http://host.docker.internal:5280/v1/automation/onboarding",
+        "url": "http://host.docker.internal:15290/v1/automation/onboarding",
         "options": {
           "timeout": 30000
         },
@@ -86,7 +86,7 @@
         300
       ],
       "parameters": {
-        "url": "http://host.docker.internal:5280/v1/automation/health",
+        "url": "http://host.docker.internal:15290/v1/automation/health",
         "options": {
           "timeout": 30000
         },
@@ -172,7 +172,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "url": "http://host.docker.internal:15290/v1/automation/notify",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"11 - CEO daily report\"}) }}",
@@ -203,7 +203,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "url": "http://host.docker.internal:15290/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({workflow: \"11 - CEO daily report\", execution_id: String($execution.id), status: \"success\", stage: \"analysis_completed\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",

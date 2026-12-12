@@ -1437,3 +1437,74 @@ class PowerAction(Base):
     result: Mapped[str] = mapped_column(String(400), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SecurityPolicy(Base):
+    """Per-workspace endpoint security settings. Detailed capture (redacted command lines) is off by default."""
+
+    __tablename__ = "security_policies"
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_security_policies_org"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    detail: Mapped[bool] = mapped_column(Boolean, default=False)
+    logins: Mapped[bool] = mapped_column(Boolean, default=True)
+    auto_response: Mapped[bool] = mapped_column(Boolean, default=False)  # low-impact containment without a person, for high-confidence attacks
+    watch_paths: Mapped[str] = mapped_column(Text, default="[]")
+    notice_by: Mapped[str] = mapped_column(String(255), default="")  # who confirmed the employee-monitoring notice
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class SecurityEvent(Base):
+    """One fact reported by an agent (a new process, a listener, a changed file…), with the rule that judged it."""
+
+    __tablename__ = "security_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_security_events_org"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_security_events_device", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    summary: Mapped[str] = mapped_column(String(300))
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    severity: Mapped[str] = mapped_column(String(10), default="info", index=True)  # info | low | medium | high
+    rule: Mapped[str] = mapped_column(String(60), default="")
+    incident_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class SecurityIncident(Base):
+    """Related events on one endpoint, with how sure we are, Nemotron's reading, and what response is proposed."""
+
+    __tablename__ = "security_incidents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_security_incidents_org"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_security_incidents_device", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    severity: Mapped[str] = mapped_column(String(10), default="medium", index=True)
+    status: Mapped[str] = mapped_column(String(12), default="open", index=True)  # open | contained | closed | false_positive
+    confidence: Mapped[float] = mapped_column(Float, default=0.3)
+    rules: Mapped[str] = mapped_column(Text, default="[]")
+    analysis: Mapped[str] = mapped_column(Text, default="")  # Nemotron's reading (advice only)
+    analysis_engine: Mapped[str] = mapped_column(String(40), default="")
+    ai_verdict: Mapped[str] = mapped_column(String(10), default="")  # Nemotron's own likelihood: low | medium | high ("" = not asked / unreachable)
+    ai_actions: Mapped[str] = mapped_column(Text, default="[]")  # response actions Nemotron recommends (from the fixed list only)
+    ticket_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    last_event_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    closed_by: Mapped[str] = mapped_column(String(255), default="")
+
+
+class SecurityResponse(Base):
+    """One containment step: kill a process, block an address, disable an account, isolate an endpoint."""
+
+    __tablename__ = "security_responses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_security_responses_org"), index=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("security_incidents.id", name="fk_security_responses_incident", ondelete="CASCADE"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", name="fk_security_responses_device", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(20))  # kill_process | block_ip | disable_account | isolate
+    params: Mapped[str] = mapped_column(Text, default="{}")
+    mode: Mapped[str] = mapped_column(String(10), default="approval")  # auto | approval
+    status: Mapped[str] = mapped_column(String(20), default="proposed", index=True)  # proposed | awaiting_approval | queued | running | success | failed | denied | undone
+    approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    result: Mapped[str] = mapped_column(String(400), default="")
+    requested_by: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

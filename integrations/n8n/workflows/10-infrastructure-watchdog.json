@@ -49,7 +49,7 @@
         300
       ],
       "parameters": {
-        "url": "http://host.docker.internal:5280/v1/automation/health",
+        "url": "http://host.docker.internal:15290/v1/automation/health",
         "options": {
           "timeout": 30000
         },
@@ -121,7 +121,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "url": "http://host.docker.internal:15290/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({workflow: \"10 - watchdog\", execution_id: String($execution.id), status: \"success\", stage: \"notified\", summary: $(\"Compose email\").first().json.subject.slice(0, 2000), action_taken: \"owner emailed directly\"}) }}",

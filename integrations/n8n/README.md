@@ -76,7 +76,7 @@ workflow emails through ProofOS.
 | `N8N_INTERNAL_KEY` | Protects the engine webhook (credential `PROOFOS_N8N_INTERNAL`) |
 
 The automation API is blocked on the public site (`/v1/automation/` returns 404 there); n8n uses
-`http://host.docker.internal:5280` on this PC.
+`http://host.docker.internal:15290` on this PC.
 
 ## Owner automation API
 

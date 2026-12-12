@@ -32,7 +32,7 @@
         300
       ],
       "parameters": {
-        "url": "http://host.docker.internal:5280/v1/plans/catalogue",
+        "url": "http://host.docker.internal:15290/v1/plans/catalogue",
         "options": {
           "timeout": 30000
         },
@@ -117,7 +117,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/notify",
+        "url": "http://host.docker.internal:15290/v1/automation/notify",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({subject: $json.subject, body: $json.body, workflow: \"02 - weekly marketing drafts\"}) }}",
@@ -148,7 +148,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:5280/v1/automation/runs",
+        "url": "http://host.docker.internal:15290/v1/automation/runs",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({workflow: \"02 - weekly marketing drafts\", execution_id: String($execution.id), status: \"awaiting_approval\", stage: \"recommended\", summary: $(\"Compose email\").first().json.subject, action_taken: \"owner emailed\"}) }}",

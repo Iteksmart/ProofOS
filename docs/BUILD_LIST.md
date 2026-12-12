@@ -18,6 +18,28 @@ Lead with verifiable IT operations, not feature counts. Priority over new featur
 | Website | Real screenshots, a 2–3 minute demo (manage, patch, verify the proof), security and architecture page | ⏳ |
 | Pricing | State the $99 monthly minimum wherever per-endpoint prices appear; value calculator applies it | calculator ✅ |
 
+## 0b. AI-assisted defence (agent telemetry, Nemotron analysis, containment)
+
+Decided 2026-12-12: automatic containment for high-confidence attacks, full telemetry, all stages built together.
+
+Guardrails (these are requirements, not suggestions):
+
+- Fixed rules detect and alert with no AI. Nemotron explains and ranks; it never decides alone and never writes commands.
+- Telemetry is untrusted data: process names, file names and command lines can carry text meant to mislead an AI. Nemotron only sees it as quoted data and can only choose from a fixed list of response actions.
+- Automatic containment, only when rules AND Nemotron agree with high confidence: kill a malicious process, block a known-bad address, disable one compromised login. Each is logged to the proof ledger, notified at once, and undoable where possible.
+- Always needs a person: isolating an endpoint from the network; anything on a server, the collector or a domain controller.
+- Never automatic: during a kill-switch freeze, when Nemotron is unreachable, or when confidence is below the threshold.
+- Full command lines and file reads are redacted for secrets before leaving the endpoint; detailed capture is off by default per workspace; an employee-monitoring notice text is provided (lawyer to review).
+- Tested against simulated attacks on a lab machine, never the live PC.
+
+| Stage | Work | Status |
+| --- | --- | --- |
+| 1 | Agent telemetry collector (processes, connections, listening ports, file integrity, logins, admin accounts, tamper) and secure batched channel | ✅ 🧪 |
+| 2 | Rule-based detection and alerts | ✅ |
+| 3 | Nemotron analysis: correlate events, explain, rank, suggest response | ✅ 🧪 |
+| 4 | Containment: auto low-impact; approval-gated isolation | ✅ 🧪 |
+| 5 | Simulated-attack tests, Threat defence page, phone alerts, docs | tests, page, docs ✅ · lab-machine attack run ⏳ |
+
 ## 1. Network depth (bar set by N-able and Auvik)
 
 | Item | Status | Notes |
