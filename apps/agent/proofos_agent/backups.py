@@ -150,6 +150,15 @@ def do_backup(r: Restic, task: dict) -> dict:
     if WINDOWS and _is_admin():
         args.append("--use-fs-snapshot")  # VSS: consistent copies of open files (the agent runs as SYSTEM)
     paths = [p for p in task.get("paths") or [] if p]
+    m365_stats = None
+    if task.get("m365"):
+        from . import m365
+        base = pathlib.Path(r.env["RESTIC_CACHE_DIR"]).parent / "m365"
+        try:
+            m365_stats = m365.sync(task["m365"], base / f"policy-{task['policy_id']}", base / f"policy-{task['policy_id']}.json")
+        except m365.M365Error as exc:
+            raise BackupError(str(exc)) from exc
+        paths = [str(base / f"policy-{task['policy_id']}")]
     if not paths:
         raise BackupError("the policy has no folders to back up")
     out = r.run(*args, *paths)
@@ -159,11 +168,13 @@ def do_backup(r: Restic, task: dict) -> dict:
     warnings = [m for m in _json_lines(out.stdout) if m.get("message_type") == "error"][:5]
     forget = r.run("forget", "--host", host, "--tag", f"policy-{task['policy_id']}", "--keep-daily", str(task.get("keep_daily", 7)),
                    "--keep-weekly", str(task.get("keep_weekly", 4)), "--keep-monthly", str(task.get("keep_monthly", 6)), "--prune")
-    return {"status": "warning" if out.returncode == 3 else "success", "snapshot_id": summary.get("snapshot_id", ""),
+    m_errors = (m365_stats or {}).get("errors") or []
+    return {"status": "warning" if out.returncode == 3 or m_errors else "success", "snapshot_id": summary.get("snapshot_id", ""),
             "stats": {"repository_created": created, "files_new": summary.get("files_new"), "files_changed": summary.get("files_changed"),
                       "files_total": summary.get("total_files_processed"), "bytes_total": summary.get("total_bytes_processed"),
                       "bytes_added": summary.get("data_added"), "duration_s": summary.get("total_duration"),
-                      "unreadable": [str(w.get("item") or w.get("error", {}).get("message", ""))[:200] for w in warnings],
+                      "unreadable": [str(w.get("item") or w.get("error", {}).get("message", ""))[:200] for w in warnings] + m_errors,
+                      **({"m365": {k: v for k, v in m365_stats.items() if k != "errors"}} if m365_stats else {}),
                       "pruned": forget.returncode == 0}}
 
 

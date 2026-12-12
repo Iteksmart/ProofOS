@@ -95,9 +95,16 @@ def repository_password(repo: BackupRepository) -> str:
 
 def _task(db: Session, run: BackupRun, a: BackupAssignment, p: BackupPolicy) -> dict:
     repo = db.get(BackupRepository, p.repository_id)
-    return {"run_id": run.id, "kind": run.kind, "policy_id": p.id, "paths": json.loads(p.paths), "excludes": json.loads(p.excludes),
+    task = {"run_id": run.id, "kind": run.kind, "policy_id": p.id, "paths": json.loads(p.paths), "excludes": json.loads(p.excludes),
             "keep_daily": p.keep_daily, "keep_weekly": p.keep_weekly, "keep_monthly": p.keep_monthly,
             "snapshot_id": run.snapshot_id, "include": json.loads(run.include or "[]"), "env": environment(repo)}
+    if run.kind == "backup":
+        from app.models.models import M365Connection
+        from app.services import m365
+        block = m365.task_block(db.query(M365Connection).filter(M365Connection.policy_id == p.id, M365Connection.org_id == p.org_id).first())
+        if block:
+            task["m365"] = block
+    return task
 
 
 def next_task(db: Session, device: Device) -> list[dict]:

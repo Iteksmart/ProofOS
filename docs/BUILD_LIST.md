@@ -133,4 +133,5 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 | Item | Status |
 |---|---|
 | 3-5 supervised pilot MSPs with measured results | Owner |
-| Microsoft 365 backup; SNMP traps; ConnectWise Manage / Autotask connectors | ⏳ scoped, not promised |
+| Microsoft 365 backup (OneDrive files via collector) | ✅ 🧪 built and tested with simulated Microsoft; not yet run on a real tenant · mail and SharePoint ⏳ |
+| SNMP traps; ConnectWise Manage / Autotask connectors | ⏳ scoped, not promised |

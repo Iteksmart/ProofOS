@@ -1508,3 +1508,21 @@ class SecurityResponse(Base):
     requested_by: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class M365Connection(Base):
+    """A customer's Microsoft 365 tenant that ProofOS backs up (OneDrive files) through a collector endpoint.
+    The app secret is vault-encrypted and is only ever sent to the collector that runs the backup."""
+
+    __tablename__ = "m365_connections"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_m365_connections_org"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    tenant_id: Mapped[str] = mapped_column(String(120))
+    client_id: Mapped[str] = mapped_column(String(80))
+    secret_enc: Mapped[str] = mapped_column(Text)
+    policy_id: Mapped[int | None] = mapped_column(ForeignKey("backup_policies.id", name="fk_m365_connections_policy", ondelete="SET NULL"), nullable=True, index=True)
+    users_found: Mapped[int] = mapped_column(Integer, default=0)
+    last_check: Mapped[str] = mapped_column(String(300), default="")
+    last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -362,6 +362,25 @@ recognised from the role. Imported devices show as awaiting an agent until you i
 importing the same file again adds nothing twice. Nothing is changed in the old system, so you can run both side by
 side during a pilot. Tickets, contacts and patch history are not imported yet.
 
+### 3.18b Microsoft 365 backup (OneDrive files)
+
+Backs up each user's OneDrive files for a customer's Microsoft 365 tenant. The files go from Microsoft to a **collector**
+(an endpoint with the ProofOS agent, version 2.7.1 or later, and enough free disk) and from there, encrypted with restic,
+to your own backup repository. They do not pass through the ProofOS server. It uses the same schedule, retention,
+restore tests and alerts as other backups. Only files are copied (mailboxes and SharePoint are not covered yet), the app
+only needs read access, and nothing is changed in Microsoft 365.
+
+Setup (admin or manager):
+1. In Microsoft Entra admin center, create an app registration (single tenant).
+2. Under API permissions add Microsoft Graph **application** permissions `User.Read.All` and `Files.Read.All`, then grant admin consent.
+3. Create a client secret.
+4. Send the tenant ID, application (client) ID, secret, your backup repository and the collector endpoint to
+   `POST /v1/m365`. ProofOS signs in to check them before saving; the secret is stored encrypted and is only sent to the collector.
+5. `GET /v1/m365` lists connections; `POST /v1/m365/{id}/check` re-checks the sign-in; `DELETE /v1/m365/{id}` stops backups
+   (existing backups stay; also delete the app registration in Microsoft to revoke access).
+
+Not yet proven against a live customer tenant: run it on one test tenant before selling it.
+
 ### 3.19 Threat defence
 
 **Governance → Threat defence** shows attacks on your endpoints and how to stop them. Agents (version 2.7.0 and later)

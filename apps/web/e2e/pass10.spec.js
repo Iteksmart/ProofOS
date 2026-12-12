@@ -22,7 +22,7 @@ test("devices show loading, empty, failure and recovery with an honest Last seen
   const recorded = await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname: "Last-seen pilot" } });
   expect(recorded.ok()).toBeTruthy();
   const device = await recorded.json();
-  const heartbeat = await request.post(`${API}/v1/devices/${device.id}/heartbeat`, { headers: { "X-Agent-Token": device.device_secret }, data: { agent_version: "2.7.0" } });
+  const heartbeat = await request.post(`${API}/v1/devices/${device.id}/heartbeat`, { headers: { "X-Agent-Token": device.device_secret }, data: { agent_version: "2.7.1" } });
   expect(heartbeat.ok()).toBeTruthy();
   expect((await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname: "Never-seen pilot" } })).ok()).toBeTruthy();
 

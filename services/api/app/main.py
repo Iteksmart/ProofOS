@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api import migrate, ai, analytics, approvals, audits, auth, automations, changes, cmdb, consulting, devices, enclaves, integrations, itechsmart, knowledge, mcp_registry, monitor, onboarding, ops, patches, proof, push, remote, scripts, secrets, sso, tickets, time_tracking, vms
+from app.api import m365 as m365_api, migrate, ai, analytics, approvals, audits, auth, automations, changes, cmdb, consulting, devices, enclaves, integrations, itechsmart, knowledge, mcp_registry, monitor, onboarding, ops, patches, proof, push, remote, scripts, secrets, sso, tickets, time_tracking, vms
 from app.core import pubsub
 from app.core.config import get_settings
 from app.core.db import check_db, init_db
@@ -453,6 +453,7 @@ async def ws_events(ws: WebSocket):
 app.include_router(auth.router, prefix="/v1/auth", tags=["auth"])
 app.include_router(proof.router, prefix="/v1/proof", tags=["proof"])
 app.include_router(migrate.router, prefix="/v1/migrate", tags=["migrate"])
+app.include_router(m365_api.router, prefix="/v1/m365", tags=["m365"])
 app.include_router(devices.router, prefix="/v1/devices", tags=["devices"])
 app.include_router(tickets.router, prefix="/v1/tickets", tags=["tickets"])
 app.include_router(scripts.router, prefix="/v1/scripts", tags=["scripts"])
