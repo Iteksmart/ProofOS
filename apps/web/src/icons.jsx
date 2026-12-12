@@ -2,6 +2,7 @@ import React from "react";
 
 /* One line-icon set for the whole console (24px grid, stroked). */
 export const ICONS = {
+  migrate: "M12 3v12 M7 10l5 5 5-5 M5 19h14",
   defence: "M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z M12 8v5 M12 16h.01",
   power: "M12 3v9 M6.3 6.3a8 8 0 1 0 11.4 0",
   continuum: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z M8.5 12.5l2.5 2.5 4.5-5",
