@@ -85,4 +85,8 @@ def execute_approval(db: Session, approval: Approval) -> dict:
         from app.services import power
 
         return power.approved(db, approval)
+    if approval.kind == "recover":
+        from app.services import recover
+
+        return recover.approved(db, approval)
     return {"skipped": approval.kind}

@@ -85,6 +85,10 @@ def deny(aid: int, db: Session = Depends(get_db), user=Depends(get_current_user)
         from app.services import secrespond
 
         secrespond.denied(db, a)
+    if a.kind == "recover":
+        from app.services import recover
+
+        recover.denied(db, a)
     db.refresh(a)
     emit(
         db,

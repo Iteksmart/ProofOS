@@ -13,6 +13,7 @@ from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import ContinuumDrill, ContinuumService, Device, DeviceInventory, DnaSnapshot
 from app.services import continuum as cx
+from app.services import recover as rc
 
 router = APIRouter()
 
@@ -167,3 +168,22 @@ def dna_export(device_id: int, db: Session = Depends(get_db), user=Depends(get_c
     body = json.dumps(data["manifest"], indent=2)
     return Response(body, media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="{data["hostname"]}-dna.json"'})
+
+
+@router.get("/services/{sid}/recovery")
+def recovery(sid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """What a recovery onto the standby would restore (and what blocks it), plus the restores already run for this service."""
+    s = _svc(db, user, sid)
+    return {"plan": rc.plan(db, s), "runs": rc.status(db, s)}
+
+
+@router.post("/services/{sid}/recover", status_code=202)
+def recover(sid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Ask to restore the service's newest backups onto its standby (new folder, never over anything). Needs an approval."""
+    _writer(user)
+    s = _svc(db, user, sid)
+    try:
+        ap, p = rc.request(db, s, user.email, actor_of(user))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return {"approval_id": ap.id, "steps": p["steps"], "note": "An admin must approve this on the Approvals page. Nothing is restored until then."}

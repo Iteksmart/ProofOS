@@ -112,12 +112,18 @@ def next_task(db: Session, device: Device) -> list[dict]:
     t = now()
     rows = db.query(BackupAssignment, BackupPolicy).join(BackupPolicy, BackupPolicy.id == BackupAssignment.policy_id).filter(
         BackupAssignment.device_id == device.id, BackupAssignment.org_id == device.org_id).all()
-    if not rows:
-        return []
     if db.query(BackupRun.id).filter(BackupRun.device_id == device.id, BackupRun.status == "running").first():
         return []  # one at a time per endpoint
     by_id = {a.id: (a, p) for a, p in rows}
     queued = db.query(BackupRun).filter(BackupRun.device_id == device.id, BackupRun.status == "queued").order_by(BackupRun.id).first()
+    if queued is not None and queued.assignment_id not in by_id and queued.kind == "restore":
+        # a recovery restore onto this endpoint (the standby) of another endpoint's backup: same repository and policy
+        src = db.get(BackupAssignment, queued.assignment_id)
+        pol = db.get(BackupPolicy, src.policy_id) if src is not None and src.org_id == device.org_id else None
+        if pol is not None:
+            by_id[queued.assignment_id] = (src, pol)
+    if not rows and queued is None:
+        return []
     if queued and queued.assignment_id in by_id:
         queued.status, queued.started_at = "running", t
         db.commit()

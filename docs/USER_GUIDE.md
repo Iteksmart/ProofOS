@@ -352,6 +352,15 @@ For this to work after an outage, the collector itself must come back first: put
 on a UPS and set them to power on when power returns. Commands to do the same by hand are in **Vybe → Command
 vault**, category **Power**.
 
+### 3.18d Recover a service to its standby
+
+On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore
+the newest good backup of each of the service's endpoints onto the standby, into a **new folder** (never over anything). An
+admin must approve it on the Approvals page (or the phone app); nothing is sent before that. When it finishes, the data is in
+the standby's restore folder, ready for the service's runbook: ProofOS does not start or switch the service itself. The plan
+(what would be restored and what blocks it, such as an offline standby or an endpoint with no good backup) is at
+`GET /v1/continuum/services/{id}/recovery`. Every step is recorded in the proof ledger.
+
 ### 3.18a Moving from NinjaOne or another RMM
 
 Export your device list from the old system as CSV (NinjaOne: Devices, Export). Columns are matched by name: device
