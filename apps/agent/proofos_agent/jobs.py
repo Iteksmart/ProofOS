@@ -227,3 +227,22 @@ def policy_block(body: str, *, allow_commands: bool, deny_patterns: list[str], l
         except re.error:
             continue
     return None
+
+
+TRAPS_PURPOSE = "proofos.traps.v1"
+
+
+def check_traps(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> list[dict]:
+    """Verify the server-signed list of network devices this collector accepts SNMP traps from."""
+    env, sig = msg.get("envelope"), msg.get("signature", "")
+    if not isinstance(env, dict) or not isinstance(sig, str) or not verify_signature(env, sig, public_key_hex):
+        raise Rejected("trap source list signature does not verify against the pinned server key")
+    if env.get("purpose") != TRAPS_PURPOSE or env.get("device_id") != device_id:
+        raise Rejected("trap source list is not addressed to this device")
+    try:
+        expires = dt.datetime.fromisoformat(env["expires_at"])
+    except (KeyError, ValueError) as exc:
+        raise Rejected("missing expiry") from exc
+    if (now or dt.datetime.now(dt.timezone.utc)) > expires:
+        raise Rejected("trap source list expired")
+    return [d for d in env.get("devices", []) if isinstance(d, dict) and isinstance(d.get("host"), str) and isinstance(d.get("community"), str) and isinstance(d.get("id"), int)][:500]

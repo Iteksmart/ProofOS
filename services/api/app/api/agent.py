@@ -471,3 +471,48 @@ def agent_backup_result(run_id: int, device_id: int, payload: dict, request: Req
     if run is None or run.device_id != device_id or run.status != "running":
         raise HTTPException(status_code=404, detail="no such running backup task for this endpoint")
     return bk.apply_result(db, run, payload)
+
+
+TRAPS_PURPOSE = "proofos.traps.v1"
+
+
+@router.get("/trap-config")
+def trap_config(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
+    """The network devices whose SNMP traps this collector may accept, signed. SNMP v2c devices only (their community
+    is the shared secret the device sends with each trap)."""
+    from app.models.models import NetworkDevice
+    from app.services import network_devices as nds
+
+    items = []
+    for nd in db.query(NetworkDevice).filter(NetworkDevice.collector_id == device_id).all():
+        c = nds.credentials(nd)
+        if c.get("version") == "2c" and c.get("community"):
+            items.append({"id": nd.id, "host": nd.host, "community": c["community"]})
+    now = dt.datetime.now(dt.timezone.utc)
+    env = {"purpose": TRAPS_PURPOSE, "device_id": device_id, "devices": items, "issued_at": now.isoformat(),
+           "expires_at": (now + dt.timedelta(minutes=10)).isoformat()}
+    return {"envelope": env, "signature": agent_jobs.sign(env)}
+
+
+@router.post("/network-traps")
+def network_traps(device_id: int, payload: dict, request: Request, db: Session = Depends(get_db)):
+    from app.models.models import NetworkDevice
+    from app.services import traps as trap_svc
+
+    verify_agent(request, db, device_id)
+    events = payload.get("events")
+    if not isinstance(events, list):
+        raise HTTPException(status_code=422, detail="events must be a list")
+    out = {"accepted": 0, "dropped": 0}
+    by_nd: dict[int, list[dict]] = {}
+    for e in events[:200]:
+        if isinstance(e, dict) and isinstance(e.get("nd_id"), int):
+            by_nd.setdefault(e["nd_id"], []).append(e)
+    for nd_id, evs in by_nd.items():
+        nd = db.get(NetworkDevice, nd_id)
+        if nd is None or nd.collector_id != device_id:
+            continue  # only the collector that manages a device may report its traps
+        r = trap_svc.ingest(db, nd, evs)
+        out["accepted"] += r["accepted"]
+        out["dropped"] += r["dropped"]
+    return out

@@ -1526,3 +1526,16 @@ class M365Connection(Base):
     last_check: Mapped[str] = mapped_column(String(300), default="")
     last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class NetworkTrap(Base):
+    """An SNMP trap a network device sent to its collector (port down or up, restart, failed SNMP login, other)."""
+
+    __tablename__ = "network_traps"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_network_traps_org"), index=True)
+    network_device_id: Mapped[int] = mapped_column(ForeignKey("network_devices.id", name="fk_network_traps_nd", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    summary: Mapped[str] = mapped_column(String(300), default="")
+    detail: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)

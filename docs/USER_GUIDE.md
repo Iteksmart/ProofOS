@@ -381,6 +381,19 @@ Setup (admin or manager):
 
 Not yet proven against a live customer tenant: run it on one test tenant before selling it.
 
+### 3.18c SNMP traps (instant network alerts)
+
+Network devices polled through a collector can tell ProofOS the moment something happens, instead of waiting for the next
+poll. Point the device's trap destination at the collector's address (UDP port 162; port 1162 is used if 162 is not
+allowed) and use the same SNMP v2c community that was entered for the device. Needs agent 2.7.2 or later on the collector.
+
+- **Port down** raises an alert (for example "Gi1/0/7 went down"); the alert clears when the matching **port up** trap arrives.
+- **Restart** (cold or warm start) and a **failed SNMP login** against the device raise a warning.
+- Other traps are recorded only. `GET /v1/network-devices/{id}/traps` lists the latest 100.
+- Only traps from devices ProofOS manages, with that device's own community, are accepted; each device is limited to 30 a
+  minute. The collector must be able to resolve or match the device's address, and traps sent through address translation
+  may not match. SNMP v3 traps and NetFlow are not supported yet. Not yet run against a real switch; test on one first.
+
 ### 3.19 Threat defence
 
 **Governance → Threat defence** shows attacks on your endpoints and how to stop them. Agents (version 2.7.0 and later)

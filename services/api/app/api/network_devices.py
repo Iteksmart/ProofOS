@@ -173,6 +173,18 @@ def run_config_backup(nd_id: int, db: Session = Depends(get_db), user=Depends(ge
     return {"config_id": row.id, "note": "The collector picks it up within about a minute."}
 
 
+@router.get("/{nd_id}/traps")
+def traps(nd_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The latest SNMP traps this device sent (port down/up, restarts, failed SNMP logins)."""
+    from app.models.models import NetworkTrap
+
+    nd = db.query(NetworkDevice).filter(NetworkDevice.id == nd_id, NetworkDevice.org_id == user.org_id).first()
+    if nd is None:
+        raise HTTPException(status_code=404, detail="network device not found")
+    rows = db.query(NetworkTrap).filter(NetworkTrap.network_device_id == nd.id).order_by(NetworkTrap.id.desc()).limit(100).all()
+    return [{"id": r.id, "kind": r.kind, "summary": r.summary, "at": r.created_at} for r in rows]
+
+
 @router.get("/{nd_id}/configs")
 def config_versions(nd_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     nd = _own(db, user, nd_id)

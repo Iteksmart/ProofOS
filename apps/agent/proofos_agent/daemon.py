@@ -11,12 +11,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, backups, executor, inventory, jobs, defence, monitors, netconfig, netdev, power, security, updater
+from proofos_agent import __version__, backups, executor, inventory, jobs, defence, monitors, netconfig, netdev, power, security, traps, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power", "security", "defence",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power", "security", "defence", "snmp-traps",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -249,7 +249,7 @@ class Agent:
             log.warning("security telemetry failed: %s", exc)
 
     def _backups_and_configs(self) -> None:
-        for step in (self.run_backups, self.run_netconfigs):
+        for step in (self.run_backups, self.run_netconfigs, self.run_traps):
             try:
                 step()
             except Exception as exc:  # noqa: BLE001 - one failing step must not stop the other
@@ -329,6 +329,38 @@ class Agent:
         events = self._collector.look(policy)
         for i in range(0, len(events), security.MAX_EVENTS):
             self.http.post("/v1/agent/security-events", params={"device_id": self.cfg.device_id}, json={"events": events[i:i + security.MAX_EVENTS]}, timeout=30).raise_for_status()
+
+    # ---------------------------------------------------------------- SNMP traps (collector)
+    def run_traps(self) -> None:
+        r = self.http.get("/v1/agent/trap-config", params={"device_id": self.cfg.device_id})
+        if r.status_code == 404:  # older server
+            return
+        r.raise_for_status()
+        try:
+            devices = jobs.check_traps(r.json(), public_key_hex=self.cfg.server_key, device_id=self.cfg.device_id)
+        except jobs.Rejected as exc:
+            log.warning("trap source list rejected: %s", exc)
+            return
+        listener = getattr(self, "_traps", None)
+        if listener is None:
+            if not devices:
+                return  # nothing assigned: do not open a port
+            listener = self._traps = traps.TrapListener()
+        mapping = {}
+        for d in devices:
+            ip = traps.source_ip(d["host"])
+            if ip:
+                mapping[ip] = {"id": d["id"], "community": d["community"]}
+        listener.set_devices(mapping)
+        if devices and not listener.start():
+            return
+        events = listener.drain()
+        if events:
+            try:
+                self.http.post("/v1/agent/network-traps", params={"device_id": self.cfg.device_id}, json={"events": events}, timeout=30).raise_for_status()
+            except Exception:
+                listener.events.extendleft(reversed(events))  # keep them for the next try
+                raise
 
     # ---------------------------------------------------------------- remote power (collector)
     def run_power(self) -> None:
@@ -422,6 +454,8 @@ class Agent:
                 continue
             self.wake.wait(1.0 if self.running else 2.0)
         if getattr(self, "_collector", None) is not None:
+            if getattr(self, "_traps", None) is not None:
+                self._traps.stop()
             self._collector.stop()  # a clean stop: so an unclean one (kill, crash, power loss) is noticed at the next start
         self.pool.shutdown(wait=True, cancel_futures=False)
         return self.exit_code
