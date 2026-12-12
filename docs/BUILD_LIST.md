@@ -117,7 +117,7 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 | Public receipt check for auditors (`GET /v1/proof/public/{id}`, verdict only) | ✅ |
 | Move off the single PC to the own server (redundant hosting) | Owner: server on order |
 | Outside uptime monitor (UptimeRobot or similar) | Owner |
-| Off-site database backups with a tested restore | ⏳ |
+| Off-site database backups with a tested restore | ✅ nightly encrypted dump + base backup + 15-min log shipping (existing) · restore drill passed 2026-12-12 (24 s, ledger verified) and now repeats every Sunday · ⏳ restore from the Backblaze copy itself (needs a read-only key) · ⏳ standby server |
 | Validate on real gear: iDRAC/iLO server, Cisco/Aruba switch, S3 restore, one patch cycle | Owner: needs hardware |
 | Postal address in the sales email footer; real-card test sale | Owner |
 

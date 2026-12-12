@@ -21,5 +21,16 @@ if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
 & $python (Join-Path $repo 'scripts\pitr.py') ship --encrypt-key $key --rclone-remote $remote 2>&1 |
   ForEach-Object { "$_" } | Add-Content $log
 if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
+# Weekly restore drill (Sundays): restore the newest encrypted archive into a throwaway database and verify it, so a backup
+# that cannot be restored is noticed within a week. The decrypted copy it makes is always deleted afterwards.
+if ((Get-Date).DayOfWeek -eq 'Sunday') {
+  $latest = Get-ChildItem (Join-Path $logDir '*.tar.enc') | Sort-Object LastWriteTime | Select-Object -Last 1
+  if ($latest) {
+    "restore drill on $($latest.Name)" | Add-Content $log
+    & $python (Join-Path $repo 'scripts\restore_check.py') $latest.FullName --key $key 2>&1 | ForEach-Object { "$_" } | Add-Content $log
+    if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE; "RESTORE DRILL FAILED" | Add-Content $log }
+    Get-ChildItem $logDir -Directory -Filter '*-restored' | Remove-Item -Recurse -Force
+  }
+}
 "=== $(Get-Date -Format o) exit $code" | Add-Content $log
 exit $code
