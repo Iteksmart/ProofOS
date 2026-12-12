@@ -1526,3 +1526,18 @@ def test_investigation_puts_recent_changes_first(auth_client, monkeypatch):
     suspect = body["evidence"]["change_suspects"][0]
     assert suspect["what"] == "patch.deployed" and 15 <= suspect["minutes_before_first_alert"] <= 25 and suspect["proof_id"]
     assert body["analysis"].startswith("Check first: patch.deployed ran") and "ring 2 rollout" in body["analysis"]
+
+
+def test_public_proof_check_reveals_only_the_verdict(auth_client):
+    client, _org_id, _ = auth_client
+    r = client.post("/v1/proof/emit", json={"what": "change.deploy", "payload": {"secret": "do-not-show"}})
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    client.headers.pop("Authorization", None)  # an auditor has no login
+    r = client.get(f"/v1/proof/public/{rid}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["verified"] is True and body["hash_matches"] is True and body["signature_valid"] is True
+    assert body["kind"] == "change"
+    assert "do-not-show" not in r.text and "payload" not in body and "org_id" not in body
+    assert client.get("/v1/proof/public/does-not-exist").status_code == 404

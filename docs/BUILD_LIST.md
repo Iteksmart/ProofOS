@@ -106,3 +106,31 @@ Recovery steps that change production always go through policy and approval; det
 | Second alert channel when Gmail is unreachable | later |
 | Scale and trust: second server, design partners, SOC 2 | owner |
 | Legal review; Wyoming vs Delaware in the legal pages; real-card test sale; rotate the Gmail app password | owner |
+
+## 0c. 90-day roadmap (from the Nemotron review, 2026-12-12)
+
+Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs you, not code.
+
+**Days 1-30: pilot infrastructure and real-world proof**
+| Item | Status |
+|---|---|
+| Public receipt check for auditors (`GET /v1/proof/public/{id}`, verdict only) | ✅ |
+| Move off the single PC to the own server (redundant hosting) | Owner: server on order |
+| Outside uptime monitor (UptimeRobot or similar) | Owner |
+| Off-site database backups with a tested restore | ⏳ |
+| Validate on real gear: iDRAC/iLO server, Cisco/Aruba switch, S3 restore, one patch cycle | Owner: needs hardware |
+| Postal address in the sales email footer; real-card test sale | Owner |
+
+**Days 31-60: security credibility and agent parity**
+| Item | Status |
+|---|---|
+| Independent penetration test; outside check of the proof ledger | Owner |
+| Signed single-binary agent with MSI/pkg (no Python) | ⏳ |
+| Importer from NinjaOne / ConnectWise (CSV) | ⏳ |
+| Auto-fix effectiveness report; drill failure opens a ticket | ⏳ |
+
+**Days 61-90: pilots and buyer-asked gaps**
+| Item | Status |
+|---|---|
+| 3-5 supervised pilot MSPs with measured results | Owner |
+| Microsoft 365 backup; SNMP traps; ConnectWise Manage / Autotask connectors | ⏳ scoped, not promised |

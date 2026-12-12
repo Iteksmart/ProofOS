@@ -87,6 +87,35 @@ def verify_proof(rid: str, db: Session = Depends(get_db), user=Depends(get_curre
     return verify(rec)
 
 
+@router.get("/public/{rid}")
+def public_verify(rid: str, db: Session = Depends(get_db)):
+    """Public, login-free check of one receipt for auditors.
+
+    Returns only the verdict: whether the record's hash and signature recompute and
+    whether it links to the record before it. No payload, people, devices or
+    organisation are revealed, so the id alone is not a way to read anything.
+    """
+    rec = db.query(ProofRecord).filter(ProofRecord.id == rid[:64]).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="receipt not found")
+    res = verify(rec)
+    prev = None
+    if rec.prev_hash and rec.prev_hash != "0" * 64:
+        prev = db.query(ProofRecord.id).filter(ProofRecord.payload_digest == rec.prev_hash).first() is not None
+    checks = res.get("checks", {})
+    return {
+        "id": rec.id,
+        "kind": rec.what.split(".")[0],
+        "recorded_at": rec.created_at.isoformat() if rec.created_at else "",
+        "hash_matches": checks.get("hash_matches_canonical"),
+        "signature_valid": checks.get("signature_valid"),
+        "links_to_previous_record": prev,
+        "signing_key_id": rec.signing_key_id,
+        "key_trust": "self-attested; pin the published public key to verify independently",
+        "verified": bool(res.get("verified")),
+    }
+
+
 @router.get("/export")
 def export_proofs(
     fmt: Literal["csv", "json"] = "csv",
