@@ -73,6 +73,9 @@ test("ticket history is checked, then imported", async ({ page, request }) => {
   const box = page.getByRole("region", { name: "Import ticket history" });
   await box.getByLabel("Ticket CSV file").setInputFiles({ name: "tickets.csv", mimeType: "text/csv", buffer: Buffer.from("Summary,Status,Company\nOld printer fault,Closed,Acme\n") });
   await box.getByRole("button", { name: "Check the tickets" }).click();
+  await expect(box.getByText("Matched columns: Summary → summary, Status → status, Company → client")).toBeVisible();
+  await expect(box.getByText("Statuses: Closed → closed (1)")).toBeVisible();
+  await expect(box.getByText("tickets will import without contacts")).toBeVisible();
   await box.getByRole("button", { name: "Import 1 ticket" }).click();
   await expect(box.getByText("Imported 1 ticket and 1 new client.")).toBeVisible();
   expect(errors).toEqual([]);

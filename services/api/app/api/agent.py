@@ -241,7 +241,10 @@ def self_enroll(payload: EnrollIn, request: Request, db: Session = Depends(get_d
         raise HTTPException(status_code=401, detail="enrollment key is not valid (it may have been replaced)")
     hostname = payload.hostname.strip()[:255]
     secret = _secrets.token_urlsafe(24)
-    dev = db.query(Device).filter(Device.org_id == org.id, Device.hostname == hostname).first()
+    same_name = db.query(Device).filter(Device.org_id == org.id, Device.hostname == hostname).limit(2).all()
+    if len(same_name) > 1:  # two clients can use one name; never guess which machine this is
+        raise HTTPException(status_code=409, detail=f"More than one endpoint is named {hostname}. Use Get install command on the right one in ProofOS.")
+    dev = same_name[0] if same_name else None
     if dev is not None and dev.secret_hash:
         raise HTTPException(status_code=409, detail=f"{hostname} is already enrolled. To move it to this machine, use Get install command on the endpoint in ProofOS.")
     created = dev is None

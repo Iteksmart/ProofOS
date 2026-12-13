@@ -440,6 +440,11 @@ the standby's restore folder, ready for the service's runbook: ProofOS does not 
 (what would be restored and what blocks it, such as an offline standby or an endpoint with no good backup) is at
 `GET /v1/continuum/services/{id}/recovery`. Every step is recorded in the proof ledger.
 
+**Checking a file.** **Check** shows which columns were matched and which are ignored, the clients, how statuses will be read,
+and the first devices to be added. Two clients may use the same device name; each gets its own device. Sign-up with the
+workspace enrollment key will not guess between them: use **Get install command** on the right one. Contact names without
+an email address are not imported.
+
 ### 3.18a Moving from NinjaOne or another RMM
 
 Export your device list from the old system as CSV (NinjaOne: Devices, Export). Columns are matched by name: device

@@ -2,6 +2,26 @@ import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead } from "./Operations";
 import { relative } from "./shared";
 
+const FIELD_NAMES = { hostname: "device", customer: "client", os: "operating system", ip: "IP address", role: "role", number: "ticket number",
+  title: "summary", body: "description", status: "status", priority: "priority", requester: "contact email", assignee: "assignee", created: "date" };
+const DEVICE_MISSING = { customer: ["client", "devices without one will have no client"], os: ["operating system", "devices will have none recorded"],
+  ip: ["IP address", "devices will have none recorded"], role: ["role or type", "the type is guessed from the operating system"] };
+const TICKET_MISSING = { number: ["ticket number", "a repeat import recognises tickets by their text"], body: ["description", "tickets will import without one"],
+  status: ["status", "tickets will import as open"], priority: ["priority", "tickets will import as normal"], customer: ["client", "tickets will import without a client"],
+  hostname: ["device", "tickets will not be linked to devices"], requester: ["contact email", "tickets will import without contacts"],
+  assignee: ["assignee", "tickets will import unassigned"], created: ["readable date", "tickets will be dated today"] };
+
+function ColumnMatch({ preview, missing }) {
+  if (!preview.matched_columns) return null;
+  return <>
+    <p>Matched columns: {preview.matched_columns.map((m) => `${m.csv_header} → ${m.field === "hostname" && missing === DEVICE_MISSING ? "device name" : FIELD_NAMES[m.field]}`).join(", ") || "none"}</p>
+    {preview.ignored_columns.length > 0 && <p className="ops-muted">Ignored columns: {preview.ignored_columns.join(", ")}</p>}
+    {preview.missing_recommended.map((f) => <p key={f} className="ops-muted">No {missing[f][0]} found — {missing[f][1]}.</p>)}
+  </>;
+}
+
+const clientList = (clients) => clients.map((c) => `${c.name} (${c.count})`).join(", ");
+
 export function MigratePage({ api, canWrite, devices }) {
   return (
     <div className="ops-page">
@@ -41,7 +61,11 @@ function NinjaImport({ api, canWrite }) {
     </div>
     {preview && <div className="ops-note"><p><strong>{preview.devices_new}</strong> new device{preview.devices_new === 1 ? "" : "s"}, {preview.devices_already_here} already here, for {preview.customers.length} client{preview.customers.length === 1 ? "" : "s"}{preview.customers.length ? `: ${preview.customers.slice(0, 8).join(", ")}${preview.customers.length > 8 ? "…" : ""}` : ""}.</p>
       {preview.skipped.length > 0 && <p className="ops-muted">{preview.skipped.length} row{preview.skipped.length === 1 ? "" : "s"} skipped (for example no device name or a duplicate in the file).</p>}
-      {preview.devices_in_file === 0 && <p>No devices found. Columns seen: {preview.columns_found.join(", ")}.</p>}</div>}
+      {preview.devices_in_file === 0 && <p>No devices found. Columns seen: {preview.columns_found.join(", ")}.</p>}
+      <ColumnMatch preview={preview} missing={DEVICE_MISSING} />
+      {preview.clients_detected?.length > 0 && <p>Devices to add by client: {clientList(preview.clients_detected)}</p>}
+      {preview.rows?.length > 0 && <DataTable columns={["Name", "Client", "Operating system"]}>{preview.rows.map((r) => <tr key={`${r.client}/${r.name}`}><td>{r.name}</td><td>{r.client || "—"}</td><td>{r.os || "—"}</td></tr>)}</DataTable>}
+      {preview.rows_total > preview.rows?.length && <p className="ops-muted">…and {preview.rows_total - preview.rows.length} more</p>}</div>}
     {done && <div className="ops-note"><p>Imported {done.devices_added} device{done.devices_added === 1 ? "" : "s"} and {done.customers_added} new client{done.customers_added === 1 ? "" : "s"}. {done.next}</p></div>}
   </section>;
 }
@@ -73,7 +97,12 @@ function TicketImport({ api, canWrite }) {
     {preview && <div className="ops-note"><p><strong>{preview.tickets_new}</strong> new, {preview.tickets_already_here} already here. {Object.entries(preview.by_status).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}</p>
       {preview.without_a_date > 0 && <p className="ops-muted">{preview.without_a_date} without a readable date will be dated today.</p>}
       {preview.skipped.length > 0 && <p className="ops-muted">{preview.skipped.length} row{preview.skipped.length === 1 ? "" : "s"} skipped (no summary, or a duplicate in the file).</p>}
-      {preview.tickets_in_file === 0 && <p>No tickets found. Columns seen: {preview.columns_found.join(", ")}.</p>}</div>}
+      {preview.tickets_in_file === 0 && <p>No tickets found. Columns seen: {preview.columns_found.join(", ")}.</p>}
+      <ColumnMatch preview={preview} missing={TICKET_MISSING} />
+      {preview.clients_detected?.length > 0 && <p>Tickets to add by client: {clientList(preview.clients_detected)}</p>}
+      {preview.contacts_detected?.count > 0 && <p>{preview.contacts_detected.count} contact{preview.contacts_detected.count === 1 ? "" : "s"} found: {preview.contacts_detected.values.join(", ")}{preview.contacts_detected.count > 10 ? "…" : ""}.
+        {preview.contacts_detected.with_email < preview.contacts_detected.count ? " Contacts without an email address are not imported." : ""}</p>}
+      {preview.status_mapping?.length > 0 && <p>Statuses: {preview.status_mapping.map((s) => `${s.from || "(blank)"} → ${s.to.replace("_", " ")} (${s.count})`).join(", ")}</p>}</div>}
     {done && <div className="ops-note"><p>Imported {plural(done.tickets_added)} and {done.customers_added} new client{done.customers_added === 1 ? "" : "s"}.</p></div>}
   </section>;
 }

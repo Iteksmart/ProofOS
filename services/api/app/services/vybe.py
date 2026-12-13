@@ -193,8 +193,9 @@ def parse_actions(db: Session, org_id: int, text: str) -> tuple[str, list[dict]]
             continue
         if a.get("type") == "command" and a.get("id") in vault.BY_ID:
             c = vault.BY_ID[a["id"]]
-            d = (db.query(Device).filter(Device.org_id == org_id, Device.hostname == str(a.get("device", ""))).first()
-                 if a.get("device") else None)
+            named = (db.query(Device).filter(Device.org_id == org_id, Device.hostname == str(a.get("device", ""))).limit(2).all()
+                     if a.get("device") else [])
+            d = named[0] if len(named) == 1 else None  # a shared name is not enough to pick a machine
             if d is not None and vault.os_family(d.os) != c["os"]:
                 continue
             out.append({"type": "command", "id": c["id"], "title": c["title"], "risk": c["risk"], "command": c["command"],

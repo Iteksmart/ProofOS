@@ -8,7 +8,9 @@ const api = (calls) => vi.fn(async (path, opts) => {
   calls.push([path, opts?.method || "GET", opts?.body]);
   if (path === "/v1/m365" && !opts) return { connections: [], setup: ["Create an app registration."] };
   if (path === "/v1/backups") return { repositories: [{ id: 1, name: "NAS" }] };
-  if (path === "/v1/migrate/ninja/preview") return { devices_in_file: 2, devices_new: 2, devices_already_here: 0, customers: ["Acme"], skipped: [], columns_found: [], sample: [] };
+  if (path === "/v1/migrate/ninja/preview") return { devices_in_file: 2, devices_new: 2, devices_already_here: 0, customers: ["Acme"], skipped: [], columns_found: [], sample: [],
+    matched_columns: [{ csv_header: "Device Name", field: "hostname" }], ignored_columns: ["Serial Number"], missing_recommended: ["ip"],
+    clients_detected: [{ name: "Acme", count: 2 }], rows: [{ name: "PC-1", client: "Acme", os: "Windows 11" }], rows_total: 12 };
   if (path === "/v1/migrate/ninja/import") return { devices_added: 2, customers_added: 1, skipped: [], next: "Install the agent." };
   return {};
 });
@@ -23,6 +25,10 @@ describe("Import and Microsoft 365 page", () => {
     expect(screen.queryByText(/^Import \d+ devices/)).toBeNull(); // nothing can be imported before it is checked
     fireEvent.click(screen.getByText("Check the file"));
     await waitFor(() => expect(screen.getByText("Import 2 devices")).toBeInTheDocument());
+    expect(screen.getByText("Matched columns: Device Name → device name")).toBeInTheDocument();
+    expect(screen.getByText("Ignored columns: Serial Number")).toBeInTheDocument();
+    expect(screen.getByText(/No IP address found/)).toBeInTheDocument();
+    expect(screen.getByText("…and 11 more")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Import 2 devices"));
     await waitFor(() => expect(screen.getByText(/Imported 2 devices and 1 new client/)).toBeInTheDocument());
     expect(calls.filter(([p]) => p.startsWith("/v1/migrate")).map(([p]) => p)).toEqual(["/v1/migrate/ninja/preview", "/v1/migrate/ninja/import"]);
