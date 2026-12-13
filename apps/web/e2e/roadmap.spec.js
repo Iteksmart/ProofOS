@@ -1,0 +1,73 @@
+import { expect, test } from "@playwright/test";
+
+const API = "http://127.0.0.1:8018";
+
+async function workspace(page, request) {
+  const response = await request.post(`${API}/v1/auth/bootstrap`, { data: { name: `Roadmap ${Date.now()}` } });
+  expect(response.ok()).toBeTruthy();
+  const session = await response.json();
+  await page.addInitScript(({ access_token, org }) => {
+    localStorage.setItem("proofos_token", access_token);
+    localStorage.setItem("proofos_org", String(org.id));
+    localStorage.setItem("proofos_orgname", org.name);
+    localStorage.setItem("proofos_nav_all", "1");
+  }, session);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("response", (r) => { if (r.status() >= 500) errors.push(`${r.status()} ${r.url()}`); });
+  return { orgId: session.org.id, headers: { Authorization: `Bearer ${session.access_token}` }, errors };
+}
+
+const nav = (page, name) => page.getByRole("complementary", { name: "Main navigation" }).getByRole("button", { name, exact: true });
+
+test("a resolved ticket becomes an approved playbook that is applied to another ticket", async ({ page, request }) => {
+  const { orgId, headers, errors } = await workspace(page, request);
+  const ticket = async (title) => (await request.post(`${API}/v1/tickets`, { headers, data: { org_id: orgId, title } })).json();
+  const done = await ticket("Printer queue stuck");
+  await ticket("Printer stuck again");
+  for (const status of ["in_progress", "resolved"]) expect((await request.patch(`${API}/v1/tickets/${done.id}`, { headers, data: { status } })).ok()).toBeTruthy();
+
+  await page.goto("/");
+  await nav(page, "Playbooks").click();
+  await page.getByLabel("Resolved ticket").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Draft playbook" }).click();
+  await page.getByLabel("Steps").fill("1. Restart the print spooler");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText(/Approved by .* version 1/)).toBeVisible();
+  await page.getByLabel(/Apply .* to a ticket/).selectOption({ index: 1 });
+  await expect(page.getByRole("status")).toContainText("Added to ticket");
+  await expect(page.getByText("used 1 time(s)")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the import page previews and imports a NinjaOne export and offers Microsoft 365 options", async ({ page, request }) => {
+  const { orgId, headers, errors } = await workspace(page, request);
+  await page.goto("/");
+  await nav(page, "Import & M365 backup").click();
+  await page.locator('input[type="file"]').setInputFiles({ name: "devices.csv", mimeType: "text/csv", buffer: Buffer.from("Display Name,Organization,OS Name\nFRONT-01,Acme Dental,Windows 11\n") });
+  await page.getByRole("button", { name: /^(Check|Preview)/ }).first().click();
+  await expect(page.getByText(/1 new device, 0 already here, for 1 client: Acme Dental/)).toBeVisible();
+  await page.getByRole("button", { name: /^Import/ }).last().click();
+  await expect.poll(async () => (await (await request.get(`${API}/v1/devices?org_id=${orgId}`, { headers })).json()).length).toBe(1);
+  await page.getByRole("button", { name: "Connect a tenant" }).click();
+  await expect(page.getByLabel(/Also back up mailboxes/)).toBeVisible();
+  await expect(page.getByLabel(/Also back up SharePoint/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a network device shows its traffic panel and Continuum opens", async ({ page, request }) => {
+  const { orgId, headers, errors } = await workspace(page, request);
+  const device = await (await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname: "collector-01", os: "Windows Server 2022" } })).json();
+  await request.post(`${API}/v1/devices/${device.id}/heartbeat`, { headers: { "X-Agent-Token": device.device_secret }, data: { agent_version: "2.11.0" } });
+  const added = await request.post(`${API}/v1/network-devices`, { headers, data: { collector_id: device.id, devices: [{ host: "192.0.2.1" }], snmp: { version: "none" } } });
+  expect(added.ok(), await added.text()).toBeTruthy();
+  await page.goto("/");
+  await nav(page, "Network devices").click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByText("Traffic, last 24 hours")).toBeVisible();
+  await expect(page.getByText(/No NetFlow or IPFIX received/)).toBeVisible();
+  await nav(page, "Continuum").click();
+  await expect(page.getByRole("heading", { name: /Continuum|Recovery/ }).first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

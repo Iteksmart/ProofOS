@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
-// 5184 fell inside a Windows Hyper-V reserved port range; override with PROOFOS_E2E_WEB_PORT if 5390 is taken.
-const WEB_PORT = process.env.PROOFOS_E2E_WEB_PORT || "5390";
+// 5184 and 5390 fell inside Windows reserved port ranges; override with PROOFOS_E2E_WEB_PORT if 15390 is taken.
+const WEB_PORT = process.env.PROOFOS_E2E_WEB_PORT || "15390";
 process.env.PROOFOS_E2E_WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
 import { fileURLToPath } from "node:url";
 

@@ -36,12 +36,12 @@ function NinjaImport({ api, canWrite }) {
     <label className="field"><span>Client name for rows that have none (optional)</span><input className="field-input" value={fallback} onChange={(e) => setFallback(e.target.value)} disabled={!canWrite} /></label>
     <div className="ops-toolbar">
       <button className="ops-button" disabled={!canWrite || !text || busy} onClick={() => run("preview")}>Check the file</button>
-      {preview && preview.devices_new > 0 && <button className="ops-button" disabled={!canWrite || busy} onClick={() => run("import")}>Import {preview.devices_new} devices</button>}
+      {preview && preview.devices_new > 0 && <button className="ops-button" disabled={!canWrite || busy} onClick={() => run("import")}>Import {preview.devices_new} device{preview.devices_new === 1 ? "" : "s"}</button>}
     </div>
-    {preview && <div className="ops-note"><p><strong>{preview.devices_new}</strong> new devices, {preview.devices_already_here} already here, for {preview.customers.length} client{preview.customers.length === 1 ? "" : "s"}{preview.customers.length ? `: ${preview.customers.slice(0, 8).join(", ")}${preview.customers.length > 8 ? "…" : ""}` : ""}.</p>
+    {preview && <div className="ops-note"><p><strong>{preview.devices_new}</strong> new device{preview.devices_new === 1 ? "" : "s"}, {preview.devices_already_here} already here, for {preview.customers.length} client{preview.customers.length === 1 ? "" : "s"}{preview.customers.length ? `: ${preview.customers.slice(0, 8).join(", ")}${preview.customers.length > 8 ? "…" : ""}` : ""}.</p>
       {preview.skipped.length > 0 && <p className="ops-muted">{preview.skipped.length} row{preview.skipped.length === 1 ? "" : "s"} skipped (for example no device name or a duplicate in the file).</p>}
       {preview.devices_in_file === 0 && <p>No devices found. Columns seen: {preview.columns_found.join(", ")}.</p>}</div>}
-    {done && <div className="ops-note"><p>Imported {done.devices_added} devices and {done.customers_added} new client{done.customers_added === 1 ? "" : "s"}. {done.next}</p></div>}
+    {done && <div className="ops-note"><p>Imported {done.devices_added} device{done.devices_added === 1 ? "" : "s"} and {done.customers_added} new client{done.customers_added === 1 ? "" : "s"}. {done.next}</p></div>}
   </section>;
 }
 
