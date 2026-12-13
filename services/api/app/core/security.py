@@ -96,6 +96,20 @@ def _refuse_read_only(user, request: Request) -> None:
         raise HTTPException(status_code=403, detail="Your role is read-only. Ask an administrator for access.")
 
 
+# While a workspace requires multi-factor sign-in, a password session that has not set it up may only do that.
+_BEFORE_MFA = re.compile(r"^/v1/auth/(mfa(/setup|/enable)?|password)$")
+
+
+def _require_second_factor(user, claims: dict, request: Request, db: Session) -> None:
+    if user.totp_enabled or claims.get("auth_method", "password") != "password" or _BEFORE_MFA.match(request.url.path):
+        return
+    from app.models.models import Org
+
+    org = db.get(Org, user.org_id)
+    if org is not None and org.require_mfa:
+        raise HTTPException(status_code=403, detail="Your workspace requires multi-factor sign-in. Set it up to continue.")
+
+
 def get_current_user(request: Request, db: Session = Depends(get_db)):
     """Require a valid JWT. Returns User or raises 401."""
     token = _bearer_token(request)
@@ -119,6 +133,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         user = db.query(User).filter(User.email == str(sub)).first()
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
+    _require_second_factor(user, claims, request, db)
     _refuse_read_only(user, request)
     return user
 

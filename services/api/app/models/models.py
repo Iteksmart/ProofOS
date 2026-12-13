@@ -29,6 +29,7 @@ class Org(Base):
     enroll_key_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)  # bulk agent enrollment
     enroll_key_created_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    require_mfa: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class User(Base):

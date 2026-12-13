@@ -28,7 +28,7 @@ import { PowerPage } from "./Power";
 import { DefencePage } from "./Defence";
 import { MigratePage } from "./Migrate";
 import { PlaybooksPage } from "./Playbooks";
-import { MfaCard } from "./Mfa";
+import { MfaCard, MfaGate } from "./Mfa";
 import { Icon } from "./icons";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -274,6 +274,7 @@ export default function App() {
   const [newCheck, setNewCheck] = useState({ device_id: "", kind: "port", target: "", threshold_ms: "" });
   const [login, setLogin] = useState({ email: "", password: "" });
   const [needCode, setNeedCode] = useState(false);
+  const [mustEnrol, setMustEnrol] = useState(false);
 
   const [selDevice, setSelDevice] = useState(null);
   const [deviceMetrics, setDeviceMetrics] = useState([]);
@@ -933,6 +934,11 @@ export default function App() {
   }
   async function loadPatches() { try { setPatches(await api(`/v1/patches?org_id=${orgId}`)); } catch { setPatches([]); } }
   useEffect(() => {
+    if (!authToken) { setMustEnrol(false); return; }
+    api("/v1/auth/mfa").then((r) => setMustEnrol(Boolean(r.must_enrol))).catch(() => {});
+  }, [authToken]);
+
+  useEffect(() => {
     if (!authToken || view !== "patches") return;
     let active = true;
     const timer = setInterval(async () => {
@@ -998,6 +1004,10 @@ export default function App() {
         </section>
       </div>
     );
+  }
+
+  if (authToken && mustEnrol) {
+    return <MfaGate api={api} onDone={() => window.location.reload()} onLogout={() => { ["proofos_token", "proofos_org", "proofos_orgname"].forEach((key) => localStorage.removeItem(key)); window.location.reload(); }} />;
   }
 
   if (!authToken) {
@@ -1898,7 +1908,7 @@ export default function App() {
           </div></>
         )}
 
-        {view === "admin" && <MfaCard api={api} />}
+        {view === "admin" && <MfaCard api={api} isAdmin={claims.role === "admin"} />}
         {view === "admin" && <AdminPage api={api} orgId={orgId} claims={claims} devices={devices} tickets={tickets} users={users} approvals={approvals}
           killSwitch={killSwitch} setKillSwitch={setKillSwitch} runAction={runAction} load={load} newUser={newUser} setNewUser={setNewUser}
           passwordForm={passwordForm} setPasswordForm={setPasswordForm} changePassword={changePassword} passwordNotice={passwordNotice}

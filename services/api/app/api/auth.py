@@ -345,8 +345,29 @@ def _second_factor(db: Session, user: User, code: str) -> None:
 
 
 @router.get("/mfa")
-def mfa_status(user=Depends(get_current_user)):
-    return {"enabled": bool(user.totp_enabled), "recovery_codes_left": len(json.loads(user.totp_recovery or "[]"))}
+def mfa_status(request: Request, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    org = db.get(Org, user.org_id)
+    claims = decode_token(request.headers.get("authorization", "")[7:].strip())
+    must = bool(org.require_mfa) and not user.totp_enabled and claims.get("auth_method", "password") == "password"
+    return {"enabled": bool(user.totp_enabled), "required": bool(org.require_mfa), "must_enrol": must, "recovery_codes_left": len(json.loads(user.totp_recovery or "[]"))}
+
+
+class MfaRequireIn(BaseModel):
+    required: bool
+
+
+@router.post("/mfa/require")
+def mfa_require(payload: MfaRequireIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Require it for every password sign-in in this workspace. Applies to open sessions too."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="admin only")
+    if payload.required and not user.totp_enabled:
+        raise HTTPException(status_code=409, detail="turn it on for your own account first, so you are not locked out")
+    org = db.get(Org, user.org_id)
+    org.require_mfa = payload.required
+    db.commit()
+    emit(db, "auth.mfa.requirement", {"required": payload.required}, actor_of(user), {"org_id": org.id}, {"reason": "workspace sign-in policy"})
+    return {"required": org.require_mfa}
 
 
 @router.post("/mfa/setup")
@@ -386,6 +407,8 @@ def _clear_mfa(db: Session, target: User, actor, reason: str) -> None:
 def mfa_disable(payload: MfaEnableIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     if not user.totp_enabled:
         return {"enabled": False}
+    if db.get(Org, user.org_id).require_mfa:
+        raise HTTPException(status_code=409, detail="your workspace requires it")
     if not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=400, detail="password is incorrect")
     try:

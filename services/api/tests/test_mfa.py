@@ -69,3 +69,28 @@ def test_guessing_codes_is_limited(auth_client):
         security.login_limiter._hits.clear()  # as if each guess came from a new address
         codes.append(c.post("/v1/auth/login", json={"email": "pat@e2e-test.dev", "password": PW, "code": "000000"}).status_code)
     assert codes[-1] == 429
+
+
+def _enrol(c, h):
+    s = c.post("/v1/auth/mfa/setup", headers=h).json()
+    return c.post("/v1/auth/mfa/enable", headers=h, json={"password": PW, "code": totp.code_at(s["secret"], int(time.time() // 30))})
+
+
+def test_a_workspace_can_require_it(auth_client):
+    c, org_id, _ = auth_client
+    _, boss = _user(c, org_id, "boss@e2e-test.dev", "admin")
+    _, worker = _user(c, org_id)
+    assert c.post("/v1/auth/mfa/require", headers=boss, json={"required": True}).status_code == 409  # not before their own
+    assert _enrol(c, boss).status_code == 200
+    assert c.post("/v1/auth/mfa/require", headers=worker, json={"required": True}).status_code == 403
+    assert c.post("/v1/auth/mfa/require", headers=boss, json={"required": True}).status_code == 200
+
+    r = c.get("/v1/tickets", params={"org_id": org_id}, headers=worker)  # an open session is stopped too
+    assert r.status_code == 403 and "multi-factor" in r.json()["detail"]
+    assert c.get("/v1/auth/mfa", headers=worker).json()["must_enrol"] is True
+    assert _enrol(c, worker).status_code == 200
+    assert c.get("/v1/tickets", params={"org_id": org_id}, headers=worker).status_code == 200
+    assert c.post("/v1/auth/mfa/disable", headers=worker, json={"password": PW, "code": "000000"}).status_code == 409
+    # another workspace is not affected
+    b = c.post("/v1/auth/bootstrap", json={"name": "Workspace B"}).json()
+    assert c.get("/v1/auth/mfa", headers={"Authorization": f"Bearer {b['access_token']}"}).json()["required"] is False

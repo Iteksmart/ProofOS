@@ -397,7 +397,9 @@ Open **Admin**, find **Multi-factor sign-in** and press **Set up**. Enter the ke
 Google Authenticator, 1Password and similar), then type your password and the 6-digit code. Save the recovery codes: each
 works once if you lose your phone. After that, password sign-in asks for a code. Sign-in with Google or SAML relies on your
 provider's own protection. If someone loses both phone and codes, an administrator can press **Reset MFA** next to their
-name. It is not yet possible to require it for everyone.
+name. **Requiring it:** once it is on for your own account, an
+administrator can tick **Require it for everyone**. Anyone signing in with a password then has to set it up before they can
+do anything else, including in sessions that are already open. This also affects scripts that sign in with a password.
 
 ### 3.18d Recover a service to its standby
 

@@ -18,6 +18,16 @@ async function workspace(page, request) {
   return { orgId: session.org.id, headers: { Authorization: `Bearer ${session.access_token}` }, errors };
 }
 
+async function totp(secret) {
+  const { createHmac } = await import("node:crypto");
+  const bits = [...secret].map((ch) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(ch).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
 const nav = (page, name) => page.getByRole("complementary", { name: "Main navigation" }).getByRole("button", { name, exact: true });
 
 test("a resolved ticket becomes an approved playbook that is applied to another ticket", async ({ page, request }) => {
@@ -117,16 +127,7 @@ test("authenticator setup shows a key and password sign-in then asks for a code"
   await expect(page.getByTestId("mfa-secret")).toHaveText(/^[A-Z2-7]{32}$/);
 
   const { secret } = await (await request.post(`${API}/v1/auth/mfa/setup`, { headers: mine })).json();
-  const { createHmac } = await import("node:crypto");
-  const code = () => {
-    const bits = [...secret].map((ch) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(ch).toString(2).padStart(5, "0")).join("");
-    const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
-    const counter = Buffer.alloc(8);
-    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-    const mac = createHmac("sha1", key).update(counter).digest();
-    return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
-  };
-  const on = await (await request.post(`${API}/v1/auth/mfa/enable`, { headers: mine, data: { password, code: code() } })).json();
+  const on = await (await request.post(`${API}/v1/auth/mfa/enable`, { headers: mine, data: { password, code: await totp(secret) } })).json();
 
   await page.getByRole("button", { name: "Logout" }).click();
   await page.addInitScript(() => localStorage.removeItem("proofos_token"));
@@ -138,4 +139,29 @@ test("authenticator setup shows a key and password sign-in then asks for a code"
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Main navigation" })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("a workspace that requires multi-factor sign-in shows the setup screen instead of the app", async ({ page, request }) => {
+  const { orgId, headers } = await workspace(page, request);
+  const email = `boss-${Date.now()}@e2e-test.dev`;
+  const password = "Long-enough-pass-1";
+  await request.post(`${API}/v1/auth/users`, { headers, data: { org_id: orgId, email, password, role: "admin" } });
+  const boss = { Authorization: `Bearer ${(await (await request.post(`${API}/v1/auth/login`, { data: { email, password } })).json()).access_token}` };
+  const { secret } = await (await request.post(`${API}/v1/auth/mfa/setup`, { headers: boss })).json();
+  expect((await request.post(`${API}/v1/auth/mfa/enable`, { headers: boss, data: { password, code: await totp(secret) } })).ok()).toBeTruthy();
+  expect((await request.post(`${API}/v1/auth/mfa/require`, { headers: boss, data: { required: true } })).ok()).toBeTruthy();
+
+  const other = `tech-${Date.now()}@e2e-test.dev`;
+  await request.post(`${API}/v1/auth/users`, { headers: boss, data: { org_id: orgId, email: other, password, role: "engineer" } });
+  const { access_token } = await (await request.post(`${API}/v1/auth/login`, { data: { email: other, password } })).json();
+  await page.addInitScript((t) => localStorage.setItem("proofos_token", t), access_token);
+  await page.goto("/");
+  await expect(page.getByText("Your workspace requires multi-factor sign-in.")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Main navigation" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Set up" }).click();
+  await page.getByLabel("Your password").fill(password);
+  await page.getByLabel("6-digit code").fill(await totp(await page.getByTestId("mfa-secret").innerText()));
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await page.getByRole("button", { name: /continue/i }).click();
+  await expect(page.getByRole("complementary", { name: "Main navigation" })).toBeVisible();
 });
