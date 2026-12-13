@@ -19,6 +19,19 @@ const labelFor = (value) => value[0].toUpperCase() + value.slice(1);
 /* Tickets                                                             */
 /* ------------------------------------------------------------------ */
 
+// Saved on a button, not on change: arrowing or typing through a list would otherwise save every status passed.
+function StatusPicker({ ticket, staff, onSave }) {
+  const [choice, setChoice] = useState(ticket.status);
+  return (
+    <div>
+      <label>Status<select disabled={!staff} value={choice} onChange={(e) => setChoice(e.target.value)}>
+        {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v} disabled={v !== ticket.status && !TRANSITIONS[ticket.status]?.includes(v)}>{l}</option>)}</select></label>
+      {choice !== ticket.status && <button type="button" className="ops-button primary" onClick={() => onSave(choice)}>Save status</button>}
+      {ticket.status === "open" && <small>Move to In progress before resolving.</small>}
+    </div>
+  );
+}
+
 export function TicketsPage(props) {
   const { api, orgId, tickets, devices, customers, claims, runAction, load,
     initialDraft, selTicket, setSelTicket, openTicket, updateTicket,
@@ -133,8 +146,7 @@ export function TicketsPage(props) {
         </div>
         <p className="ticket-body">{selTicket.body || "No description."}</p>
         <div className="ticket-fields">
-          <label>Status<select disabled={!staff} value={selTicket.status} onChange={(e) => updateTicket({ status: e.target.value })}>
-            {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v} disabled={v !== selTicket.status && !TRANSITIONS[selTicket.status]?.includes(v)}>{l}</option>)}</select>{selTicket.status === "open" && <small>Move to In progress before resolving.</small>}</label>
+          <StatusPicker key={`${selTicket.id}-${selTicket.status}`} ticket={selTicket} staff={staff} onSave={(status) => updateTicket({ status })} />
           <label>Priority<select disabled={!staff} value={selTicket.priority} onChange={(e) => updateTicket({ priority: e.target.value })}>
             {["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}</select></label>
           <label>Category<select disabled={!staff || !formOptions} value={selTicket.category || "general"} onChange={(e) => updateTicket({ category: e.target.value })}>

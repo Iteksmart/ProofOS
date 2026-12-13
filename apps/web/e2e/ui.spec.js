@@ -112,8 +112,10 @@ test("tickets: resolve a past-due ticket and list it in Vybe", async ({ page }) 
   await expect(detail.getByText(/^Breached /)).toBeVisible();
   const status = detail.getByLabel("Status");
   await status.selectOption("in_progress");
+  await detail.getByRole("button", { name: "Save status" }).click();
   await expect(status).toHaveValue("in_progress");
   await status.selectOption("resolved");
+  await detail.getByRole("button", { name: "Save status" }).click();
   await expect(status).toHaveValue("resolved");
   await expect(page.getByRole("button", { name: "Past SLA (0)", exact: true })).toBeVisible();
   await expect(detail.getByText(/^Breached /)).toHaveCount(0);

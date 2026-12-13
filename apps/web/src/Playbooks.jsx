@@ -63,7 +63,7 @@ export function PlaybooksPage({ api, canWrite, canApprove }) {
                   form.reset();
                 }}>
                   <select className="ops-input" name="ticket" required aria-label={`Apply ${p.title} to a ticket`} defaultValue="" disabled={busy}>
-                    <option value="">Choose an open ticket…</option>
+                    <option value="">{data.open_tickets.length ? "Choose an open ticket…" : "No open tickets in this workspace"}</option>
                     {data.open_tickets.map((t) => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}
                   </select>{" "}
                   <button type="submit" className="ops-button" disabled={busy}>Apply</button>

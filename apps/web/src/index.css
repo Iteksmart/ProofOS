@@ -1164,3 +1164,8 @@ html.light .m-card { background: #fff; }
 .password-eye:hover, .password-eye:focus-visible { opacity: 1; }
 
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px; }
+
+/* Stacked forms and cards, such as playbooks: without this their parts run into each other. */
+.ops-form { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.ops-form > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ops-form form { display: inline-flex !important; flex-wrap: wrap; align-items: center; gap: 8px; }
