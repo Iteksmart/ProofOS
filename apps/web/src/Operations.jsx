@@ -118,16 +118,17 @@ export function DeviceActivity({ api, deviceId, renderRecovery }) {
 
 export function ScriptHistory({ api, orgId, devices, scripts }) {
   const [rows, setRows] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [output, setOutput] = useState({});
   useEffect(() => {
     let active = true;
-    async function load() { try { const r = await api(`/v1/scripts/runs?org_id=${orgId}`); if (active) { setRows(r); setError(""); } } catch (e) { if (active) setError(e.message); } }
+    async function load() { try { const r = await api(`/v1/scripts/runs?org_id=${orgId}`); if (active) { setRows(r); setLoaded(true); setError(""); } } catch (e) { if (active) setError(e.message); } }
     load(); const timer = setInterval(load, 10000);
     return () => { active = false; clearInterval(timer); };
   }, [orgId]);
   async function inspect(id) { try { const r = await api(`/v1/scripts/runs/${id}`); setOutput((prev) => ({ ...prev, [id]: r.output || "No output reported yet." })); } catch (e) { setError(e.message); } }
-  return <section className="card ops-section" aria-label="Script run history"><h2 className="ops-section-title">Run history</h2><p className="ops-muted">Latest 100 runs, including queued commands and patch scans. Refreshes every ten seconds.</p>{error && <p role="alert">{error}</p>}{rows.map((r) => <details key={r.id} className="ops-run" onToggle={(e) => { if (e.currentTarget.open) inspect(r.id); }}><summary><span><strong>#{r.id} · {scripts.find((s) => s.id === r.script_id)?.name || `Script #${r.script_id}`}</strong><small>{devices.find((d) => d.id === r.device_id)?.hostname || `Endpoint #${r.device_id}`} · {date(r.created_at)}{r.exit_code != null ? ` · Exit ${r.exit_code}` : ""}</small></span><Status tone={runTone(r)}>{r.status}</Status></summary><pre>{r.status === "interrupted" ? r.output : output[r.id] ?? "Loading output…"}</pre><button className="ops-button" onClick={() => inspect(r.id)}>Refresh output</button></details>)}{!rows.length && <Empty title="No runs yet">Queued and completed runs stay here after navigation.</Empty>}</section>;
+  return <section className="card ops-section" aria-label="Script run history"><h2 className="ops-section-title">Run history</h2><p className="ops-muted">Latest 100 runs, including queued commands and patch scans. Refreshes every ten seconds.</p>{error && <p role="alert">{error}</p>}{rows.map((r) => <details key={r.id} className="ops-run" onToggle={(e) => { if (e.currentTarget.open) inspect(r.id); }}><summary><span><strong>#{r.id} · {scripts.find((s) => s.id === r.script_id)?.name || `Script #${r.script_id}`}</strong><small>{devices.find((d) => d.id === r.device_id)?.hostname || `Endpoint #${r.device_id}`} · {date(r.created_at)}{r.exit_code != null ? ` · Exit ${r.exit_code}` : ""}</small></span><Status tone={runTone(r)}>{r.status}</Status></summary><pre>{r.status === "interrupted" ? r.output : output[r.id] ?? "Loading output…"}</pre><button className="ops-button" onClick={() => inspect(r.id)}>Refresh output</button></details>)}{!loaded && !error && <p role="status" className="ops-muted">Loading run history…</p>}{loaded && !rows.length && <Empty title="No runs yet">Queued and completed runs stay here after navigation.</Empty>}</section>;
 }
 
 export function TelemetryChart({ metrics }) {
