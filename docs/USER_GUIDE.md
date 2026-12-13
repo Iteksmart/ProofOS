@@ -401,6 +401,13 @@ name. **Requiring it:** once it is on for your own account, an
 administrator can tick **Require it for everyone**. Anyone signing in with a password then has to set it up before they can
 do anything else, including in sessions that are already open. This also affects scripts that sign in with a password.
 
+### 3.18j Importing ticket history
+
+On the import page, choose a ticket CSV exported from ConnectWise, Autotask, NinjaOne or another help desk, press **Check
+the tickets**, then import. Columns are matched by name; dates are read as month/day/year or ISO. Completed tickets arrive
+closed with their original date. Open ones get a new due date from today. Nothing is emailed and no automation runs.
+Importing the same file again adds nothing. Notes and time entries are not imported.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

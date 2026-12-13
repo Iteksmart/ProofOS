@@ -7,6 +7,7 @@ export function MigratePage({ api, canWrite, devices }) {
     <div className="ops-page">
       <PageHead eyebrow="Operations" title="Import and Microsoft 365 backup" description="Bring your clients and devices over from NinjaOne (or another RMM) with a CSV export, and back up a customer's Microsoft 365 OneDrive files to your own storage. Nothing is changed in the old system or in Microsoft 365." />
       <NinjaImport api={api} canWrite={canWrite} />
+      <TicketImport api={api} canWrite={canWrite} />
       <M365 api={api} canWrite={canWrite} devices={devices} />
     </div>
   );
@@ -42,6 +43,38 @@ function NinjaImport({ api, canWrite }) {
       {preview.skipped.length > 0 && <p className="ops-muted">{preview.skipped.length} row{preview.skipped.length === 1 ? "" : "s"} skipped (for example no device name or a duplicate in the file).</p>}
       {preview.devices_in_file === 0 && <p>No devices found. Columns seen: {preview.columns_found.join(", ")}.</p>}</div>}
     {done && <div className="ops-note"><p>Imported {done.devices_added} device{done.devices_added === 1 ? "" : "s"} and {done.customers_added} new client{done.customers_added === 1 ? "" : "s"}. {done.next}</p></div>}
+  </section>;
+}
+
+function TicketImport({ api, canWrite }) {
+  const [text, setText] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [done, setDone] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pick = async (e) => { const f = e.target.files?.[0]; if (f) { setText(await f.text()); setPreview(null); setDone(null); } };
+  const run = async (kind) => {
+    setError(""); setBusy(true);
+    try {
+      const r = await api(`/v1/migrate/tickets/${kind}`, { method: "POST", body: JSON.stringify({ csv: text }) });
+      if (kind === "preview") { setPreview(r); setDone(null); } else { setDone(r); setPreview(null); }
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  };
+  const plural = (n) => `${n} ticket${n === 1 ? "" : "s"}`;
+  return <section className="card ops-section" aria-label="Import ticket history">
+    <h2 className="ops-section-title">Import ticket history</h2>
+    <p className="ops-muted">Export your tickets as CSV from ConnectWise, Autotask, NinjaOne or another help desk. Columns are matched by name: number, summary, description, status, priority, client, device, contact email, assignee and date (month/day/year or ISO). Nothing is emailed and no automation runs on imported tickets; open ones get a new due date from today.</p>
+    {error && <p role="alert">{error}</p>}
+    <label className="field"><span>Ticket CSV file</span><input type="file" accept=".csv,text/csv" onChange={pick} disabled={!canWrite} /></label>
+    <div className="ops-toolbar">
+      <button className="ops-button" disabled={!canWrite || !text || busy} onClick={() => run("preview")}>Check the tickets</button>
+      {preview && preview.tickets_new > 0 && <button className="ops-button" disabled={!canWrite || busy} onClick={() => run("import")}>Import {plural(preview.tickets_new)}</button>}
+    </div>
+    {preview && <div className="ops-note"><p><strong>{preview.tickets_new}</strong> new, {preview.tickets_already_here} already here. {Object.entries(preview.by_status).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ")}</p>
+      {preview.without_a_date > 0 && <p className="ops-muted">{preview.without_a_date} without a readable date will be dated today.</p>}
+      {preview.skipped.length > 0 && <p className="ops-muted">{preview.skipped.length} row{preview.skipped.length === 1 ? "" : "s"} skipped (no summary, or a duplicate in the file).</p>}
+      {preview.tickets_in_file === 0 && <p>No tickets found. Columns seen: {preview.columns_found.join(", ")}.</p>}</div>}
+    {done && <div className="ops-note"><p>Imported {plural(done.tickets_added)} and {done.customers_added} new client{done.customers_added === 1 ? "" : "s"}.</p></div>}
   </section>;
 }
 

@@ -55,7 +55,7 @@ test("the import page previews and imports a NinjaOne export and offers Microsof
   const { orgId, headers, errors } = await workspace(page, request);
   await page.goto("/");
   await nav(page, "Import & M365 backup").click();
-  await page.locator('input[type="file"]').setInputFiles({ name: "devices.csv", mimeType: "text/csv", buffer: Buffer.from("Display Name,Organization,OS Name\nFRONT-01,Acme Dental,Windows 11\n") });
+  await page.getByRole("region", { name: "Import from NinjaOne" }).locator('input[type="file"]').setInputFiles({ name: "devices.csv", mimeType: "text/csv", buffer: Buffer.from("Display Name,Organization,OS Name\nFRONT-01,Acme Dental,Windows 11\n") });
   await page.getByRole("button", { name: /^(Check|Preview)/ }).first().click();
   await expect(page.getByText(/1 new device, 0 already here, for 1 client: Acme Dental/)).toBeVisible();
   await page.getByRole("button", { name: /^Import/ }).last().click();
@@ -63,6 +63,18 @@ test("the import page previews and imports a NinjaOne export and offers Microsof
   await page.getByRole("button", { name: "Connect a tenant" }).click();
   await expect(page.getByLabel(/Also back up mailboxes/)).toBeVisible();
   await expect(page.getByLabel(/Also back up SharePoint/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("ticket history is checked, then imported", async ({ page, request }) => {
+  const { errors } = await workspace(page, request);
+  await page.goto("/");
+  await nav(page, "Import & M365 backup").click();
+  const box = page.getByRole("region", { name: "Import ticket history" });
+  await box.getByLabel("Ticket CSV file").setInputFiles({ name: "tickets.csv", mimeType: "text/csv", buffer: Buffer.from("Summary,Status,Company\nOld printer fault,Closed,Acme\n") });
+  await box.getByRole("button", { name: "Check the tickets" }).click();
+  await box.getByRole("button", { name: "Import 1 ticket" }).click();
+  await expect(box.getByText("Imported 1 ticket and 1 new client.")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
