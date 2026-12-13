@@ -1387,6 +1387,7 @@ class ContinuumService(Base):
     standby_device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", name="fk_continuum_services_standby"), nullable=True)
     depends_on: Mapped[str] = mapped_column(Text, default="[]")  # other service ids
     runbook: Mapped[str] = mapped_column(Text, default="")
+    last_status: Mapped[str] = mapped_column(String(12), default="", server_default="")  # readiness at the last check
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

@@ -42,6 +42,8 @@ PLAYBOOKS = {
                           "Windows only. Deletes already-downloaded update files; Windows downloads them again if needed."),
     "backup_retry": ("Retry the failed backup once", {"backup.failed", "backup.missed"}, "auto",
                      "Starts the endpoint's backup again. Many failures are a network blip or a busy file."),
+    "service_restart": ("Restart the stopped service", {"monitor.service"}, "auto",
+                        "Starts a Windows or Linux service that a service monitor found stopped, then checks it is running."),
     "firewall_block": ("Block the exposed port in the endpoint's firewall", {"security"}, "approval",
                        "Adds an inbound block rule for RDP, SMB or VNC. Could lock out admins who use it, so a person approves it."),
 }
@@ -76,6 +78,8 @@ def candidates(alert: Alert, device: Device | None, enabled: list[str]) -> list[
             continue
         if key == "firewall_block" and not _exposed_service(alert.message):
             continue
+        if key == "service_restart" and (not _stopped_service(alert.message) or "mac" in (device.os or "").lower()):
+            continue
         out.append(key)
     return out
 
@@ -83,6 +87,12 @@ def candidates(alert: Alert, device: Device | None, enabled: list[str]) -> list[
 def _exposed_service(message: str) -> str | None:
     m = re.search(r"\b(RDP|SMB|VNC) is reachable", message or "")
     return m.group(1).lower() if m else None
+
+
+def _stopped_service(message: str) -> str | None:
+    """The service a monitor reported as stopped. Only plain service-name characters are ever put in a command."""
+    m = re.search(r": service ([A-Za-z0-9_.@$\- ]{1,100}?) is (stopped|inactive|failed)\b", message or "")
+    return m.group(1) if m and not m.group(1).startswith("-") else None
 
 
 def choose(alert: Alert, device: Device, options: list[str]) -> tuple[str | None, str]:
@@ -127,6 +137,11 @@ def _command(key: str, device: Device, alert: Alert) -> str:
         return opts["recycle_bin" if win else "journal"][1]
     if key == "disk_update_cache":
         return opts["update_cache"][1]
+    if key == "service_restart":
+        name = _stopped_service(alert.message)
+        if win:
+            return storage.PS + f"Start-Service -Name '{name}' -ErrorAction Stop; Start-Sleep -Seconds 5; 'SERVICE|' + (Get-Service -Name '{name}').Status"
+        return f"systemctl restart -- '{name}' && sleep 5 && echo \"SERVICE|$(systemctl is-active -- '{name}')\""
     if key == "firewall_block":
         svc = _exposed_service(alert.message)
         port = EXPOSED[svc]
@@ -289,6 +304,16 @@ def follow(db: Session, fix: AutoFix) -> None:
         if _now() - _aware(fix.created_at) > RUN_TIMEOUT:
             _close(db, fix, "failed", "The endpoint did not run the fix within 30 minutes.", close_ticket=False)
             db.commit()
+        return
+    if fix.playbook == "service_restart":
+        state = next((x.split("|", 1)[1].strip().lower() for x in (run.output or "").splitlines() if x.startswith("SERVICE|")), "")
+        ok = run.exit_code == 0 and state in ("running", "active")
+        detail.update({"exit_code": run.exit_code, "service_state": state})
+        fix.detail = json.dumps(detail)
+        _close(db, fix, "fixed" if ok else "failed",
+               "The service was started and is running." if ok else f"The service did not start (state: {state or 'unknown'}). Output:\n{(run.output or '')[-1500:]}",
+               close_ticket=ok)
+        db.commit()
         return
     freed = next((int(x.split("|")[1]) for x in (run.output or "").splitlines()
                   if x.startswith("FREED|") and x.split("|")[1].strip().lstrip("-").isdigit()), None)

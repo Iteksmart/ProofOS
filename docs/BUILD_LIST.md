@@ -144,3 +144,4 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 | Approval-gated recovery of a service onto its standby (restore to a new folder; runbook starts it) | ✅ 🧪 simulated · not yet tried with a real standby |
 
 Per-client readiness report (from the second Nemotron review): ✅ 🧪 printable from Reports; not yet used with a real client.
+Restart a stopped service (auto-fix, opt-in) and a ticket when recovery readiness drops: ✅ 🧪 tested with simulated endpoints. Test list: docs/TEST_CHECKLIST.md.

@@ -282,6 +282,33 @@ def _drill_ticket(db: Session, drill: ContinuumDrill, svc: ContinuumService, pro
     db.commit()
 
 
+_last_watch = [0.0]
+
+
+def watch_readiness(db: Session, force: bool = False) -> int:
+    """Open a ticket when a service that was ready stops being ready. Checked every 15 minutes."""
+    import time
+
+    from app.models.models import Ticket
+
+    if not force and time.monotonic() - _last_watch[0] < 900:
+        return 0
+    _last_watch[0] = time.monotonic()
+    opened = 0
+    for svc in db.query(ContinuumService).order_by(ContinuumService.id).all():
+        r = readiness(db, svc)
+        dropped = svc.last_status == "ready" and r["status"] != "ready"
+        svc.last_status = r["status"]
+        title = f"Recovery readiness dropped: {svc.name}"[:500]
+        if dropped and not db.query(Ticket.id).filter(Ticket.org_id == svc.org_id, Ticket.title == title,
+                                                      Ticket.status.notin_(("closed", "resolved", "cancelled"))).first():
+            db.add(Ticket(org_id=svc.org_id, title=title, status="open", priority="high", severity="P2", category="general", assignee="",
+                          body=f"This service was ready and is now {r['status']} ({r['score']}%).\n- " + "\n- ".join(r["findings"][:10])))
+            opened += 1
+    db.commit()
+    return opened
+
+
 def follow_drills(db: Session) -> int:
     finished = 0
     for drill in db.query(ContinuumDrill).filter(ContinuumDrill.status == "running").all():

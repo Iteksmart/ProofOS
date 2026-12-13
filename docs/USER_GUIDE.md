@@ -425,6 +425,12 @@ backups and restore tests, recovery readiness, threat incidents, tickets and rec
 **Print or save as PDF** prints the report alone. Where ProofOS has no data it says so ("no data", "not set up"); that is
 not the same as healthy. Read it before sending it to a client.
 
+### 3.18m Restarting a stopped service, and readiness tickets
+
+In **Nemotron auto-fix**, turn on **Restart the stopped service** (off by default). When a service check run from the agent
+finds a Windows or Linux service stopped, the service is started and checked; the ticket closes only if it is running.
+In **Continuum**, a service that was ready and stops being ready opens a high-priority ticket with the reasons.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore
