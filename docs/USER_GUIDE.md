@@ -377,6 +377,14 @@ An admin or manager approves it, which signs that exact version into the proof l
 a new draft that needs approval again. **Apply to an open ticket** adds the steps as an internal note. A playbook never
 runs a command by itself.
 
+### 3.18g NetFlow and IPFIX (who is using the link)
+
+On a router, switch or firewall that is already listed under **Network devices** with a collector, point the flow export
+(NetFlow v5 or v9, or IPFIX) at the collector's address on **UDP 2055**. Allow that port inbound on the collector's
+firewall. Open the device to see the last 24 hours: the largest conversations by source, destination and service.
+Totals arrive every five minutes and are kept for a week. Only packets from managed devices are read, and sampled
+exports are shown as sent, not multiplied up.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

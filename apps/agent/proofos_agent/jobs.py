@@ -232,6 +232,11 @@ def policy_block(body: str, *, allow_commands: bool, deny_patterns: list[str], l
 TRAPS_PURPOSE = "proofos.traps.v1"
 
 
+def flow_sources(msg: dict) -> list[dict]:
+    """Flow exporters from an already verified trap-config envelope (call check_traps first)."""
+    return [d for d in msg["envelope"].get("flow_sources", []) if isinstance(d, dict) and isinstance(d.get("host"), str) and isinstance(d.get("id"), int)][:500]
+
+
 def check_traps(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datetime | None = None) -> list[dict]:
     """Verify the server-signed list of network devices this collector accepts SNMP traps from."""
     env, sig = msg.get("envelope"), msg.get("signature", "")

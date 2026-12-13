@@ -144,12 +144,35 @@ function DeviceDetail({ api, d, canWrite, onChange }) {
       {d.neighbors?.length > 0 && <><h3 className="ops-section-title">Neighbours (LLDP)</h3>
         <DataTable columns={["This port", "Connected to", "Their port"]}>{d.neighbors.map((n, i) => <tr key={i}><td className="font-mono">{n.local_port}</td>
           <td><strong>{n.remote_name || n.remote_chassis}</strong>{n.remote_descr && <small>{n.remote_descr.slice(0, 80)}</small>}</td><td className="font-mono">{n.remote_port}</td></tr>)}</DataTable></>}
+      <TrafficAndTraps api={api} id={d.id} />
       <ConfigBackups api={api} d={d} canWrite={canWrite} />
     </div>
   );
 }
 
 /* ---------------------------------------------------------------- configuration backups */
+const volume = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`;
+
+function TrafficAndTraps({ api, id }) {
+  const [flows, setFlows] = useState(null);
+  const [traps, setTraps] = useState([]);
+  useEffect(() => {
+    api(`/v1/network-devices/${id}/flows`).then(setFlows).catch(() => setFlows(null));
+    api(`/v1/network-devices/${id}/traps`).then((r) => setTraps(Array.isArray(r) ? r : [])).catch(() => setTraps([]));
+  }, [id]);
+  return (
+    <div className="lead-detail">
+      <h4>Traffic, last 24 hours</h4>
+      {!flows?.windows ? <p className="ops-muted">No NetFlow or IPFIX received. To see what uses the link, point the device's flow export at its collector on UDP 2055.</p> : <>
+        <p>{volume(flows.bytes)} in {flows.flows} flows. Sampled exports are shown as sent.</p>
+        <table className="ops-table"><thead><tr><th>Source</th><th>Destination</th><th>Service</th><th>Data</th></tr></thead>
+          <tbody>{flows.conversations.map((c) => <tr key={`${c.src}-${c.dst}-${c.service}`}><td>{c.src}</td><td>{c.dst}</td><td>{c.service}</td><td>{volume(c.bytes)}</td></tr>)}</tbody></table>
+      </>}
+      {traps.length > 0 && <><h4>Recent SNMP traps</h4><ul>{traps.slice(0, 10).map((t) => <li key={t.id}>{t.summary}</li>)}</ul></>}
+    </div>
+  );
+}
+
 function ConfigBackups({ api, d, canWrite }) {
   const [info, setInfo] = useState(null);
   const [form, setForm] = useState(null);

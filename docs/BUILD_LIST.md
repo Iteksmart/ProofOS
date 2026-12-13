@@ -135,7 +135,8 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 |---|---|
 | 3-5 supervised pilot MSPs with measured results | Owner |
 | Microsoft 365 backup (OneDrive files via collector) | ✅ 🧪 built and tested with simulated Microsoft; not yet run on a real tenant · mail and SharePoint ⏳ |
-| SNMP traps (v1/v2c; port down/up, restart, failed login) | ✅ 🧪 simulated packets; not yet a real switch · v3 traps and NetFlow ⏳ |
+| SNMP traps (v1/v2c; port down/up, restart, failed login) | ✅ 🧪 simulated packets; not yet a real switch · v3 traps ⏳ |
+| NetFlow v5/v9 and IPFIX on collectors: top conversations per network device | ✅ 🧪 hand-built packets; not yet a real router |
 | ConnectWise Manage and Autotask connectors (tickets, notes, close, status back) | ✅ 🧪 simulated servers only; not yet a live instance of either |
 
 | Approval-gated recovery of a service onto its standby (restore to a new folder; runbook starts it) | ✅ 🧪 simulated · not yet tried with a real standby |

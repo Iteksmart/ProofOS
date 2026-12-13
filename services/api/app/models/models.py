@@ -1559,3 +1559,16 @@ class Playbook(Base):
     uses: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class FlowWindow(Base):
+    """A few minutes of NetFlow/IPFIX totals for one network device: overall volume and its largest conversations."""
+
+    __tablename__ = "flow_windows"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_flow_windows_org"), index=True)
+    network_device_id: Mapped[int] = mapped_column(ForeignKey("network_devices.id", name="fk_flow_windows_nd", ondelete="CASCADE"), index=True)
+    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    flows: Mapped[int] = mapped_column(Integer, default=0)
+    top: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)

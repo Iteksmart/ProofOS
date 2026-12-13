@@ -11,12 +11,12 @@ import time
 
 import httpx
 
-from proofos_agent import __version__, backups, executor, inventory, jobs, defence, monitors, netconfig, netdev, power, security, traps, updater
+from proofos_agent import __version__, backups, executor, inventory, jobs, defence, monitors, netconfig, netdev, netflow, power, security, traps, updater
 from proofos_agent.config import Config
 from proofos_agent.state import State
 
 log = logging.getLogger("proofos-agent")
-CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power", "security", "defence", "snmp-traps",
+CAPABILITIES = ["signed-jobs", "push", "stream-output", "cancel", "spool", "self-update", "lockdown", "terminal", "monitors", "network-collector", "backups", "netconfig", "power", "security", "defence", "snmp-traps", "netflow",
                 "shell:sh", "shell:bash", "shell:cmd", "shell:powershell", "shell:pwsh", "shell:python"]
 
 
@@ -341,6 +341,7 @@ class Agent:
         except jobs.Rejected as exc:
             log.warning("trap source list rejected: %s", exc)
             return
+        self._run_flows(jobs.flow_sources(r.json()))
         listener = getattr(self, "_traps", None)
         if listener is None:
             if not devices:
@@ -361,6 +362,24 @@ class Agent:
             except Exception:
                 listener.events.extendleft(reversed(events))  # keep them for the next try
                 raise
+
+    def _run_flows(self, sources: list[dict]) -> None:
+        """NetFlow/IPFIX from the same signed list: listen, and send the totals every five minutes."""
+        listener = getattr(self, "_flows", None)
+        if listener is None:
+            if not sources:
+                return
+            listener = self._flows = netflow.FlowListener()
+            self._flows_sent = time.monotonic()
+        listener.set_devices({ip: d["id"] for d in sources if (ip := traps.source_ip(d["host"]))})
+        if sources and not listener.start():
+            return
+        if time.monotonic() - self._flows_sent < 300:
+            return
+        self._flows_sent = time.monotonic()
+        summaries = listener.drain()
+        if summaries:  # a failed send loses that window: flow totals are a trend, not a ledger
+            self.http.post("/v1/agent/network-flows", params={"device_id": self.cfg.device_id}, json={"summaries": summaries}, timeout=30).raise_for_status()
 
     # ---------------------------------------------------------------- remote power (collector)
     def run_power(self) -> None:
@@ -456,6 +475,8 @@ class Agent:
         if getattr(self, "_collector", None) is not None:
             if getattr(self, "_traps", None) is not None:
                 self._traps.stop()
+            if getattr(self, "_flows", None) is not None:
+                self._flows.stop()
             self._collector.stop()  # a clean stop: so an unclean one (kill, crash, power loss) is noticed at the next start
         self.pool.shutdown(wait=True, cancel_futures=False)
         return self.exit_code

@@ -262,3 +262,14 @@ def remove(nd_id: int, db: Session = Depends(get_db), user=Depends(get_current_u
         dev.status, dev.device_type = "retired", "network"
     db.commit()
     emit(db, "network.device.removed", {"host": host}, actor_of(user), {"org_id": user.org_id}, {"reason": "no longer monitored"})
+
+
+@router.get("/{nd_id}/flows")
+def flow_summary(nd_id: int, hours: int = 24, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Who and what is using the link, from the device's NetFlow/IPFIX export."""
+    from app.services import flows
+
+    nd = db.query(NetworkDevice).filter(NetworkDevice.id == nd_id, NetworkDevice.org_id == user.org_id).first()
+    if nd is None:
+        raise HTTPException(status_code=404, detail="network device not found")
+    return flows.summary(db, nd, max(1, min(hours, 168)))

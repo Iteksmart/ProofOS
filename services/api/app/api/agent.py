@@ -489,7 +489,8 @@ def trap_config(device_id: int, db: Session = Depends(get_db), agent: None = Dep
         if c.get("version") == "2c" and c.get("community"):
             items.append({"id": nd.id, "host": nd.host, "community": c["community"]})
     now = dt.datetime.now(dt.timezone.utc)
-    env = {"purpose": TRAPS_PURPOSE, "device_id": device_id, "devices": items, "issued_at": now.isoformat(),
+    flow_sources = [{"id": nd.id, "host": nd.host} for nd in db.query(NetworkDevice).filter(NetworkDevice.collector_id == device_id).limit(500).all()]
+    env = {"purpose": TRAPS_PURPOSE, "device_id": device_id, "devices": items, "flow_sources": flow_sources, "issued_at": now.isoformat(),
            "expires_at": (now + dt.timedelta(minutes=10)).isoformat()}
     return {"envelope": env, "signature": agent_jobs.sign(env)}
 
@@ -516,3 +517,22 @@ def network_traps(device_id: int, payload: dict, request: Request, db: Session =
         out["accepted"] += r["accepted"]
         out["dropped"] += r["dropped"]
     return out
+
+
+@router.post("/network-flows")
+def network_flows(device_id: int, payload: dict, request: Request, db: Session = Depends(get_db)):
+    from app.models.models import NetworkDevice
+    from app.services import flows
+
+    verify_agent(request, db, device_id)
+    summaries = payload.get("summaries")
+    if not isinstance(summaries, list):
+        raise HTTPException(status_code=422, detail="summaries must be a list")
+    accepted = 0
+    for s in summaries[:500]:
+        nd = db.get(NetworkDevice, s["nd_id"]) if isinstance(s, dict) and isinstance(s.get("nd_id"), int) else None
+        if nd is None or nd.collector_id != device_id:
+            continue  # only the collector that manages a device may report its traffic
+        accepted += flows.ingest(db, nd, s)
+    db.commit()
+    return {"accepted": accepted}
