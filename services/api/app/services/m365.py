@@ -49,4 +49,5 @@ def task_block(conn: M365Connection | None) -> dict | None:
     """What the collector needs to copy the tenant's files. Sent only to the assigned endpoint, never stored in a task."""
     if conn is None:
         return None
-    return {"tenant_id": conn.tenant_id, "client_id": conn.client_id, "client_secret": json.loads(vault.decrypt(conn.secret_enc))["secret"]}
+    return {"tenant_id": conn.tenant_id, "client_id": conn.client_id, "client_secret": json.loads(vault.decrypt(conn.secret_enc))["secret"],
+            "include_mail": bool(conn.include_mail)}

@@ -31,6 +31,11 @@ class ConnectIn(BaseModel):
     repository_id: int
     device_id: int  # the collector: an endpoint with the ProofOS agent that has disk space and a good connection
     interval_hours: int = Field(24, ge=1, le=168)
+    include_mail: bool = False
+
+
+class OptionsIn(BaseModel):
+    include_mail: bool
 
 
 def _out(c: M365Connection, db: Session) -> dict:
@@ -41,7 +46,7 @@ def _out(c: M365Connection, db: Session) -> dict:
         if r:
             last = {"status": r.status, "finished_at": r.finished_at, "stats": json.loads(r.stats or "{}") if getattr(r, "stats", None) else {}}
     return {"id": c.id, "name": c.name, "tenant_id": c.tenant_id, "client_id": c.client_id, "policy_id": c.policy_id,
-            "users_found": c.users_found, "last_check": c.last_check, "last_checked_at": c.last_checked_at, "last_backup": last}
+            "include_mail": c.include_mail, "users_found": c.users_found, "last_check": c.last_check, "last_checked_at": c.last_checked_at, "last_backup": last}
 
 
 @router.get("")
@@ -49,7 +54,7 @@ def list_connections(db: Session = Depends(get_db), user=Depends(get_current_use
     rows = db.query(M365Connection).filter(M365Connection.org_id == user.org_id).order_by(M365Connection.id).all()
     return {"connections": [_out(c, db) for c in rows],
             "setup": ["In Microsoft Entra admin center: App registrations, New registration (single tenant).",
-                      "API permissions, Microsoft Graph, Application permissions: User.Read.All and Files.Read.All (read only). Grant admin consent.",
+                      "API permissions, Microsoft Graph, Application permissions: User.Read.All and Files.Read.All, plus Mail.Read if you want mailboxes too (all read only). Grant admin consent.",
                       "Certificates & secrets: create a client secret and paste it here once; it is stored encrypted.",
                       "Choose a collector endpoint with enough disk space (OneDrive files are staged there before the encrypted copy goes to your repository)."]}
 
@@ -77,11 +82,11 @@ def connect(payload: ConnectIn, db: Session = Depends(get_db), user=Depends(get_
     db.flush()
     db.add(BackupAssignment(org_id=user.org_id, policy_id=pol.id, device_id=dev.id))
     conn = M365Connection(org_id=user.org_id, name=payload.name.strip(), tenant_id=payload.tenant_id.strip(), client_id=payload.client_id.strip(),
-                          secret_enc=vault.encrypt(json.dumps({"secret": payload.client_secret})), policy_id=pol.id, users_found=found,
+                          secret_enc=vault.encrypt(json.dumps({"secret": payload.client_secret})), policy_id=pol.id, users_found=found, include_mail=payload.include_mail,
                           last_check="Sign-in worked", last_checked_at=dt.datetime.now(dt.timezone.utc))
     db.add(conn)
     db.commit()
-    emit(db, "m365.connected", {"connection_id": conn.id, "tenant": conn.tenant_id, "collector_device_id": dev.id, "users": found},
+    emit(db, "m365.connected", {"connection_id": conn.id, "tenant": conn.tenant_id, "collector_device_id": dev.id, "users": found, "mail": conn.include_mail},
          actor_of(user), {"org_id": user.org_id}, {"reason": "Microsoft 365 backup connected"})
     return _out(conn, db)
 
@@ -99,6 +104,18 @@ def check(cid: int, db: Session = Depends(get_db), user=Depends(get_current_user
         c.last_check = str(exc)[:300]
     c.last_checked_at = dt.datetime.now(dt.timezone.utc)
     db.commit()
+    return _out(c, db)
+
+
+@router.patch("/{cid}")
+def options(cid: int, payload: OptionsIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _admin(user)
+    c = db.query(M365Connection).filter(M365Connection.id == cid, M365Connection.org_id == user.org_id).first()
+    if c is None:
+        raise HTTPException(status_code=404, detail="not found")
+    c.include_mail = payload.include_mail
+    db.commit()
+    emit(db, "m365.options.changed", {"connection_id": c.id, "mail": c.include_mail}, actor_of(user), {"org_id": user.org_id}, {"reason": "Microsoft 365 mail backup setting"})
     return _out(c, db)
 
 

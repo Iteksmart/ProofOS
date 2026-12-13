@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import false, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -1522,6 +1522,7 @@ class M365Connection(Base):
     client_id: Mapped[str] = mapped_column(String(80))
     secret_enc: Mapped[str] = mapped_column(Text)
     policy_id: Mapped[int | None] = mapped_column(ForeignKey("backup_policies.id", name="fk_m365_connections_policy", ondelete="SET NULL"), nullable=True, index=True)
+    include_mail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     users_found: Mapped[int] = mapped_column(Integer, default=0)
     last_check: Mapped[str] = mapped_column(String(300), default="")
     last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

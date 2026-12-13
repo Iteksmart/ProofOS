@@ -423,6 +423,11 @@ Setup (admin or manager):
 
 Not yet proven against a live customer tenant: run it on one test tenant before selling it.
 
+**Mailboxes (optional).** Tick the mailbox option when connecting, or press **Include mail** on a connected tenant. Add the
+Mail.Read application permission and give admin consent. Each message is saved as an .eml file under `_mailboxes`, in
+folders like the mailbox's. Restoring gives you those files to open in Outlook; ProofOS does not put mail back into the
+mailbox. The collector needs agent 2.9.0 or later. Not yet tried against a real tenant.
+
 ### 3.18c SNMP traps (instant network alerts)
 
 Network devices polled through a collector can tell ProofOS the moment something happens, instead of waiting for the next

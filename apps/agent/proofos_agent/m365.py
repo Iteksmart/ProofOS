@@ -1,12 +1,13 @@
-"""Microsoft 365 backup source: copies each user's OneDrive files into a local staging folder.
+"""Microsoft 365 backup source: copies each user's OneDrive files, and optionally mail, into a local staging folder.
 
 The agent then backs that folder up with restic like any other folder, so encryption, retention, restore tests and
 alerts all work the same. Data goes from Microsoft to this machine to the customer's own repository; it never passes
-through the ProofOS server. Only files are copied (no mailboxes yet), only with read permission, and nothing is
-changed in Microsoft 365.
+through the ProofOS server. Only read permission is used and nothing is changed in Microsoft 365. Mail is saved as
+one .eml file per message, in folders that mirror the mailbox. SharePoint sites are not covered.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import re
@@ -74,6 +75,45 @@ def _keep(new: dict, old: dict, seg: str) -> None:
         new.pop(seg, None)
 
 
+def _mail(client: httpx.Client, auth: dict, user: dict, base: str, staging: pathlib.Path, old: dict, new: dict, stats: dict, total: list[int]) -> None:
+    """One mailbox. A message never changes its content, so one that is already saved is not fetched again."""
+    hdr = {**auth, "Prefer": 'IdType="ImmutableId"'}  # ids stay the same when a message is moved
+    root = f"{GRAPH}/users/{user['id']}"
+    stack = [(f"{root}/mailFolders?includeHiddenFolders=false&$top=100", base)]
+    while stack:
+        url, rel = stack.pop()
+        for folder in _pages(client, url, hdr):
+            path = f"{rel}/{safe_name(folder.get('displayName', ''))}"
+            if folder.get("childFolderCount"):
+                stack.append((f"{root}/mailFolders/{folder['id']}/childFolders?$top=100", path))
+            for msg in _pages(client, f"{root}/mailFolders/{folder['id']}/messages?$select=id,receivedDateTime&$top=200", hdr):
+                stamp = safe_name((msg.get("receivedDateTime") or "undated")[:19].replace(":", ""))
+                seg = f"{path}/{stamp}-{hashlib.sha256(msg['id'].encode()).hexdigest()[:20]}.eml"
+                dest = staging / seg
+                stats["messages"] += 1
+                new[seg] = "mail"
+                if old.get(seg) == "mail" and dest.exists():
+                    continue
+                if total[0] > MAX_TOTAL:
+                    stats["errors"].append(f"{seg}: skipped (size limit)")
+                    _keep(new, old, seg)
+                    continue
+                try:
+                    r = _request(client, "GET", f"{root}/messages/{msg['id']}/$value", headers=hdr)
+                    if r.status_code != 200:
+                        raise M365Error(f"download returned {r.status_code}")
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    part = dest.with_name(dest.name + ".part")
+                    part.write_bytes(r.content)
+                    part.replace(dest)
+                    total[0] += len(r.content)
+                    stats["messages_downloaded"] += 1
+                    stats["bytes_downloaded"] += len(r.content)
+                except (OSError, httpx.HTTPError, M365Error) as exc:
+                    stats["errors"].append(f"{seg}: {str(exc)[:120]}")
+                    _keep(new, old, seg)
+
+
 def sync(m: dict, staging: pathlib.Path, manifest_path: pathlib.Path, transport: httpx.BaseTransport | None = None) -> dict:
     """Bring `staging` in line with the users' OneDrive files. Unchanged files are not downloaded again."""
     staging.mkdir(parents=True, exist_ok=True)
@@ -82,7 +122,7 @@ def sync(m: dict, staging: pathlib.Path, manifest_path: pathlib.Path, transport:
     except (OSError, ValueError):
         old = {}
     new: dict[str, str] = {}
-    stats = {"users": 0, "no_onedrive": 0, "files": 0, "downloaded": 0, "bytes_downloaded": 0, "errors": []}
+    stats = {"users": 0, "no_onedrive": 0, "files": 0, "downloaded": 0, "messages": 0, "messages_downloaded": 0, "bytes_downloaded": 0, "errors": []}
     total = 0
     with httpx.Client(transport=transport, timeout=httpx.Timeout(60.0, read=300.0), follow_redirects=False) as client:
         tok = token(client, m["tenant_id"], m["client_id"], m["client_secret"])
@@ -140,6 +180,17 @@ def sync(m: dict, staging: pathlib.Path, manifest_path: pathlib.Path, transport:
                         _keep(new, old, seg)
             if not seen_any:
                 stats["no_onedrive"] += 1
+            if m.get("include_mail"):
+                root = f"_mailboxes/{base}"
+                counted = [total]
+                try:
+                    _mail(client, auth, u, root, staging, old, new, stats, counted)
+                except (M365Error, httpx.HTTPError) as exc:  # no permission or a broken mailbox: keep what we had
+                    stats["errors"].append(f"{upn} mail: {str(exc)[:120]} (needs the Mail.Read application permission)")
+                    for seg, sig in old.items():
+                        if seg.startswith(root + "/"):
+                            new.setdefault(seg, sig)
+                total = counted[0]
     # Remove files that were deleted in Microsoft 365 so the next snapshot matches what exists now.
     for gone in set(old) - set(new):
         try:

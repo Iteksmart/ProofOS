@@ -70,3 +70,44 @@ def test_bad_credentials_stop_with_a_readable_error(tmp_path):
     t = httpx.MockTransport(lambda r: httpx.Response(401, json={"error_description": "AADSTS7000215: Invalid client secret.\r\nTrace ID: x"}))
     with pytest.raises(m365.M365Error, match="AADSTS7000215"):
         m365.sync(M, tmp_path / "s", tmp_path / "m.json", t)
+
+
+def mailbox(denied=False):
+    calls = {"mime": 0}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        u = str(req.url)
+        if u.startswith(m365.LOGIN):
+            return httpx.Response(200, json={"access_token": "tok"})
+        if "/users?" in u:
+            return httpx.Response(200, json={"value": [{"id": "u1", "userPrincipalName": "alice@corp.com"}]})
+        if "/drive/" in u:
+            return httpx.Response(404)
+        if denied:
+            return httpx.Response(403)
+        if u.endswith("/$value"):
+            calls["mime"] += 1
+            return httpx.Response(200, content=b"Subject: hi\r\n\r\nbody")
+        if "/childFolders" in u:
+            return httpx.Response(200, json={"value": [{"id": "f2", "displayName": "..", "childFolderCount": 0}]})
+        if "/f1/messages" in u:
+            return httpx.Response(200, json={"value": [{"id": "AAA/b=", "receivedDateTime": "2026-12-01T10:00:00Z"}]})
+        if "/messages?" in u:
+            return httpx.Response(200, json={"value": []})
+        return httpx.Response(200, json={"value": [{"id": "f1", "displayName": "Inbox", "childFolderCount": 1}]})
+
+    return httpx.MockTransport(handler), calls
+
+
+def test_mail_is_saved_once_and_kept_when_access_is_lost(tmp_path):
+    cfg = {**M, "include_mail": True}
+    t, calls = mailbox()
+    st = m365.sync(cfg, tmp_path / "stage", tmp_path / "m.json", t)
+    assert st["messages"] == 1 and st["messages_downloaded"] == 1 and not st["errors"]
+    (eml,) = list((tmp_path / "stage").rglob("*.eml"))
+    assert eml.relative_to(tmp_path / "stage").as_posix().startswith("_mailboxes/alice@corp.com/Inbox/2026-12-01T100000-")
+    t2, calls2 = mailbox()
+    m365.sync(cfg, tmp_path / "stage", tmp_path / "m.json", t2)
+    assert calls2["mime"] == 0
+    st = m365.sync(cfg, tmp_path / "stage", tmp_path / "m.json", mailbox(denied=True)[0])
+    assert "Mail.Read" in st["errors"][0] and eml.exists()
