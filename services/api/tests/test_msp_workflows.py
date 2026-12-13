@@ -9,12 +9,16 @@ def test_ticket_rule_raises_priority(auth_client):
     rule = client.post("/v1/automations", json={
         "org_id": org_id, "name": "Triage low-priority intake",
         "action": "raise_ticket_priority",
-        "condition": json.dumps({"field": "priority", "value": "low"}),
+        "condition": json.dumps({"field": "title", "value": "Printer support"}),
     })
     assert rule.status_code == 201, rule.text
-    for priority, expected in [("low", "high"), ("normal", "normal"), ("urgent", "urgent")]:
+    for title, priority, expected in [
+        ("Printer support", "low", "high"),
+        ("Other request", "low", "low"),
+        ("Printer support", "urgent", "urgent"),
+    ]:
         ticket = client.post("/v1/tickets", json={
-            "org_id": org_id, "title": "Printer support", "priority": priority,
+            "org_id": org_id, "title": title, "priority": priority,
         })
         assert ticket.status_code == 201, ticket.text
         assert ticket.json()["priority"] == expected

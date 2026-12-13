@@ -169,7 +169,8 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
                 result = "skipped: no eligible open ticket"
         elif a.action in {"notify", "alert"}:
             sev = "warning" if a.action == "notify" else "critical"
-            db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=f"Automation '{a.name}' fired: {trigger} {context}"))
+            alert_context = {key: value for key, value in context.items() if key != "title"}
+            db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=f"Automation '{a.name}' fired: {trigger} {alert_context}"))
             result = f"trigger={trigger} action={a.action}"
         else:
             result = f"trigger={trigger} action={a.action}"

@@ -150,7 +150,7 @@ def create_ticket(payload: TicketCreate, db: Session = Depends(get_db), user=Dep
 
     evaluate(db, t.org_id, "ticket.opened", {
         "ticket_id": t.id, "priority": t.priority, "status": t.status,
-        "category": t.category, "customer_id": t.customer_id,
+        "category": t.category, "customer_id": t.customer_id, "title": t.title,
     })
     return t
 
