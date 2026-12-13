@@ -110,7 +110,7 @@ code, pre, kbd, .font-mono, .mono { font-family: var(--font-mono); font-size: 0.
 /* ============================================================
    Tailwind slate → token remap (keeps existing markup themeable)
    ============================================================ */
-.bg-slate-950 { background-color: var(--bg) !important; }
+.bg-slate-950, .bg-slate-950\/60 { background-color: var(--bg) !important; }
 .bg-slate-900 { background-color: var(--surface-1) !important; }
 .bg-slate-800, .bg-slate-800\/70, .bg-slate-800\/50 { background-color: var(--surface-2) !important; }
 .bg-slate-700 { background-color: var(--surface-3) !important; }
