@@ -71,3 +71,34 @@ test("a network device shows its traffic panel and Continuum opens", async ({ pa
   await expect(page.getByRole("heading", { name: /Continuum|Recovery/ }).first()).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("Recover to standby asks for approval before anything reaches the standby", async ({ page, request }) => {
+  const { orgId, headers, errors } = await workspace(page, request);
+  const endpoint = async (hostname) => {
+    const d = await (await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname, os: "Ubuntu 24.04", device_type: "server" } })).json();
+    const agent = { "X-Agent-Token": d.device_secret };
+    await request.post(`${API}/v1/devices/${d.id}/heartbeat`, { headers: agent, data: { status: "online", agent_version: "2.11.0" } });
+    return { id: d.id, agent };
+  };
+  const app = await endpoint("app-01");
+  const standby = await endpoint("app-02");
+  const repo = await (await request.post(`${API}/v1/backups/repositories`, { headers, data: { name: "NAS", kind: "local", settings: { path: "/mnt/nas" } } })).json();
+  await request.post(`${API}/v1/backups/policies`, { headers, data: { name: "App", repository_id: repo.id, paths: ["/srv/app"], device_ids: [app.id] } });
+  const work = async (e) => (await (await request.get(`${API}/v1/agent/backup-tasks?device_id=${e.id}`, { headers: e.agent })).json()).envelope.tasks;
+  const [backup] = await work(app);
+  await request.post(`${API}/v1/agent/backup-tasks/${backup.run_id}/result?device_id=${app.id}`, { headers: app.agent, data: { status: "success", snapshot_id: "abc123" } });
+  const service = await request.post(`${API}/v1/continuum/services`, { headers, data: { name: "Payroll", tier: "warm", rto_s: 900, rpo_s: 86400, device_ids: [app.id], standby_device_id: standby.id } });
+  expect(service.ok(), await service.text()).toBeTruthy();
+
+  await page.goto("/");
+  await nav(page, "Continuum").click();
+  const asked = page.waitForResponse((r) => r.url().includes("/recover") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Recover to standby" }).click();
+  const { approval_id, note } = await (await asked).json();
+  await expect(page.getByText(note)).toBeVisible();
+  expect(await work(standby)).toEqual([]);
+  expect((await request.post(`${API}/v1/approvals/${approval_id}/approve`, { headers })).ok()).toBeTruthy();
+  const [restore] = await work(standby);
+  expect(restore.kind).toBe("restore");
+  expect(errors).toEqual([]);
+});
