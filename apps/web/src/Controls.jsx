@@ -545,6 +545,7 @@ export function SetupGuide({ api, orgId, features, devices, customers, tickets, 
   const [attempt, setAttempt] = useState(0);
   const hideKey = `proofos_setup_hidden_${orgId}`;
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(hideKey) === "1"; } catch { return false; } });
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     let active = true;
     async function refresh() {
@@ -587,7 +588,10 @@ export function SetupGuide({ api, orgId, features, devices, customers, tickets, 
   const done = steps.filter((s) => s[3]).length;
   const next = steps.find((s) => !s[3]);
   const invited = users.length > 1;
-  const visibleSteps = [...steps, ["admin", "Invite a teammate", "Optional. Add someone when you’re ready to share this workspace.", invited]];
+  const allSteps = [...steps, ["admin", "Invite a teammate", "Optional. Add someone when you’re ready to share this workspace.", invited]];
+  // On the Overview only the next step shows, so the dashboard stays on the first screen.
+  const compact = !standalone && !showAll;
+  const visibleSteps = allSteps.map((step, i) => [...step, i + 1]).filter((step) => !compact || (next ? step[1] === next[1] : !step[3]));
   return (
     <section className="card setup-guide" aria-label="Setup guide">
       <div className="ops-toolbar">
@@ -596,11 +600,12 @@ export function SetupGuide({ api, orgId, features, devices, customers, tickets, 
         {!standalone && <button className="ops-link" onClick={() => { setHidden(true); try { localStorage.setItem(hideKey, "1"); } catch { /* private mode */ } }}>Hide guide</button>}
       </div>
       <div className="setup-progress" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}><i style={{ width: `${(done / steps.length) * 100}%` }} /></div>
-      <ol className="setup-steps">{visibleSteps.map(([view, title, hint, ok], i) => <li key={title} className={ok ? "done" : next?.[1] === title ? "next" : ""}>
-        <span className="setup-mark" aria-hidden="true">{ok ? "✓" : i + 1}</span>
+      <ol className="setup-steps">{visibleSteps.map(([view, title, hint, ok, number]) => <li key={title} className={ok ? "done" : next?.[1] === title ? "next" : ""}>
+        <span className="setup-mark" aria-hidden="true">{ok ? "✓" : number}</span>
         <span><strong>{title}</strong><small>{hint}</small></span>
         {!ok && <button className={next?.[1] === title ? "ops-button primary" : "ops-button"} onClick={() => onNavigate(view)}>{next?.[1] === title ? "Start" : title === "Invite a teammate" ? "Invite" : "Go"}</button>}
       </li>)}</ol>
+      {!standalone && <button type="button" className="ops-link" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "Show only the next step" : `Show all ${allSteps.length} steps`}</button>}
     </section>
   );
 }

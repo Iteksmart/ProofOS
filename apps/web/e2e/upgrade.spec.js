@@ -47,6 +47,9 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   const conn = await request.post(`${API}/v1/integrations/connections?org_id=${auth.org.id}`, { headers, data: { name: "Pilot metrics", provider: "metrics" } });
   expect(conn.ok()).toBeTruthy();
   await page.getByRole("button", { name: "Overview", exact: true }).filter({ visible: true }).first().click();
+  const showAll = page.getByRole("button", { name: /Show all \d+ steps/ });
+  await expect(showAll.or(page.getByRole("button", { name: "Show only the next step" }))).toBeVisible();
+  if (await showAll.isVisible()) await showAll.click();
   await expect(page.locator(".setup-steps li.done", { hasText: "Connect alerts and data" })).toBeVisible();
   // The upgrade request above created a real workspace ticket.
   await expect(page.locator(".setup-steps li.done", { hasText: "Create your first ticket" })).toBeVisible();
@@ -64,6 +67,7 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   await expect(page.getByRole("button", { name: "Init checklist", exact: true })).toHaveCount(0);
   await expect(page.getByText(/client onboarding checklist is available on Professional/)).toBeVisible();
   await page.getByRole("button", { name: "Tickets", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "New ticket", exact: true }).click();
   const ticketForm = page.getByRole("form", { name: "New ticket" });
   await expect(ticketForm.getByLabel("Ticket customer").locator("option:checked")).toHaveText("Available on Professional");
   await expect(ticketForm.getByLabel("Ticket customer")).toBeDisabled();

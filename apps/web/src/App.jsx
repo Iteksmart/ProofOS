@@ -1308,7 +1308,7 @@ export default function App() {
         </aside>
         <div className="min-w-0 flex-1">
           <nav aria-label="Mobile navigation" className="glass lg:hidden sticky top-[65px] z-10 px-4 py-2 mobile-page-nav">
-            <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select><button className="ops-button" onClick={() => setCommandOpen(true)}><Icon name="search" />Search</button>
+            <select aria-label="Navigate workspace" value={view} onChange={(e) => setView(e.target.value)}>{navGroups.map((g) => <optgroup key={g.label} label={g.label}>{g.items.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>)}</select>
           </nav>
           <main id="workspace-main" className={`workspace-main p-4 md:p-6 grid gap-6 view-${view}`}>
         <UpgradeDialog api={api} canWrite={canWrite} />
@@ -1962,11 +1962,11 @@ export default function App() {
           </div></>
         )}
 
-        {view === "admin" && <MfaCard api={api} isAdmin={claims.role === "admin"} />}
         {view === "admin" && <AdminPage api={api} orgId={orgId} claims={claims} devices={devices} tickets={tickets} users={users} approvals={approvals}
           killSwitch={killSwitch} setKillSwitch={setKillSwitch} runAction={runAction} load={load} newUser={newUser} setNewUser={setNewUser}
           passwordForm={passwordForm} setPasswordForm={setPasswordForm} changePassword={changePassword} passwordNotice={passwordNotice}
           pushToken={pushToken} setPushToken={setPushToken} pushTokens={pushTokens} pushResult={pushResult} setPushResult={setPushResult} loadPush={loadPush} />}
+        {view === "admin" && <MfaCard api={api} isAdmin={claims.role === "admin"} />}
         {view === "audit" && (
           <>
             <div className="card form-row flex flex-wrap gap-2 items-end">

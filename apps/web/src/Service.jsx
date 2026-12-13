@@ -39,7 +39,9 @@ export function TicketsPage(props) {
   const [filter, setFilter] = useState("active");
   const [search, setSearch] = useState("");
   const [newTicket, setNewTicket] = useState(() => ({ ...BLANK_TICKET, ...initialDraft }));
-  const [formOpen, setFormOpen] = useState(true);
+  // The form starts open only when there is nothing to list yet, so existing tickets are on screen.
+  const [formChoice, setFormOpen] = useState(null);
+  const formOpen = formChoice ?? (Boolean(initialDraft) || tickets.length === 0);
   const [saving, setSaving] = useState(false);
   const [formOptions, setFormOptions] = useState(null);
   const [optionsError, setOptionsError] = useState(false);
