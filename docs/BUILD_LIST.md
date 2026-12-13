@@ -10,7 +10,7 @@ Lead with verifiable IT operations, not feature counts. Priority over new featur
 
 | Days | Work | Status |
 | --- | --- | --- |
-| 1–15 | Off the single PC: redundant hosting ⏳, independent uptime monitoring (GitHub workflow written; ⏳ blocked by the account billing lock), automated off-site database backups ✅, tested restore ✅, written uptime and recovery targets ⏳ | 🔨 |
+| 1–15 | Off the single PC: redundant hosting ⏳, independent uptime monitoring (GitHub workflow written; ⏳ blocked by the account billing lock), automated off-site database backups ✅, tested restore ✅, written uptime and recovery targets ✅ (docs/UPTIME_AND_RECOVERY.md) | 🔨 |
 | 16–30 | Real-world validation: Windows/macOS/Linux, a Dell or HPE server via iDRAC/iLO, a Cisco or Aruba switch (LLDP, SSH backups), real phones, a patch cycle, S3/Wasabi backup and restore | ⏳ |
 | 31–45 | Independent penetration test, permission review, outside verification of the proof ledger, security and architecture page | ⏳ |
 | 46–60 | 3–5 pilot MSPs or businesses, supervised deployments | ⏳ |
