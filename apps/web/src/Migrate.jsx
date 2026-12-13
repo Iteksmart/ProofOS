@@ -48,7 +48,7 @@ function NinjaImport({ api, canWrite }) {
 function M365({ api, canWrite, devices }) {
   const [data, setData] = useState(null);
   const [repos, setRepos] = useState([]);
-  const [form, setForm] = useState({ name: "", tenant_id: "", client_id: "", client_secret: "", repository_id: "", device_id: "", interval_hours: 24, include_mail: false });
+  const [form, setForm] = useState({ name: "", tenant_id: "", client_id: "", client_secret: "", repository_id: "", device_id: "", interval_hours: 24, include_mail: false, include_sharepoint: false });
   const [show, setShow] = useState(false);
   const [note, setNote] = useState("");
   const load = () => api("/v1/m365").then(setData).catch((e) => setNote(e.message));
@@ -72,9 +72,9 @@ function M365({ api, canWrite, devices }) {
   if (!data) return <section className="card ops-section"><p className="ops-muted">{note || "Loading…"}</p></section>;
   const ready = repos.length > 0 && collectors.length > 0;
   return <section className="card ops-section" aria-label="Microsoft 365 backup">
-    <div className="ops-toolbar"><h2 className="ops-section-title" style={{ flex: 1 }}>Microsoft 365 backup (files and mail)</h2>
+    <div className="ops-toolbar"><h2 className="ops-section-title" style={{ flex: 1 }}>Microsoft 365 backup (files, mail and SharePoint)</h2>
       {canWrite && <button className="ops-button" onClick={() => setShow(!show)}>{show ? "Cancel" : "Connect a tenant"}</button>}</div>
-    <p className="ops-muted">Files go from Microsoft to a collector machine (an endpoint with the ProofOS agent, version 2.7.1 or later, with enough free disk) and from there, encrypted, to your own backup storage. They do not pass through ProofOS. Mailboxes are optional (agent 2.9.0 or later). SharePoint is not covered yet.</p>
+    <p className="ops-muted">Files go from Microsoft to a collector machine (an endpoint with the ProofOS agent, version 2.7.1 or later, with enough free disk) and from there, encrypted, to your own backup storage. They do not pass through ProofOS. Mailboxes and SharePoint document libraries are optional.</p>
     {note && <p role="status">{note}</p>}
     {show && <form onSubmit={connect}>
       <ol className="ops-muted">{data.setup.map((s) => <li key={s}>{s}</li>)}</ol>
@@ -87,13 +87,14 @@ function M365({ api, canWrite, devices }) {
       <label className="field"><span>Collector endpoint</span><select className="field-input" required value={form.device_id} onChange={set("device_id")}><option value="">Choose…</option>{collectors.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label>
       <label className="field"><span>Back up every (hours)</span><input className="field-input" type="number" min="1" max="168" value={form.interval_hours} onChange={set("interval_hours")} /></label>
       <label><input type="checkbox" checked={form.include_mail} onChange={(e) => setForm({ ...form, include_mail: e.target.checked })} /> Also back up mailboxes (needs the Mail.Read permission and collector agent 2.9.0 or later)</label>
+      <label><input type="checkbox" checked={form.include_sharepoint} onChange={(e) => setForm({ ...form, include_sharepoint: e.target.checked })} /> Also back up SharePoint libraries (needs Sites.Read.All and agent 2.10.0 or later)</label>
       <button className="ops-button" disabled={!ready}>Check and connect</button>
     </form>}
     {data.connections.length ? <DataTable columns={["Customer", "Tenant", "Users", "Last check", "Last backup", ""]}>{data.connections.map((c) => <tr key={c.id}>
       <td><strong>{c.name}</strong></td><td><small>{c.tenant_id}</small></td><td>{c.users_found}</td>
       <td>{c.last_check}<small>{c.last_checked_at ? relative(c.last_checked_at) : ""}</small></td>
       <td>{c.last_backup ? `${c.last_backup.status}${c.last_backup.finished_at ? " · " + relative(c.last_backup.finished_at) : ""}` : "not yet"}</td>
-      <td>{canWrite && <><button className="ops-link" onClick={() => act(c.id, "check")}>Check</button> <button className="ops-link" onClick={async () => { try { await api(`/v1/m365/${c.id}`, { method: "PATCH", body: JSON.stringify({ include_mail: !c.include_mail }) }); load(); } catch (x) { setNote(x.message); } }}>{c.include_mail ? "Stop mail backup" : "Include mail"}</button> <button className="ops-link" onClick={() => act(c.id, "delete")}>Disconnect</button></>}</td></tr>)}</DataTable>
+      <td>{canWrite && <><button className="ops-link" onClick={() => act(c.id, "check")}>Check</button> <button className="ops-link" onClick={async () => { try { await api(`/v1/m365/${c.id}`, { method: "PATCH", body: JSON.stringify({ include_mail: !c.include_mail }) }); load(); } catch (x) { setNote(x.message); } }}>{c.include_mail ? "Stop mail backup" : "Include mail"}</button> <button className="ops-link" onClick={async () => { try { await api(`/v1/m365/${c.id}`, { method: "PATCH", body: JSON.stringify({ include_sharepoint: !c.include_sharepoint }) }); load(); } catch (x) { setNote(x.message); } }}>{c.include_sharepoint ? "Stop SharePoint backup" : "Include SharePoint"}</button> <button className="ops-link" onClick={() => act(c.id, "delete")}>Disconnect</button></>}</td></tr>)}</DataTable>
       : <Empty title="No Microsoft 365 tenants connected">Connect a customer's tenant to start backing up their OneDrive files.</Empty>}
   </section>;
 }

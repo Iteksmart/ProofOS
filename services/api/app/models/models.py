@@ -1523,6 +1523,7 @@ class M365Connection(Base):
     secret_enc: Mapped[str] = mapped_column(Text)
     policy_id: Mapped[int | None] = mapped_column(ForeignKey("backup_policies.id", name="fk_m365_connections_policy", ondelete="SET NULL"), nullable=True, index=True)
     include_mail: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    include_sharepoint: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     users_found: Mapped[int] = mapped_column(Integer, default=0)
     last_check: Mapped[str] = mapped_column(String(300), default="")
     last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

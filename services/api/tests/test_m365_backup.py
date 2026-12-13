@@ -35,8 +35,10 @@ def test_connect_checks_sign_in_and_hands_the_secret_only_to_the_collector(auth_
     assert SECRET not in c.get("/v1/m365").text and SECRET not in c.get("/v1/backups").text
 
     task = c.get(f"/v1/agent/backup-tasks?device_id={d['id']}", headers=agent).json()["envelope"]["tasks"][0]
-    assert task["kind"] == "backup" and task["m365"] == {"tenant_id": TENANT, "client_id": APP, "client_secret": SECRET, "include_mail": False}
+    assert task["kind"] == "backup" and task["m365"] == {"tenant_id": TENANT, "client_id": APP, "client_secret": SECRET, "include_mail": False, "include_sharepoint": False}
     assert c.patch(f"/v1/m365/{conn['id']}", json={"include_mail": True}).json()["include_mail"] is True
+    both = c.patch(f"/v1/m365/{conn['id']}", json={"include_sharepoint": True}).json()
+    assert both["include_sharepoint"] is True and both["include_mail"] is True
 
     assert c.post("/v1/m365", json={**body, "tenant_id": "not a tenant!"}).status_code == 422
     assert c.post("/v1/m365", json={**body, "client_id": "nope"}).status_code == 422

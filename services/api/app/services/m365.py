@@ -50,4 +50,4 @@ def task_block(conn: M365Connection | None) -> dict | None:
     if conn is None:
         return None
     return {"tenant_id": conn.tenant_id, "client_id": conn.client_id, "client_secret": json.loads(vault.decrypt(conn.secret_enc))["secret"],
-            "include_mail": bool(conn.include_mail)}
+            "include_mail": bool(conn.include_mail), "include_sharepoint": bool(conn.include_sharepoint)}

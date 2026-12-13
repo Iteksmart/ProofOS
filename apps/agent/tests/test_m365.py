@@ -111,3 +111,35 @@ def test_mail_is_saved_once_and_kept_when_access_is_lost(tmp_path):
     assert calls2["mime"] == 0
     st = m365.sync(cfg, tmp_path / "stage", tmp_path / "m.json", mailbox(denied=True)[0])
     assert "Mail.Read" in st["errors"][0] and eml.exists()
+
+
+def sharepoint(denied=False):
+    def handler(req: httpx.Request) -> httpx.Response:
+        u = str(req.url)
+        if u.startswith(m365.LOGIN):
+            return httpx.Response(200, json={"access_token": "tok"})
+        if u.startswith("https://dl.example/"):
+            return httpx.Response(200, content=b"plan")
+        if "/users?" in u:
+            return httpx.Response(200, json={"value": []})
+        if "/sites?" in u:
+            if denied:
+                return httpx.Response(403)
+            return httpx.Response(200, json={"value": [{"id": "s1", "displayName": "Sales", "webUrl": "https://corp.sharepoint.com/sites/sales"},
+                                                       {"id": "p1", "displayName": "Alice", "webUrl": "https://corp-my.sharepoint.com/personal/alice"}]})
+        if "/sites/s1/drives" in u:
+            return httpx.Response(200, json={"value": [{"id": "d1", "name": "Documents"}]})
+        assert "/drives/d1/root/children" in u
+        return httpx.Response(200, json={"value": [{"id": "i1", "name": "plan.txt", "size": 4, "eTag": "e", "file": {}, "@microsoft.graph.downloadUrl": "https://dl.example/p"}]})
+
+    return httpx.MockTransport(handler)
+
+
+def test_sharepoint_libraries_are_copied_and_kept_when_access_is_lost(tmp_path):
+    cfg = {**M, "include_sharepoint": True}
+    st = m365.sync(cfg, tmp_path / "stage", tmp_path / "m.json", sharepoint())
+    assert st["sites"] == 1 and st["downloaded"] == 1 and not st["errors"]  # the personal site is not copied twice
+    (f,) = list((tmp_path / "stage").rglob("plan.txt"))
+    assert f.relative_to(tmp_path / "stage").parts[0] == "_sharepoint" and f.parent.name == "Documents"
+    st = m365.sync(cfg, tmp_path / "stage", tmp_path / "m.json", sharepoint(denied=True))
+    assert "Sites.Read.All" in st["errors"][0] and f.exists()
