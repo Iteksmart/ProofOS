@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
+
 import logging
 import secrets as _secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -11,6 +14,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import (
+    SlidingWindowLimiter,
     actor_of,
     create_access_token,
     decode_token,
@@ -37,6 +41,8 @@ from app.schemas.schemas import (
 )
 
 settings = get_settings()
+from app.services import totp, vault
+
 router = APIRouter()
 
 
@@ -154,6 +160,8 @@ def login(payload: LoginIn, db: Session = Depends(get_db), _rl: None = Depends(r
     user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="bad credentials")
+    if user.totp_enabled:
+        _second_factor(db, user, payload.code)
     token = create_access_token(
         str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "password"}
     )
@@ -303,3 +311,100 @@ def reset_password(
     )
     db.commit()
     return {"ok": True, "detail": "Password updated. You can now sign in."}
+
+
+# ------------------------------------------------------------------ authenticator app (multi-factor sign-in)
+mfa_limiter = SlidingWindowLimiter(8, 300)
+
+
+class MfaEnableIn(BaseModel):
+    password: str = Field(max_length=200)
+    code: str = Field(max_length=20)
+
+
+def _second_factor(db: Session, user: User, code: str) -> None:
+    """Called only after the password was right. Accepts a current authenticator code or an unused recovery code."""
+    code = code.strip().replace(" ", "")
+    if not code:
+        raise HTTPException(status_code=401, detail="mfa_required")
+    if not mfa_limiter.allow(f"user:{user.id}"):
+        raise HTTPException(status_code=429, detail="too many codes tried; wait a few minutes")
+    step = totp.match(vault.decrypt(user.totp_secret_enc), code, user.totp_last_step)
+    if step is not None:
+        user.totp_last_step = step
+        db.commit()
+        return
+    left = json.loads(user.totp_recovery or "[]")
+    if totp.digest(code) in left:
+        left.remove(totp.digest(code))
+        user.totp_recovery = json.dumps(left)
+        db.commit()
+        emit(db, "auth.mfa.recovery_used", {"user_id": user.id, "codes_left": len(left)}, actor_of(user), {"org_id": user.org_id}, {"reason": "recovery code sign-in"})
+        return
+    raise HTTPException(status_code=401, detail="mfa_invalid")
+
+
+@router.get("/mfa")
+def mfa_status(user=Depends(get_current_user)):
+    return {"enabled": bool(user.totp_enabled), "recovery_codes_left": len(json.loads(user.totp_recovery or "[]"))}
+
+
+@router.post("/mfa/setup")
+def mfa_setup(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """A new secret for the authenticator app. Nothing changes at sign-in until a code from it is confirmed."""
+    if user.totp_enabled:
+        raise HTTPException(status_code=409, detail="already on; turn it off first")
+    secret = totp.new_secret()
+    user.totp_secret_enc = vault.encrypt(secret)
+    db.commit()
+    return {"secret": secret, "uri": totp.uri(secret, user.email)}
+
+
+@router.post("/mfa/enable")
+def mfa_enable(payload: MfaEnableIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.totp_enabled or not user.totp_secret_enc:
+        raise HTTPException(status_code=409, detail="start the setup first")
+    if not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="password is incorrect")
+    step = totp.match(vault.decrypt(user.totp_secret_enc), payload.code.strip().replace(" ", ""), 0)
+    if step is None:
+        raise HTTPException(status_code=400, detail="that code is not right; check the clock on your phone")
+    codes = totp.new_recovery_codes()
+    user.totp_enabled, user.totp_last_step, user.totp_recovery = True, step, json.dumps([totp.digest(c) for c in codes])
+    db.commit()
+    emit(db, "auth.mfa.enabled", {"user_id": user.id}, actor_of(user), {"org_id": user.org_id}, {"reason": "multi-factor sign-in turned on"})
+    return {"enabled": True, "recovery_codes": codes}
+
+
+def _clear_mfa(db: Session, target: User, actor, reason: str) -> None:
+    target.totp_enabled, target.totp_secret_enc, target.totp_recovery, target.totp_last_step = False, "", "[]", 0
+    db.commit()
+    emit(db, "auth.mfa.disabled", {"user_id": target.id}, actor_of(actor), {"org_id": target.org_id}, {"reason": reason})
+
+
+@router.post("/mfa/disable")
+def mfa_disable(payload: MfaEnableIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if not user.totp_enabled:
+        return {"enabled": False}
+    if not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(status_code=400, detail="password is incorrect")
+    try:
+        _second_factor(db, user, payload.code)
+    except HTTPException as exc:  # 400, not 401: the person is still signed in
+        raise HTTPException(status_code=400 if exc.status_code == 401 else exc.status_code, detail="that code is not right") from exc
+    _clear_mfa(db, user, user, "turned off by the account holder")
+    return {"enabled": False}
+
+
+@router.post("/users/{user_id}/mfa-reset")
+def mfa_reset(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """For a lost phone: an administrator turns a colleague's second factor off so they can set it up again."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="admin only")
+    target = db.query(User).filter(User.id == user_id, User.org_id == user.org_id).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    if target.id == user.id:
+        raise HTTPException(status_code=400, detail="turn your own off with your password and a code")
+    _clear_mfa(db, target, user, "reset by an administrator")
+    return {"enabled": False}

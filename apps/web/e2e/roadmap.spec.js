@@ -102,3 +102,40 @@ test("Recover to standby asks for approval before anything reaches the standby",
   expect(restore.kind).toBe("restore");
   expect(errors).toEqual([]);
 });
+
+test("authenticator setup shows a key and password sign-in then asks for a code", async ({ page, request }) => {
+  const { orgId, headers, errors } = await workspace(page, request);
+  const email = `mfa-${Date.now()}@e2e-test.dev`;
+  const password = "Long-enough-pass-1";
+  expect((await request.post(`${API}/v1/auth/users`, { headers, data: { org_id: orgId, email, password, role: "engineer" } })).ok()).toBeTruthy();
+  const { access_token } = await (await request.post(`${API}/v1/auth/login`, { data: { email, password } })).json();
+  const mine = { Authorization: `Bearer ${access_token}` };
+
+  await page.goto("/");
+  await nav(page, "Admin").click();
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByTestId("mfa-secret")).toHaveText(/^[A-Z2-7]{32}$/);
+
+  const { secret } = await (await request.post(`${API}/v1/auth/mfa/setup`, { headers: mine })).json();
+  const { createHmac } = await import("node:crypto");
+  const code = () => {
+    const bits = [...secret].map((ch) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(ch).toString(2).padStart(5, "0")).join("");
+    const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+    const mac = createHmac("sha1", key).update(counter).digest();
+    return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
+  };
+  const on = await (await request.post(`${API}/v1/auth/mfa/enable`, { headers: mine, data: { password, code: code() } })).json();
+
+  await page.getByRole("button", { name: "Logout" }).click();
+  await page.addInitScript(() => localStorage.removeItem("proofos_token"));
+  await page.goto("/app");
+  await page.locator("input[autocomplete=username]").fill(email);
+  await page.locator("#login-password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel(/Code from your authenticator app/).fill(on.recovery_codes[0]);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Main navigation" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

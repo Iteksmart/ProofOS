@@ -53,6 +53,7 @@ class UserCreate(BaseModel):
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+    code: str = Field(default="", max_length=20)  # authenticator or recovery code, when the account has one
 
 
 class PasswordChangeIn(BaseModel):

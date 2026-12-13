@@ -223,7 +223,7 @@ export function AdminPage(props) {
         <AiModelSettings api={api} isAdmin={claims?.role === "admin"} />
         <section className="card ops-section" aria-label="Users">
           <h2 className="ops-section-title">People and roles</h2>
-          {users.length ? <ul className="admin-users">{users.map((u) => <li key={u.id}><span><strong>{u.email}</strong><small>{roleHelp[u.role] || ""}</small></span><Status tone={["admin", "manager"].includes(u.role) ? "good" : "neutral"}>{u.role}</Status></li>)}</ul>
+          {users.length ? <ul className="admin-users">{users.map((u) => <li key={u.id}><span><strong>{u.email}</strong><small>{roleHelp[u.role] || ""}</small></span><Status tone={["admin", "manager"].includes(u.role) ? "good" : "neutral"}>{u.role}</Status>{claims.role === "admin" && String(u.id) !== String(claims.sub) && <button type="button" className="ops-link" onClick={() => { if (window.confirm(`Turn off multi-factor sign-in for ${u.email}? Do this only if they lost their authenticator.`)) runAction(() => api(`/v1/auth/users/${u.id}/mfa-reset`, { method: "POST", body: "{}" }), "Multi-factor sign-in reset."); }}>Reset MFA</button>}</li>)}</ul>
             : <p className="ops-muted">No users yet.</p>}
           {users.length < 2 && <p className="ops-note">Add a second admin or manager: approvals, terminal access and change sign-off need two people.</p>}
           {admin && <form className="admin-add" onSubmit={(e) => { e.preventDefault(); runAction(async () => { await api("/v1/auth/users", { method: "POST", body: JSON.stringify({ org_id: orgId, ...newUser }) }); setNewUser({ email: "", password: "", role: "engineer" }); load(); }, "User added."); }}>

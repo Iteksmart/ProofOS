@@ -38,6 +38,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(50), default="engineer", index=True)
+    totp_secret_enc: Mapped[str] = mapped_column(Text, default="", server_default="")  # vault-encrypted
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    totp_last_step: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # a code works once
+    totp_recovery: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # sha256 of unused recovery codes
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

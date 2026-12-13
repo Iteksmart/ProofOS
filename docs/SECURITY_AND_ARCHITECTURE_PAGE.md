@@ -25,7 +25,8 @@ that records have not been altered since they were signed. It is not an independ
 
 ## Protecting your account and data
 
-- Passwords are stored as bcrypt hashes. Single sign-on is available on plans that include it.
+- Passwords are stored as bcrypt hashes. You can add an authenticator-app code to password sign-in. Single sign-on is
+  available on plans that include it.
 - Stored secrets are encrypted at rest.
 - Each workspace's data is separated, and that separation is tested automatically.
 - Viewer and auditor roles cannot change anything, apart from their own sign-in and notification settings, access
@@ -45,7 +46,7 @@ We would rather you heard this from us:
 
 - No independent penetration test and no SOC 2 report.
 - ProofOS currently runs on a single server, with no availability guarantee.
-- There is no built-in multi-factor sign-in; use single sign-on with your provider's MFA.
+- Multi-factor sign-in is optional per person; a workspace cannot yet require it.
 - The agent is not yet a code-signed installer.
 
 ## Reporting a problem

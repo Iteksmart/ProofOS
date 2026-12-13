@@ -28,6 +28,7 @@ import { PowerPage } from "./Power";
 import { DefencePage } from "./Defence";
 import { MigratePage } from "./Migrate";
 import { PlaybooksPage } from "./Playbooks";
+import { MfaCard } from "./Mfa";
 import { Icon } from "./icons";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -272,6 +273,7 @@ export default function App() {
   const [newAutomation, setNewAutomation] = useState({ name: "", trigger: "ticket.opened", action: "notify", condition: "", autonomy: "semi", remediation_script_id: "" });
   const [newCheck, setNewCheck] = useState({ device_id: "", kind: "port", target: "", threshold_ms: "" });
   const [login, setLogin] = useState({ email: "", password: "" });
+  const [needCode, setNeedCode] = useState(false);
 
   const [selDevice, setSelDevice] = useState(null);
   const [deviceMetrics, setDeviceMetrics] = useState([]);
@@ -545,9 +547,12 @@ export default function App() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.access_token) {
-        setErr(response.status === 401 ? "Email or password is incorrect." : errorText(result.detail, "Sign-in failed. Please try again."));
+        if (result.detail === "mfa_required") { setNeedCode(true); return; }
+        setErr(result.detail === "mfa_invalid" ? "That code is not right." : response.status === 401 ? "Email or password is incorrect." : errorText(result.detail, "Sign-in failed. Please try again."));
         return;
       }
+      setNeedCode(false);
+      setLogin((current) => ({ ...current, code: "" }));
       await activateSession(result.access_token);
     } catch {
       setErr("Could not reach the ProofOS server. Check that the API is running, then try again.");
@@ -1027,6 +1032,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-1"><label htmlFor="login-password" className="text-xs text-slate-400">Password</label><button type="button" onClick={() => { setResetEmail(login.email); setResetError(""); setResetNotice(""); setForgotOpen(true); }} className="text-xs text-violet-300 hover:text-violet-200 underline underline-offset-4">Forgot password?</button></div>
                 <input id="login-password" type="password" autoComplete="current-password" className={inputCls} value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} required />
               </div>
+              {needCode && <Field label="Code from your authenticator app (or a recovery code)"><input autoFocus inputMode="text" autoComplete="one-time-code" className={inputCls} value={login.code || ""} onChange={(e) => setLogin({ ...login, code: e.target.value })} required /></Field>}
             </div>
             {err && <p role="alert" className="text-sm text-red-300 mt-4 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{err}</p>}
             <button type="submit" disabled={authBusy} className="w-full mt-5 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 py-2.5 rounded-lg font-semibold">{authBusy ? "Signing in…" : "Sign in"}</button>
@@ -1892,6 +1898,7 @@ export default function App() {
           </div></>
         )}
 
+        {view === "admin" && <MfaCard api={api} />}
         {view === "admin" && <AdminPage api={api} orgId={orgId} claims={claims} devices={devices} tickets={tickets} users={users} approvals={approvals}
           killSwitch={killSwitch} setKillSwitch={setKillSwitch} runAction={runAction} load={load} newUser={newUser} setNewUser={setNewUser}
           passwordForm={passwordForm} setPasswordForm={setPasswordForm} changePassword={changePassword} passwordNotice={passwordNotice}
