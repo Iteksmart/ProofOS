@@ -385,6 +385,12 @@ firewall. Open the device to see the last 24 hours: the largest conversations by
 Totals arrive every five minutes and are kept for a week. Only packets from managed devices are read, and sampled
 exports are shown as sent, not multiplied up.
 
+### 3.18h Roles
+
+**Viewer** and **auditor** are read-only. They can change their own password and notifications, ask Vybe questions, run
+what-if checks, request access, and use an access grant an administrator approved. Everything else is refused. Only an
+administrator can change single sign-on, and only an administrator or manager can write a proof record by hand.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

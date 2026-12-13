@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import threading
 import time
 from collections import defaultdict, deque
@@ -83,6 +84,18 @@ def _bearer_token(request: Request) -> str | None:
     return auth.strip()
 
 
+# Viewers and auditors are read-only. They may only send these: their own sign-in and notifications, questions and
+# simulations that change nothing, asking for access, and the two actions that check a scoped access grant themselves.
+READ_ONLY_ROLES = {"viewer", "auditor"}
+_READ_ONLY_MAY = re.compile(
+    r"^/v1/(auth/password|push/.+|access|vybe/ask(/stream)?|automations/simulate|continuum/what-if|audits/run|devices/\d+/command|secrets/\d+/reveal)$")
+
+
+def _refuse_read_only(user, request: Request) -> None:
+    if user.role in READ_ONLY_ROLES and request.method not in {"GET", "HEAD", "OPTIONS"} and not _READ_ONLY_MAY.match(request.url.path):
+        raise HTTPException(status_code=403, detail="Your role is read-only. Ask an administrator for access.")
+
+
 def get_current_user(request: Request, db: Session = Depends(get_db)):
     """Require a valid JWT. Returns User or raises 401."""
     token = _bearer_token(request)
@@ -106,6 +119,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         user = db.query(User).filter(User.email == str(sub)).first()
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
+    _refuse_read_only(user, request)
     return user
 
 

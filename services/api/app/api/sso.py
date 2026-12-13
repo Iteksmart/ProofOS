@@ -69,6 +69,8 @@ def upsert_config(org_id: int, payload: SsoConfigIn, db: Session = Depends(get_d
 
     require(db, user.org_id, "sso")
     _scope(user, org_id)
+    if user.role != "admin":  # whoever controls single sign-on controls who can sign in
+        raise HTTPException(status_code=403, detail="only an administrator can change single sign-on")
     c = db.query(SsoConfig).filter(SsoConfig.org_id == org_id).first()
     if not c:
         c = SsoConfig(org_id=org_id)

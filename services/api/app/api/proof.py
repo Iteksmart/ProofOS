@@ -233,6 +233,8 @@ def anchor_proof(rid: str, db: Session = Depends(get_db), user=Depends(get_curre
 
 @router.post("/emit", response_model=ProofOut, status_code=201)
 def emit_proof(body: ProofEmitIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in {"admin", "manager"}:  # a hand-written record is signed like any other evidence
+        raise HTTPException(status_code=403, detail="admin/manager only")
     where = dict(body.where or {})
     where.setdefault("org_id", user.org_id)
     return emit(
