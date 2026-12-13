@@ -1,0 +1,26 @@
+# Checks the live site from outside the machine that serves it. A failed run makes GitHub email the repository owner.
+# Runs about every 30 minutes (GitHub can delay scheduled runs, and pauses them after 60 days without repository activity).
+name: Uptime
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  health:
+    name: proofos.itechsmart.dev answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check health (three tries, two minutes apart)
+        run: |
+          for attempt in 1 2 3; do
+            body=$(curl -sS --max-time 20 https://proofos.itechsmart.dev/health) && echo "$body" | jq -e '.ok == true and .db == "ok"' >/dev/null && exit 0
+            echo "attempt $attempt failed: ${body:-no answer}"
+            [ $attempt -lt 3 ] && sleep 120
+          done
+          echo "::error::proofos.itechsmart.dev is down or its database is unreachable"
+          exit 1
