@@ -117,11 +117,30 @@ export function BackupsPage({ api, canWrite, devices }) {
   const [panel, setPanel] = useState("");
   const [error, setError] = useState("");
   const [shown, setShown] = useState(null);
+  const [restoreTarget, setRestoreTarget] = useState(null);
+  const [restoring, setRestoring] = useState(false);
   const load = () => api("/v1/backups").then(setData).catch((e) => setError(e.message));
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
   if (!data) return <div className="ops-page"><p className="ops-muted">{error || "Loading backups…"}</p></div>;
   const t = data.totals;
   const act = async (path, msg) => { try { await api(path, { method: "POST", body: "{}" }); setError(msg); load(); } catch (e) { setError(e.message); } };
+  async function queueRestore(event) {
+    event.preventDefault();
+    const include = String(new FormData(event.currentTarget).get("include") || "").trim();
+    setRestoring(true);
+    try {
+      const result = await api(`/v1/backups/assignments/${restoreTarget.id}/restore`, {
+        method: "POST", body: JSON.stringify({ include: include ? [include] : [] }),
+      });
+      setError(`Restore #${result.run_id} queued on ${restoreTarget.hostname}.`);
+      setRestoreTarget(null);
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRestoring(false);
+    }
+  }
   return (
     <div className="ops-page">
       <PageHead eyebrow="Operations" title="Backups" description="Encrypted, deduplicated backups of endpoints with restic, to storage you choose. ProofOS schedules them, alerts on failures and missed backups, and regularly restores a sample to prove the backups can be read back. Restores go to a new folder, never over the originals.">
@@ -135,6 +154,15 @@ export function BackupsPage({ api, canWrite, devices }) {
         ["Restore tests passed", t.restore_tests_passed, "Data proven readable"], ["Storage locations", data.repositories.length, data.repositories.map((r) => r.name).join(", ") || "none yet"]]} />
       {panel === "repo" && <RepoForm api={api} onDone={(pw) => { setPanel(""); setShown(pw); load(); }} />}
       {panel === "policy" && <PolicyForm api={api} repos={data.repositories} devices={devices} onDone={() => { setPanel(""); load(); }} />}
+      {restoreTarget && <form key={restoreTarget.id} className="card ops-section" aria-label="Queue restore" onSubmit={queueRestore}>
+        <h2 className="ops-section-title">Restore to {restoreTarget.hostname}</h2>
+        <p>ProofOS restores the latest backup into a separate folder and preserves the original files.</p>
+        <div className="inline-fields">
+          <label>Path to restore (optional)<input name="include" placeholder="Leave blank to restore all paths in this policy" /></label>
+          <button type="submit" className="ops-button primary" disabled={restoring}>{restoring ? "Queueing…" : "Queue restore"}</button>
+          <button type="button" className="ops-button" disabled={restoring} onClick={() => setRestoreTarget(null)}>Cancel</button>
+        </div>
+      </form>}
       {data.policies.length ? data.policies.map((p) => <section key={p.id} className="card ops-section" aria-label={`Policy ${p.name}`}>
         <div className="ops-toolbar"><div><h2 className="ops-section-title">{p.name}</h2><p className="ops-muted">{p.paths.join(", ")} · every {p.interval_hours} h · keeps {p.keep_daily} daily, {p.keep_weekly} weekly, {p.keep_monthly} monthly · restore test every {p.restore_test_days || "—"} days · to {data.repositories.find((r) => r.id === p.repository_id)?.name}</p></div></div>
         {p.endpoints.length ? <DataTable columns={["Endpoint", "Last backup", "Restore test", ""]}>
@@ -144,7 +172,7 @@ export function BackupsPage({ api, canWrite, devices }) {
             <td><Status tone={TONE[e.last_restore_test_status] || "neutral"}>{e.last_restore_test_status}</Status>{e.last_restore_test_at && <small>{relative(e.last_restore_test_at)}</small>}</td>
             <td><button className="ops-link" onClick={() => act(`/v1/backups/assignments/${e.id}/run-now`, `Backup of ${e.hostname} starts within a minute.`)}>Back up now</button>
               {e.last_success_at && <> · <button className="ops-link" onClick={() => act(`/v1/backups/assignments/${e.id}/restore-test-now`, `Restore test on ${e.hostname} starts within a minute.`)}>Test restore</button></>}
-              {canWrite && e.last_success_at && <> · <button className="ops-link" onClick={() => { const inc = window.prompt(`Restore from ${e.hostname}'s latest backup into a new folder (C:\\ProofOS-Restores or /var/lib/proofos-restores).\nOptional: one path to restore (leave empty for everything):`, ""); if (inc !== null) api(`/v1/backups/assignments/${e.id}/restore`, { method: "POST", body: JSON.stringify({ include: inc.trim() ? [inc.trim()] : [] }) }).then(() => { setError(`Restore queued on ${e.hostname}. Files will appear in a new restore folder.`); load(); }).catch((x) => setError(x.message)); }}>Restore…</button></>}</td>
+              {canWrite && e.last_success_at && <> · <button className="ops-link" disabled={restoring} onClick={() => setRestoreTarget(e)}>Restore…</button></>}</td>
           </tr>)}
         </DataTable> : <p className="ops-muted">No endpoints assigned.</p>}
       </section>) : <Empty title="No backups yet">Add a storage location, then create a policy: which folders, how often, how long to keep them, and which endpoints.</Empty>}
