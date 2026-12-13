@@ -12,4 +12,6 @@ if ((Test-Path $log) -and (Get-Item $log).Length -gt 2MB) { Move-Item $log "$log
 $out = & $python (Join-Path $repo 'scripts\pitr.py') ship --encrypt-key $key --rclone-remote $remote 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
 "$(Get-Date -Format o) exit $code :: $($out -join ' | ')" | Add-Content $log
+# Run the nightly backup now if it was missed (PC off or signed out at 2:45 AM).
+& (Join-Path $PSScriptRoot 'backup_catchup.ps1')
 exit $code
