@@ -16,7 +16,7 @@ Lead with verifiable IT operations, not feature counts. Priority over new featur
 | 46–60 | 3–5 pilot MSPs or businesses, supervised deployments | ⏳ |
 | 61–90 | Measured results (deployment, agent reliability, patch success, alert accuracy, recovery, time saved), case studies, pricing from real usage | ⏳ |
 | Website | Real screenshots, a 2–3 minute demo (manage, patch, verify the proof), security and architecture page | ⏳ |
-| Pricing | State the $99 monthly minimum wherever per-endpoint prices appear; value calculator applies it | calculator ✅ |
+| Pricing | State the $99 monthly minimum wherever per-endpoint prices appear; value calculator applies it | calculator ✅ · pricing page, terms, app and headline line ✅ |
 
 ## 0b. AI-assisted defence (agent telemetry, Nemotron analysis, containment)
 
