@@ -366,6 +366,17 @@ across as ticket notes, and resolving a ticket in ProofOS closes it there.
 - Names (ConnectWise) and numbers (Autotask) for status and priority differ between setups; the defaults may need
   adjusting. **Neither has been tried against a live ConnectWise or Autotask instance yet. Test with a sandbox company first.**
 
+### 3.18f Playbooks
+
+A playbook is the written-down fix for a problem you have solved before. Open **Operations > Playbooks**, pick a resolved
+ticket and press **Draft playbook**. Nemotron writes a first draft from the ticket and its notes; if Nemotron is not
+reachable you get the notes to edit yourself. Check every step: the draft can be wrong, and you should remove names,
+passwords and addresses.
+
+An admin or manager approves it, which signs that exact version into the proof ledger. Editing an approved playbook makes
+a new draft that needs approval again. **Apply to an open ticket** adds the steps as an internal note. A playbook never
+runs a command by itself.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

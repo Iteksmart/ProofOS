@@ -1539,3 +1539,23 @@ class NetworkTrap(Base):
     summary: Mapped[str] = mapped_column(String(300), default="")
     detail: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class Playbook(Base):
+    """Steps that solved a problem once, written down for next time. Only an approved version can be applied to a ticket."""
+
+    __tablename__ = "playbooks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_playbooks_org"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    problem: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft | approved
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    drafted_by: Mapped[str] = mapped_column(String(20), default="person")  # nemotron | template | person
+    source_ticket_id: Mapped[int | None] = mapped_column(ForeignKey("tickets.id", name="fk_playbooks_ticket", ondelete="SET NULL"), nullable=True)
+    proof_id: Mapped[str] = mapped_column(String(64), default="")
+    approved_by: Mapped[str] = mapped_column(String(255), default="")
+    uses: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

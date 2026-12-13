@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.api import m365 as m365_api, migrate, ai, analytics, approvals, audits, auth, automations, changes, cmdb, consulting, devices, enclaves, integrations, itechsmart, knowledge, mcp_registry, monitor, onboarding, ops, patches, proof, push, remote, scripts, secrets, sso, tickets, time_tracking, vms
+from app.api import m365 as m365_api, migrate, playbooks, ai, analytics, approvals, audits, auth, automations, changes, cmdb, consulting, devices, enclaves, integrations, itechsmart, knowledge, mcp_registry, monitor, onboarding, ops, patches, proof, push, remote, scripts, secrets, sso, tickets, time_tracking, vms
 from app.core import pubsub
 from app.core.config import get_settings
 from app.core.db import check_db, init_db
@@ -466,6 +466,7 @@ app.include_router(onboarding.router, prefix="/v1/onboarding", tags=["onboarding
 app.include_router(consulting.router, prefix="/v1/consulting", tags=["consulting"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(cmdb.router, prefix="/v1/cmdb", tags=["cmdb"])
 app.include_router(knowledge.router, prefix="/v1/knowledge", tags=["knowledge"])
+app.include_router(playbooks.router, prefix="/v1/playbooks", tags=["playbooks"])
 app.include_router(secrets.router, prefix="/v1/secrets", tags=["secrets"])
 app.include_router(time_tracking.router, prefix="/v1/time", tags=["time"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(vms.router, prefix="/v1/vms", tags=["vms"])
