@@ -58,7 +58,21 @@ def install_dir() -> pathlib.Path:
     return pathlib.Path("/opt/proofos-agent")
 
 
+def frozen() -> bool:
+    """True for the one-file build, which carries its own Python and libraries."""
+    return bool(getattr(sys, "frozen", False))
+
+
 def _install_payload() -> pathlib.Path:
+    if frozen():
+        if not sys.platform.startswith("win"):
+            raise SystemExit("the one-file agent installs as a service on Windows only; use proofos-agent.pyz here")
+        target = install_dir() / "proofos-agent.exe"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if pathlib.Path(sys.executable).resolve() != target.resolve():
+            subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True)  # a running copy cannot be overwritten
+            shutil.copy2(sys.executable, target)
+        return target
     source = running_archive()
     if source is None:
         raise SystemExit("install-service must be run from proofos-agent.pyz (download it from your ProofOS server)")
@@ -108,8 +122,9 @@ def launchd_plist(python: str, pyz: pathlib.Path, config: pathlib.Path) -> str:
 """
 
 
-def windows_task_xml(python: str, pyz: pathlib.Path, config: pathlib.Path) -> str:
-    arguments = escape(f'"{pyz}" --config "{config}" run')
+def windows_task_xml(python: str, pyz: pathlib.Path | None, config: pathlib.Path) -> str:
+    script = f'"{pyz}" ' if pyz else ""  # the one-file build is its own program
+    arguments = escape(f'{script}--config "{config}" run')
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>ProofOS endpoint agent</Description></RegistrationInfo>
@@ -153,11 +168,15 @@ def check_system_packages(python: str) -> None:
 
 
 def install(config: pathlib.Path) -> str:
-    check_system_packages(sys.executable)
+    if not frozen():
+        check_system_packages(sys.executable)
     pyz = _install_payload()
     python = sys.executable
     if sys.platform.startswith("win"):
-        python = python.replace("python.exe", "pythonw.exe") if os.path.exists(python.replace("python.exe", "pythonw.exe")) else python
+        if frozen():
+            python, pyz = str(pyz), None
+        else:
+            python = python.replace("python.exe", "pythonw.exe") if os.path.exists(python.replace("python.exe", "pythonw.exe")) else python
         fd, xml = tempfile.mkstemp(suffix=".xml")
         with os.fdopen(fd, "w", encoding="utf-16") as handle:
             handle.write(windows_task_xml(python, pyz, config))

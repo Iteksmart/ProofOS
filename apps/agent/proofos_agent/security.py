@@ -163,7 +163,7 @@ def snapshot_failed_logins(window_s: int) -> list[dict]:
     out = []
     if IS_WIN:
         ps = ("$s=(Get-Date).AddSeconds(-%d); Get-WinEvent -FilterHashtable @{LogName='Security';Id=4625;StartTime=$s} -MaxEvents 300 -ErrorAction SilentlyContinue | "
-              "ForEach-Object { $x=[xml]$_.ToXml(); $d=@{}; $x.Event.EventData.Data | % { $d[$_.Name]=$_.'#text' }; \"$($d.TargetUserName)|$($d.IpAddress)\" }" % window_s)
+              "ForEach-Object { $x=[xml]$_.ToXml(); $d=@{}; $x.Event.EventData.Data | %% { $d[$_.Name]=$_.'#text' }; \"$($d.TargetUserName)|$($d.IpAddress)\" }" % window_s)
         for ln in _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], 30).splitlines():
             u, _, ip = ln.partition("|")
             if u:

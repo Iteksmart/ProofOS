@@ -408,6 +408,15 @@ the tickets**, then import. Columns are matched by name; dates are read as month
 closed with their original date. Open ones get a new due date from today. Nothing is emailed and no automation runs.
 Importing the same file again adds nothing. Notes and time entries are not imported.
 
+### 3.18k One-file Windows agent (build it yourself)
+
+`python apps/agent/build.py --binary` makes `apps/agent/dist/proofos-agent.exe`, which needs no Python on the endpoint.
+Copy it over, run `proofos-agent.exe enroll ...` with the same options as the script version, then
+`proofos-agent.exe install-service` as administrator. Limits: it is **not code-signed**, so Windows will warn about it;
+it **does not update itself** (replace the file and run `install-service` again); Python-language scripts need the normal
+agent; switch config backups need it to have been built with the SSH library installed. It is not offered for download
+on your site.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

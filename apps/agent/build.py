@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import io
 import pathlib
-import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -58,11 +59,26 @@ def main() -> None:
         target.write_bytes(data)
     print(f"built {DIST} and {PUBLISHED}\nsha256 {digest}  size {len(data)}")
     if args.binary:
-        if not shutil.which("pyinstaller"):
-            raise SystemExit("pip install pyinstaller to build a standalone executable")
-        subprocess.run(["pyinstaller", "--onefile", "--name", "proofos-agent", "--distpath", str(HERE / "dist"),
-                        "--paths", str(HERE), str(PACKAGE / "__main__.py")], check=True)
+        build_binary()
 
+
+def build_binary() -> pathlib.Path:
+    """One file that needs no Python on the endpoint. Unsigned, and it does not update itself."""
+    missing = [m for m in ("PyInstaller", "httpx", "psutil", "websockets", "cryptography") if importlib.util.find_spec(m) is None]
+    if missing:
+        raise SystemExit("install first: python -m pip install " + " ".join(missing))
+    ssh = ["--hidden-import", "paramiko"] if importlib.util.find_spec("paramiko") else []
+    if not ssh:
+        print("note: paramiko is not installed here, so this build cannot back up switch configs")
+    with tempfile.TemporaryDirectory() as work:
+        entry = pathlib.Path(work) / "proofos_agent_exe.py"
+        entry.write_text("from proofos_agent.cli import main\nmain()\n", encoding="utf-8")
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--onefile", "--noconfirm", "--clean", "--name", "proofos-agent",
+                        "--distpath", str(HERE / "dist"), "--workpath", work, "--specpath", work, "--paths", str(HERE),
+                        "--collect-submodules", "proofos_agent", *ssh, str(entry)], check=True, cwd=work)
+    target = HERE / "dist" / ("proofos-agent.exe" if sys.platform.startswith("win") else "proofos-agent")
+    print(f"built {target}\nsha256 {hashlib.sha256(target.read_bytes()).hexdigest()}")
+    return target
 
 if __name__ == "__main__":
     sys.exit(main())

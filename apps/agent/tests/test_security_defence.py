@@ -145,3 +145,14 @@ def test_isolation_keeps_proofos_reachable_rolls_back_and_expires(tmp_path, monk
 def test_unknown_action_is_refused(tmp_path, monkeypatch):
     d, *_ = make_defence(tmp_path, monkeypatch)
     assert d.run_task({"action": "format_disk", "params": {}})["status"] == "failed"
+
+
+def test_windows_failed_login_command_can_be_built(monkeypatch):
+    """A literal % in the PowerShell once crashed every telemetry pass on Windows."""
+    from proofos_agent import security
+
+    seen = []
+    monkeypatch.setattr(security, "IS_WIN", True)
+    monkeypatch.setattr(security, "_run", lambda argv, timeout: seen.append(argv[-1]) or "eve|203.0.113.9\n")
+    assert security.snapshot_failed_logins(300) == [{"user": "eve", "source": "203.0.113.9"}]
+    assert "AddSeconds(-300)" in seen[0] and "| % {" in seen[0]

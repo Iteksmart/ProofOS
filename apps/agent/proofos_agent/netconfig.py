@@ -26,6 +26,8 @@ def _paramiko():
     try:
         import paramiko  # noqa: F401
     except ImportError:
+        if getattr(sys, "frozen", False):
+            raise RuntimeError("this one-file agent was built without the SSH library; use proofos-agent.pyz for config backups") from None
         # Agents installed before config backups existed: add the SSH library to this agent's own environment once.
         log.info("installing the SSH library (paramiko) into the agent's environment")
         subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "paramiko>=3.4,<4"],
