@@ -1,24 +1,27 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
 from app.models.models import Alert, Approval, Automation, AutomationRun, Device, RemediationOutcome, Script, ScriptRun, Ticket
 
 
-def _matches(condition: str, context: dict) -> bool:
+def _matches(condition: str, context: dict, *, strict: bool = False) -> bool:
     if not condition or not condition.strip():
         return True
     try:
         cond = json.loads(condition)
-    except Exception:
-        return True
+    except (TypeError, ValueError):
+        return not strict
+    if not isinstance(cond, dict):
+        return False
     field = cond.get("field")
     op = cond.get("op", "eq")
     expected = cond.get("value")
     if field is None:
-        return True
+        return not strict
     actual = context.get(field)
     if op == "eq":
         return actual == expected
@@ -33,7 +36,7 @@ def _matches(condition: str, context: dict) -> bool:
         except (TypeError, ValueError):
             return False
         return a > e if op == "gt" else a < e
-    return True
+    return not strict
 
 
 def _blast_radius(context: dict) -> int:
@@ -60,7 +63,7 @@ def simulate(db: Session, org_id: int, trigger: str, context: dict | None = None
     )
     plan = []
     for a in autos:
-        matched = _matches(a.condition, context)
+        matched = _matches(a.condition, context, strict=a.action == "raise_ticket_priority")
         blast = _blast_radius(context)
         safe = _safe_path(blast)
         if a.action == "remediate":
@@ -70,6 +73,8 @@ def simulate(db: Session, org_id: int, trigger: str, context: dict | None = None
                 if (a.remediation_script_id and context.get("device_id"))
                 else "skipped: missing script/device"
             )
+        elif a.action == "raise_ticket_priority":
+            planned = "Raise an open normal or low priority ticket to high"
         else:
             planned = f"{a.action} (severity {'critical' if a.action == 'alert' else 'warning'})"
         plan.append(
@@ -102,7 +107,7 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
     )
     runs: list[AutomationRun] = []
     for a in autos:
-        if not _matches(a.condition, context):
+        if not _matches(a.condition, context, strict=a.action == "raise_ticket_priority"):
             run = AutomationRun(org_id=org_id, automation_id=a.id, trigger=trigger, result=f"skipped: condition not met")
             db.add(run)
             runs.append(run)
@@ -143,6 +148,25 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
                     )
                 )
                 result = f"remediation pending human approval (script #{a.remediation_script_id}, device {device_id})"
+        elif a.action == "raise_ticket_priority":
+            ticket = db.query(Ticket).filter(
+                Ticket.id == context.get("ticket_id"), Ticket.org_id == org_id
+            ).with_for_update().first()
+            if trigger == "ticket.opened" and ticket and ticket.status == "open" and ticket.priority in {"normal", "low"}:
+                from app.api.tickets import SLA_HOURS
+                from app.core.proof import emit
+
+                ticket.priority = "high"
+                if ticket.severity != "P1":
+                    ticket.severity = "P2"
+                created = ticket.created_at or datetime.now(timezone.utc)
+                ticket.due_at = created + timedelta(hours=SLA_HOURS["high"])
+                emit(db, "ticket.priority.raised", {"ticket_id": ticket.id, "automation_id": a.id, "priority": "high"},
+                     {"actor_id": f"automation:{a.id}", "actor_type": "system"},
+                     {"org_id": org_id, "ticket_id": ticket.id}, {"reason": "ticket automation"})
+                result = f"ticket #{ticket.id} raised to high"
+            else:
+                result = "skipped: no eligible open ticket"
         elif a.action in {"notify", "alert"}:
             sev = "warning" if a.action == "notify" else "critical"
             db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=f"Automation '{a.name}' fired: {trigger} {context}"))

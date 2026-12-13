@@ -24,6 +24,7 @@ function CustomerDetail({ api, id, devices, canWrite, onOpenDevice, onChanged, o
   const [c, setC] = useState(null);
   const [contact, setContact] = useState({ name: "", email: "", phone: "", role: "" });
   const [assign, setAssign] = useState("");
+  const [site, setSite] = useState({ name: "", address: "" });
   const [error, setError] = useState("");
   async function load() { try { setC(await api(`/v1/customers/${id}`)); } catch (e) { setError(e.message); } }
   useEffect(() => { load(); }, [id]);
@@ -47,6 +48,13 @@ function CustomerDetail({ api, id, devices, canWrite, onOpenDevice, onChanged, o
       <h3 className="ops-section-title">Endpoints ({c.devices.length})</h3>
       {c.devices.length ? <div className="chip-row">{c.devices.map((d) => <button key={d.id} className="device-chip" onClick={() => onOpenDevice(d.id)}><i className={d.status} />{d.hostname}</button>)}</div> : <p className="ops-muted">No endpoints assigned.</p>}
       {canWrite && unassigned.length > 0 && <form className="inline-fields" onSubmit={(e) => { e.preventDefault(); if (assign) act(async () => { await api(`/v1/customers/${c.id}/devices`, { method: "POST", body: JSON.stringify({ device_ids: [Number(assign)] }) }); setAssign(""); }); }}><label>Assign an endpoint<select value={assign} onChange={(e) => setAssign(e.target.value)}><option value="">Choose…</option>{unassigned.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label><button className="ops-button" type="submit" disabled={!assign}>Assign</button></form>}
+      <h3 className="ops-section-title">Sites</h3>
+      {c.sites?.length ? <ul className="contact-list">{c.sites.map((s) => <li key={s.id}><strong>{s.name}</strong><small>{[s.address, `${c.devices.filter((d) => d.site_id === s.id).length} endpoint(s)`].filter(Boolean).join(" · ")}</small>{canWrite && <button className="ops-link" onClick={() => act(() => api(`/v1/customers/${c.id}/sites/${s.id}`, { method: "DELETE" }))}>Remove</button>}</li>)}</ul> : <p className="ops-muted">No sites. Add one for each office or location.</p>}
+      {canWrite && <form className="inline-fields" onSubmit={(e) => { e.preventDefault(); act(async () => { await api(`/v1/customers/${c.id}/sites`, { method: "POST", body: JSON.stringify(site) }); setSite({ name: "", address: "" }); }); }}>
+        <label>Site name<input required value={site.name} onChange={(e) => setSite({ ...site, name: e.target.value })} /></label>
+        <label>Address<input value={site.address} onChange={(e) => setSite({ ...site, address: e.target.value })} /></label>
+        <button className="ops-button" type="submit">Add site</button></form>}
+      {canWrite && c.sites?.length > 0 && c.devices.length > 0 && <div className="inline-fields">{c.devices.map((d) => <label key={d.id}>Site of {d.hostname}<select value={d.site_id || ""} onChange={(e) => act(() => api(`/v1/customers/${c.id}/devices/${d.id}/site`, { method: "PUT", body: JSON.stringify({ site_id: e.target.value ? Number(e.target.value) : null }) }))}><option value="">No site</option>{c.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>)}</div>}
       <PortalLinks api={api} customerId={c.id} contacts={c.contacts} canWrite={canWrite} />
       <h3 className="ops-section-title">Recent tickets</h3>
       {c.tickets.length ? <ul className="contact-list">{c.tickets.slice(0, 8).map((t) => <li key={t.id}><strong>#{t.id} · {t.title}</strong><small>{t.priority} priority</small><Status tone={["closed", "resolved"].includes(t.status) ? "good" : "warn"}>{t.status.replace("_", " ")}</Status></li>)}</ul> : <p className="ops-muted">No tickets for this customer.</p>}

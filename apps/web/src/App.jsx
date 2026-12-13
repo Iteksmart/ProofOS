@@ -1,3 +1,4 @@
+import EscalationPanel from "./Escalation.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
@@ -173,7 +174,14 @@ function Field({ label, children }) {
 
 const inputCls = "field-input";
 const TRIGGER_LABELS = { "ticket.opened": "A ticket is opened", "ticket.closed": "A ticket is closed", "device.offline": "An endpoint goes offline" };
-const ACTION_LABELS = { notify: "Notify the team", alert: "Raise an alert", remediate: "Run a fix (script)" };
+const ACTION_LABELS = { notify: "Notify the team", alert: "Raise an alert", raise_ticket_priority: "Raise new ticket priority to High", remediate: "Run a fix (script)" };
+const STARTER_SCRIPTS = [
+  { name: "Linux disk usage", version: "1.0.0", body: "df -hP" },
+  { name: "Linux memory usage", version: "1.0.0", body: "free -m" },
+  { name: "Linux uptime and load", version: "1.0.0", body: "uptime" },
+  { name: "Windows network configuration", version: "1.0.0", body: "ipconfig /all" },
+  { name: "Windows disk capacity", version: "1.0.0", body: 'powershell.exe -NoProfile -Command "Get-PSDrive -PSProvider FileSystem | Select-Object Name, Used, Free"' },
+];
 
 
 
@@ -708,15 +716,15 @@ export default function App() {
     }
   }
 
-  async function downloadPdf(id) {
+  async function downloadAudit(id, file = "report.pdf") {
     try {
-      const r = await fetch(`${API}/v1/audits/${id}/report.pdf`, { headers: { Authorization: `Bearer ${token()}` } });
+      const r = await fetch(`${API}/v1/audits/${id}/${file}`, { headers: { Authorization: `Bearer ${token()}` } });
       if (!r.ok) throw new Error(String(r.status));
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `proofos-audit-${id}.pdf`;
+      a.download = `proofos-audit-${id}.${file.split(".").pop()}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1705,7 +1713,7 @@ export default function App() {
                   {alerts.filter((a) => !a.acked).slice(0, 50).map((a) => (
                     <tr key={a.id}>
                       <td><HealthPill status={a.severity} /></td>
-                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}</small></td>
+                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}{a.escalated_at ? " · escalated" : ""}</small></td>
                       <td>{devices.find((d) => d.id === a.device_id)?.hostname || "—"}</td>
                       <td><small title={fmtWhen(a.last_seen_at || a.created_at)}>{relative(a.last_seen_at || a.created_at)}</small></td>
                       <td><button className="ops-link" disabled={ackingAlerts.has(a.id)} onClick={() => acknowledgeAlert(a.id)}>{ackingAlerts.has(a.id) ? "Acknowledging…" : "Acknowledge"}</button></td>
@@ -1717,6 +1725,7 @@ export default function App() {
         )}
         {view === "monitor" && (
           <>
+            <EscalationPanel api={api} canWrite={canWrite} />
             <ThresholdsPanel api={api} canWrite={canWrite} />
             {anomalies.length > 0 && <section className="card ops-section" aria-label="Anomalies">
               <h2 className="ops-section-title">Unusual behaviour</h2>
@@ -1766,6 +1775,15 @@ export default function App() {
             <ScriptHistory api={api} orgId={orgId} devices={devices} scripts={scripts} />
             <form className="card form-row script-form" aria-label="New script" onSubmit={(e) => { e.preventDefault(); runAction(async () => { await api(`/v1/scripts`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newScript }) }); setNewScript({ name: "", body: "echo ok", version: "1.0.0" }); load(); }, "Script created."); }}>
               <h2 className="ops-section-title">New script</h2>
+              <Field label="Starter library">
+                <select className={inputCls} value="" onChange={(e) => {
+                  const starter = STARTER_SCRIPTS.find((script) => script.name === e.target.value);
+                  if (starter) setNewScript({ ...starter });
+                }}>
+                  <option value="">Load a diagnostic into the editor…</option>
+                  {STARTER_SCRIPTS.map((script) => <option key={script.name} value={script.name}>{script.name}</option>)}
+                </select>
+              </Field>
               <Field label="Name"><input className={inputCls} required placeholder="name e.g. disk-check" value={newScript.name} onChange={(e) => setNewScript({ ...newScript, name: e.target.value })} /></Field>
               <Field label="Script"><textarea className={`${inputCls} mono`} rows={3} required placeholder="body e.g. echo ok" value={newScript.body} onChange={(e) => setNewScript({ ...newScript, body: e.target.value })} /></Field>
               <button className="ops-button primary" type="submit">Create script</button>
@@ -1939,7 +1957,8 @@ export default function App() {
             {auditResult && (
               <Panel title={`Audit #${auditResult.audit.id} · score ${auditResult.score}/100`} onClose={() => setAuditResult(null)}>
                 <p className="ops-muted">{auditResult.audit.summary}</p>
-                <span><button className="ops-button" onClick={() => downloadPdf(auditResult.audit.id)}>Download PDF report</button></span>
+                <span><button className="ops-button" onClick={() => downloadAudit(auditResult.audit.id)}>Download PDF report</button>{" "}
+                  <button className="ops-button" onClick={() => downloadAudit(auditResult.audit.id, "evidence.json")}>Download evidence JSON</button></span>
                 <Table head={["Severity", "Finding", "Area", "Detail"]}>
                   {auditResult.findings.map((f) => (
                     <tr key={f.id}>

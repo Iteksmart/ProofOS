@@ -302,6 +302,7 @@ class AlertOut(BaseModel):
     acked: bool
     occurrences: int = 1
     last_seen_at: datetime | None = None
+    escalated_at: datetime | None = None
     created_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)

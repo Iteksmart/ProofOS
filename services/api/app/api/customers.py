@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import PortalLink, Contact, Contract, Customer, Device, Invoice, PatchPolicy, Ticket
+from app.models.models import PortalLink, Contact, Contract, Customer, Device, Invoice, PatchPolicy, Site, Ticket
 
 router = APIRouter()
 
@@ -83,7 +83,8 @@ def get_customer(customer_id: int, db: Session = Depends(get_db), user=Depends(g
     return {"id": c.id, "name": c.name, "domain": c.domain, "phone": c.phone, "notes": c.notes,
         "contract": _contract_out(active_contract(db, c.id)),
         "contacts": [{"id": x.id, "name": x.name, "email": x.email, "phone": x.phone, "role": x.role} for x in contacts],
-        "devices": [{"id": d.id, "hostname": d.hostname, "os": d.os, "status": d.status, "device_type": d.device_type} for d in devices],
+        "devices": [{"id": d.id, "hostname": d.hostname, "os": d.os, "status": d.status, "device_type": d.device_type, "site_id": d.site_id} for d in devices],
+        "sites": [{"id": s.id, "name": s.name, "address": s.address} for s in db.query(Site).filter(Site.customer_id == c.id, Site.org_id == user.org_id).order_by(Site.name).all()],
         "tickets": [{"id": t.id, "title": t.title, "status": t.status, "priority": t.priority, "created_at": t.created_at} for t in tickets]}
 
 
@@ -106,7 +107,8 @@ def delete_customer(customer_id: int, db: Session = Depends(get_db), user=Depend
     c = _load(db, user, customer_id)
     if db.query(Invoice).filter(Invoice.customer_id == c.id).first():
         raise HTTPException(status_code=409, detail="customers with issued invoices cannot be deleted")
-    db.query(Device).filter(Device.customer_id == c.id).update({Device.customer_id: None}, synchronize_session=False)
+    db.query(Device).filter(Device.customer_id == c.id).update({Device.customer_id: None, Device.site_id: None}, synchronize_session=False)
+    db.query(Site).filter(Site.customer_id == c.id).delete(synchronize_session=False)
     db.query(Ticket).filter(Ticket.customer_id == c.id).update({Ticket.customer_id: None}, synchronize_session=False)
     db.query(PatchPolicy).filter(PatchPolicy.customer_id == c.id).update({PatchPolicy.customer_id: None}, synchronize_session=False)
     db.query(Contact).filter(Contact.customer_id == c.id).delete(synchronize_session=False)
@@ -181,6 +183,63 @@ def assign_devices(customer_id: int, payload: AssignIn, db: Session = Depends(ge
     if len(rows) != len(ids):
         raise HTTPException(status_code=404, detail="one or more devices are not in this organization")
     for d in rows:
+        if d.customer_id != c.id:
+            d.site_id = None  # the old site belongs to the other client
         d.customer_id = c.id
     emit(db, "customer.devices.assigned", {"customer_id": c.id, "device_ids": ids}, actor_of(user), {"org_id": user.org_id}, {"reason": "assign endpoints"})
     return {"assigned": len(rows)}
+
+
+class SiteIn(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    address: str = Field(default="", max_length=500)
+
+
+class DeviceSiteIn(BaseModel):
+    site_id: int | None = None
+
+
+def _site(db: Session, customer_id: int, site_id: int) -> Site:
+    row = db.query(Site).filter(Site.id == site_id, Site.customer_id == customer_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="site not found for this customer")
+    return row
+
+
+@router.post("/{customer_id}/sites", status_code=201)
+def add_site(customer_id: int, payload: SiteIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    c = _load(db, user, customer_id)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="give the site a name")
+    if db.query(Site.id).filter(Site.customer_id == c.id, func.lower(Site.name) == name.lower()).first():
+        raise HTTPException(status_code=409, detail="this customer already has a site with that name")
+    row = Site(org_id=user.org_id, customer_id=c.id, name=name, address=payload.address.strip())
+    db.add(row)
+    db.flush()
+    emit(db, "customer.site.added", {"customer_id": c.id, "site_id": row.id}, actor_of(user), {"org_id": user.org_id}, {"reason": "add site"})
+    return {"id": row.id, "name": row.name, "address": row.address}
+
+
+@router.delete("/{customer_id}/sites/{site_id}")
+def remove_site(customer_id: int, site_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    c = _load(db, user, customer_id)
+    row = _site(db, c.id, site_id)
+    db.query(Device).filter(Device.org_id == user.org_id, Device.site_id == row.id).update({Device.site_id: None}, synchronize_session=False)
+    db.delete(row)
+    emit(db, "customer.site.removed", {"customer_id": c.id, "site_id": site_id}, actor_of(user), {"org_id": user.org_id}, {"reason": "remove site"})
+    return {"ok": True}
+
+
+@router.put("/{customer_id}/devices/{device_id}/site")
+def set_device_site(customer_id: int, device_id: int, payload: DeviceSiteIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _writer(user)
+    c = _load(db, user, customer_id)
+    d = db.query(Device).filter(Device.id == device_id, Device.org_id == user.org_id, Device.customer_id == c.id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="device not found for this customer")
+    d.site_id = _site(db, c.id, payload.site_id).id if payload.site_id is not None else None
+    emit(db, "customer.device.site", {"customer_id": c.id, "device_id": d.id, "site_id": d.site_id}, actor_of(user), {"org_id": user.org_id}, {"reason": "set site"})
+    return {"device_id": d.id, "site_id": d.site_id}

@@ -231,6 +231,9 @@ async def _monitor_loop() -> None:
 
                 continuum_svc.follow_drills(db)  # recovery drills: measure restore time and data age
                 continuum_svc.watch_readiness(db)  # a ready service that stops being ready opens a ticket
+                from app.services import escalation
+
+                escalation.sweep(db)  # alerts nobody acknowledged are sent again
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
                 log.warning("rollout sweep failed: %s", exc)

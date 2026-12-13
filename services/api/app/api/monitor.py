@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import datetime as dt
 import socket
 import time
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Alert, Device, MonitorCheck
+from app.models.models import Alert, Device, MonitorCheck, Org, User
 from app.schemas.schemas import AlertOut, CheckCreate, CheckOut
 from app.services.notifier import send_alert
 
@@ -176,6 +179,35 @@ def summary(org_id: int, db: Session = Depends(get_db), user=Depends(get_current
 def list_alerts(org_id: int, limit: int = Query(100, le=500), db: Session = Depends(get_db), user=Depends(get_current_user)):
     _scope(user, org_id)
     return db.query(Alert).filter(Alert.org_id == org_id).order_by(Alert.created_at.desc()).limit(limit).all()
+
+
+class EscalationIn(BaseModel):
+    after_minutes: int = Field(ge=0, le=1440)  # 0 switches it off
+    email: str = Field(default="", max_length=255)
+
+
+def _escalation(org: Org) -> dict:
+    return {"after_minutes": org.escalate_after_minutes, "email": org.escalate_email}
+
+
+@router.get("/escalation")
+def get_escalation(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return _escalation(db.get(Org, user.org_id))
+
+
+@router.put("/escalation")
+def set_escalation(payload: EscalationIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    email = payload.email.strip().lower()
+    if email and not db.query(User.id).filter(User.org_id == user.org_id, func.lower(User.email) == email).first():
+        raise HTTPException(status_code=422, detail="the email must belong to someone in this workspace")
+    org = db.get(Org, user.org_id)
+    if payload.after_minutes and not org.escalate_after_minutes:
+        org.escalate_since = dt.datetime.now(dt.timezone.utc)  # older alerts stay as they are
+    org.escalate_after_minutes, org.escalate_email = payload.after_minutes, email
+    emit(db, "alert.escalation.set", {"after_minutes": payload.after_minutes, "email_set": bool(email)}, actor_of(user), {"org_id": org.id}, {"reason": "escalation settings"})
+    return _escalation(org)
 
 
 @router.post("/alerts/{alert_id}/ack")

@@ -30,6 +30,9 @@ class Org(Base):
     enroll_key_created_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     require_mfa: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    escalate_after_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = off
+    escalate_email: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    escalate_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class User(Base):
@@ -67,6 +70,7 @@ class Device(Base):
     agent_exec_enabled: Mapped[bool] = mapped_column(Boolean, default=True)  # server-side remote execution policy
     reboot_required: Mapped[bool] = mapped_column(Boolean, default=False)
     remote_node_id: Mapped[str] = mapped_column(String(200), default="", server_default="")  # MeshCentral node id
+    site_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)  # sites.id, one of the customer's offices
     cloud_provider: Mapped[str] = mapped_column(String(10), default="", server_default="")  # aws | azure | gcp (imported)
     cloud_id: Mapped[str] = mapped_column(String(300), default="", server_default="", index=True)
     cloud_region: Mapped[str] = mapped_column(String(80), default="", server_default="")
@@ -524,6 +528,7 @@ class Alert(Base):
     severity: Mapped[str] = mapped_column(String(20), default="warning", index=True)
     message: Mapped[str] = mapped_column(Text, default="")
     acked: Mapped[bool] = mapped_column(Boolean, default=False)
+    escalated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
 
 
@@ -946,6 +951,17 @@ class Customer(Base):
     phone: Mapped[str] = mapped_column(String(50), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Site(Base):
+    """One of a client's offices or locations."""
+
+    __tablename__ = "sites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    address: Mapped[str] = mapped_column(String(500), default="", server_default="")
 
 
 class Contact(Base):

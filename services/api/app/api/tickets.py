@@ -148,7 +148,10 @@ def create_ticket(payload: TicketCreate, db: Session = Depends(get_db), user=Dep
     )
     from app.services.automation_engine import evaluate
 
-    evaluate(db, t.org_id, "ticket.opened", {"ticket_id": t.id, "priority": t.priority, "status": t.status})
+    evaluate(db, t.org_id, "ticket.opened", {
+        "ticket_id": t.id, "priority": t.priority, "status": t.status,
+        "category": t.category, "customer_id": t.customer_id,
+    })
     return t
 
 
