@@ -31,7 +31,7 @@ function NinjaImport({ api, canWrite }) {
   };
   return <section className="card ops-section" aria-label="Import from NinjaOne">
     <h2 className="ops-section-title">Import from NinjaOne</h2>
-    <p className="ops-muted">In NinjaOne open Devices and export the list as CSV. Columns are matched by name: device name, organization, operating system, IP address and role. Imported devices show as waiting for an agent until you install the ProofOS agent on them. Importing the same file again adds nothing twice.</p>
+    <p className="ops-muted">In NinjaOne open Devices (or in ConnectWise open Configurations) and export the list as CSV. Columns are matched by name: device name, organization, operating system, IP address and role. Imported devices show as waiting for an agent until you install the ProofOS agent on them. Importing the same file again adds nothing twice.</p>
     {error && <p role="alert">{error}</p>}
     <label className="field"><span>CSV file</span><input type="file" accept=".csv,text/csv" onChange={pick} disabled={!canWrite} /></label>
     <label className="field"><span>Client name for rows that have none (optional)</span><input className="field-input" value={fallback} onChange={(e) => setFallback(e.target.value)} disabled={!canWrite} /></label>

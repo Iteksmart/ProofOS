@@ -24,11 +24,11 @@ router = APIRouter()
 
 MAX_ROWS = 5000
 ALIASES = {
-    "hostname": ("system name", "device name", "display name", "hostname", "name", "computer name", "dns name"),
+    "hostname": ("system name", "device name", "display name", "hostname", "configuration name", "name", "computer name", "dns name"),
     "customer": ("organization", "organisation", "client", "customer", "company", "site name", "location"),
-    "os": ("os", "operating system", "os name", "os version"),
+    "os": ("os", "operating system", "os name", "os type", "os version"),
     "ip": ("ip address", "ip addresses", "ip", "ipv4", "last ip", "public ip"),
-    "role": ("role", "device role", "node class", "node role", "device type", "type", "class"),
+    "role": ("role", "device role", "node class", "node role", "device type", "configuration type", "type", "class"),
 }
 NETWORK = ("switch", "router", "firewall", "access point", "network", "ups", "printer")
 SERVER = ("server", "domain controller", "hyper", "vmware", "esx")
@@ -121,7 +121,7 @@ def run_import(body: ImportIn, db: Session = Depends(get_db), user=Depends(get_c
         if r["customer"]:
             cust = customers.get(r["customer"].lower())
             if not cust:
-                cust = Customer(org_id=user.org_id, name=r["customer"], notes="Imported from NinjaOne CSV")
+                cust = Customer(org_id=user.org_id, name=r["customer"], notes="Imported from a device CSV")
                 db.add(cust)
                 db.flush()
                 customers[r["customer"].lower()] = cust
