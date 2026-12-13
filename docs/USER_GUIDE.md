@@ -413,7 +413,8 @@ Importing the same file again adds nothing. Notes and time entries are not impor
 `python apps/agent/build.py --binary` makes `apps/agent/dist/proofos-agent.exe`, which needs no Python on the endpoint.
 Copy it over, run `proofos-agent.exe enroll ...` with the same options as the script version, then
 `proofos-agent.exe install-service` as administrator. Limits: it is **not code-signed**, so Windows will warn about it;
-it **does not update itself** (replace the file and run `install-service` again); Python-language scripts need the normal
+it updates itself only if you publish it with
+`python apps/agent/build.py --publish-binary` and rebuild the server (otherwise replace the file and run `install-service` again); Python-language scripts need the normal
 agent; switch config backups need it to have been built with the SSH library installed. It is not offered for download
 on your site.
 

@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import io
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--binary", action="store_true")
+    ap.add_argument("--publish-binary", action="store_true", help="build the one-file agent and let this server offer it to one-file agents")
     args = ap.parse_args()
     data = build()
     digest = hashlib.sha256(data).hexdigest()
@@ -58,8 +60,13 @@ def main() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     print(f"built {DIST} and {PUBLISHED}\nsha256 {digest}  size {len(data)}")
-    if args.binary:
-        build_binary()
+    if args.binary or args.publish_binary:
+        program = build_binary()
+        if args.publish_binary:
+            shutil.copy2(program, PUBLISHED.with_name("proofos-agent.exe"))
+            version = next(ln.split("=")[1].strip().strip("\"'") for ln in (PACKAGE / "__init__.py").read_text().splitlines() if ln.startswith("__version__"))
+            PUBLISHED.with_name("proofos-agent.exe.version").write_text(version, encoding="utf-8")
+            print(f"published the one-file agent {version}; rebuild the api container to serve it")
 
 
 def build_binary() -> pathlib.Path:

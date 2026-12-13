@@ -125,7 +125,7 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 | Item | Status |
 |---|---|
 | Independent penetration test; outside check of the proof ledger | Owner |
-| Signed single-binary agent with MSI/pkg (no Python) | ⏳ · unsigned one-file Windows build works (enrolled and ran a job locally; service install not tried) · signing needs a certificate |
+| Signed single-binary agent with MSI/pkg (no Python) | ⏳ · unsigned one-file Windows build works (enrolled, ran a job and updated itself in a local test; service install not tried) · signing needs a certificate |
 | Importer from NinjaOne (CSV: clients and devices) | ✅ API and screen · ticket history CSV ✅ 🧪 (sample files only, not a real export); ConnectWise configuration columns ✅ 🧪 (not tried on a real export) |
 | Auto-fix effectiveness report; drill failure opens a ticket | ✅ |
 | Playbook builder: resolved ticket to approved, proof-signed, reusable steps | ✅ 🧪 Nemotron drafting tested with a stand-in; no automatic execution |

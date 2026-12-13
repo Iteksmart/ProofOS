@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import logging
+import os
 import logging.handlers
 import pathlib
 import platform
@@ -166,8 +167,11 @@ def main(argv: list[str] | None = None) -> None:
         from proofos_agent.updater import running_archive
 
         archive = running_archive()
-        if archive is not None:
-            subprocess.Popen([sys.executable, str(archive), "--config", str(path), "run"],
+        one_file = bool(getattr(sys, "frozen", False))
+        if archive is not None or one_file:
+            program = [sys.executable] if one_file else [sys.executable, str(archive)]
+            subprocess.Popen([*program, "--config", str(path), "run"],
+                             env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
                              creationflags=getattr(subprocess, "DETACHED_PROCESS", 0x8) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200),
                              close_fds=True)
             logging.getLogger("proofos").info("started the updated agent; this process exits")

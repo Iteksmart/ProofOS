@@ -121,6 +121,21 @@ def download():
     return FileResponse(agent_jobs.DIST, media_type="application/zip", filename="proofos-agent.pyz")
 
 
+@router.get("/release/windows-exe")
+def release_windows():
+    info = agent_jobs.release_binary()
+    if not info:
+        raise HTTPException(status_code=404, detail="the one-file build is not published on this server")
+    return info
+
+
+@router.get("/download/windows-exe")
+def download_windows():
+    if not agent_jobs.EXE.exists():
+        raise HTTPException(status_code=404, detail="the one-file build is not published on this server")
+    return FileResponse(agent_jobs.EXE, media_type="application/octet-stream", filename="proofos-agent.exe")
+
+
 def _token_valid(db: Session, device_id: int, token: str) -> bool:
     dev = db.query(Device).filter(Device.id == device_id).first()
     if not dev or not dev.secret_hash or not token:

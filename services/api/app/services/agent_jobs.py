@@ -34,6 +34,8 @@ DEFAULT_TIMEOUT = 600
 PATCH_SCAN_TIMEOUT = 3600
 MAX_STORED_OUTPUT = 20000
 DIST = pathlib.Path(__file__).resolve().parent.parent / "agent_dist" / "proofos-agent.pyz"
+EXE = DIST.with_name("proofos-agent.exe")  # optional one-file Windows build, published with build.py --publish-binary
+BINARY_PURPOSE = "proofos.agent.release.windows-exe.v1"
 
 
 def sign(obj: dict) -> str:
@@ -116,6 +118,14 @@ def release() -> dict | None:
                 version = line.split("=", 1)[1].strip().strip("\"'")
     manifest = {"purpose": RELEASE_PURPOSE, "version": version, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
     return {**manifest, "signature": sign(manifest), "public_key": public_key_hex(), "url": "/v1/agent/download"}
+
+def release_binary() -> dict | None:
+    version_file = EXE.with_name(EXE.name + ".version")
+    if not EXE.exists() or not version_file.exists():
+        return None
+    data = EXE.read_bytes()
+    manifest = {"purpose": BINARY_PURPOSE, "version": version_file.read_text().strip(), "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+    return {**manifest, "signature": sign(manifest), "public_key": public_key_hex(), "url": "/v1/agent/download/windows-exe"}
 
 
 class AgentHub:

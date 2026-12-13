@@ -45,3 +45,7 @@ Thumbs.db
 scripts/ci-reports/
 backups/
 *.key
+
+# one-file agent: large, built locally, never committed
+services/api/app/agent_dist/proofos-agent.exe
+services/api/app/agent_dist/proofos-agent.exe.version
