@@ -115,7 +115,7 @@ export function Chat({ api, devices, canWrite, onOpenTicket, orgId, context, com
 /* The floating "Ask Vybe" button and drawer, on every page. Knows which page, endpoint or ticket is open. */
 export function VybeDock({ api, devices, canWrite, onOpenTicket, orgId, context, pageLabel }) {
   const [open, setOpen] = useState(false);
-  const [mini, setMiniState] = useState(() => { try { return localStorage.getItem("vybe.fab.mini") === "1"; } catch { return false; } });
+  const [mini, setMiniState] = useState(() => { try { return localStorage.getItem("vybe.fab.mini") !== "0"; } catch { return true; } });
   const setMini = (v) => { setMiniState(v); try { localStorage.setItem("vybe.fab.mini", v ? "1" : "0"); } catch { /* private mode */ } };
   useEffect(() => {
     const onKey = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") { e.preventDefault(); setOpen((o) => !o); } if (e.key === "Escape") setOpen(false); };

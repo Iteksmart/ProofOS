@@ -1,3 +1,4 @@
+import usePaging from "./usePaging.jsx";
 import React, { useEffect, useState } from "react";
 import { ClientReport } from "./ClientReport";
 
@@ -22,7 +23,8 @@ function Metrics({ items }) {
 }
 
 function DataTable({ columns, children }) {
-  return <div className="card overflow-x-auto"><table className="ops-table"><thead><tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+  const [rows, pager] = usePaging(children);
+  return <div className="card overflow-x-auto"><table className="ops-table"><thead><tr>{columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead><tbody>{rows}</tbody></table>{pager}</div>;
 }
 
 export function InventoryDetail({ snapshot }) {

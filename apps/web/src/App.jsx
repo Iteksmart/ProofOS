@@ -1,3 +1,4 @@
+import usePaging from "./usePaging.jsx";
 import PasswordInput from "./PasswordInput.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import EscalationPanel from "./Escalation.jsx";
@@ -143,13 +144,14 @@ function LastSeen({ value, compact = false }) {
 }
 
 function Table({ head, children, empty = "Nothing here yet. Add the first one above." }) {
-  const rows = React.Children.toArray(children).filter(Boolean);
+  const [rows, pager] = usePaging(children);
   return (
     <div className="card overflow-x-auto">
       <table className="ops-table">
         <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
         <tbody>{rows.length ? rows : <tr><td colSpan={head.length} className="table-empty">{empty}</td></tr>}</tbody>
       </table>
+      {pager}
     </div>
   );
 }

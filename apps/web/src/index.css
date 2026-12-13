@@ -1162,3 +1162,5 @@ html.light .m-card { background: #fff; }
 .password-box > input { flex: 1; min-width: 0; padding-right: 2.6rem !important; }
 .password-eye { position: absolute; right: .35rem; display: flex; padding: .35rem; background: none; border: 0; cursor: pointer; color: inherit; opacity: .6; }
 .password-eye:hover, .password-eye:focus-visible { opacity: 1; }
+
+.pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px; }
