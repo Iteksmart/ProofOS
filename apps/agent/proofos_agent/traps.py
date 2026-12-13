@@ -2,7 +2,10 @@
 
 Only traps from devices ProofOS manages are accepted, and only with that device's own community string, so a stranger on
 the network cannot make noise. Each device is limited to a few traps a minute. Understands SNMP v1 and v2c traps and
-informs (informs are acknowledged so the device stops resending). SNMP v3 traps are not supported yet.
+informs (informs are acknowledged so the device stops resending).
+
+SNMP v3 traps are accepted when signed with the device's own user and authentication password, and must also be
+encrypted when a privacy password is set. SNMP v3 informs are not supported: configure devices to send v3 traps.
 """
 from __future__ import annotations
 
@@ -14,7 +17,14 @@ import socket
 import threading
 import time
 
-from proofos_agent.netdev import _as_int, _children, _octets, _parse_pdu, _value
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+
+try:
+    from cryptography.hazmat.decrepit.ciphers.modes import CFB
+except ImportError:
+    from cryptography.hazmat.primitives.ciphers.modes import CFB
+
+from proofos_agent.netdev import AUTH, SnmpError, _as_int, _children, _localize, _octets, _parse_pdu, _password_to_key, _value
 from proofos_agent.probes import _decode_oid, _read, _tlv
 
 log = logging.getLogger("proofos-agent")
@@ -55,6 +65,72 @@ def parse(data: bytes) -> dict | None:
     return None
 
 
+def message_version(data: bytes) -> int:
+    try:
+        return _as_int(_children(_read(data, 0)[1])[0][1])
+    except (IndexError, ValueError, TypeError):
+        return -1
+
+
+class V3Receiver:
+    """Checks and opens SNMPv3 traps. The sending device is the authority for its own engine ID and clock."""
+
+    def __init__(self) -> None:
+        self._keys: dict = {}  # (password, protocol) -> master key; deriving it is deliberately slow
+        self._clock: dict = {}  # (source, engine) -> (boots, time) of the newest accepted message
+        self._macs: collections.deque = collections.deque(maxlen=2000)
+
+    def _key(self, password: str, protocol: str, engine: bytes) -> bytes:
+        digest = AUTH[protocol][0]
+        if (password, protocol) not in self._keys:
+            if len(self._keys) > 1000:
+                self._keys.clear()
+            self._keys[(password, protocol)] = _password_to_key(password, digest)
+        return _localize(self._keys[(password, protocol)], engine, digest)
+
+    def open(self, data: bytes, ip: str, dev: dict) -> dict | None:
+        """The trap inside a v3 message from this device, or None if it is not genuine, fresh and readable."""
+        try:
+            protocol = dev.get("auth_protocol") or "SHA256"
+            digest, mac_len = AUTH[protocol]
+            parts = _children(_read(data, 0)[1])
+            flags = _children(parts[1][1])[2][1][0]
+            sp = _children(_read(parts[2][1], 0)[1])
+            engine, boots, etime = sp[0][1], _as_int(sp[1][1]), _as_int(sp[2][1])
+            user, mac, salt = sp[3][1], sp[4][1], sp[5][1]
+            wants_priv = dev.get("priv_protocol", "AES") == "AES" and bool(dev.get("priv_password"))
+            if not flags & 0x01 or len(mac) != mac_len or not 5 <= len(engine) <= 32:
+                return None  # unsigned messages are never accepted
+            if user != dev["user"].encode() or (wants_priv and not flags & 0x02):
+                return None
+            check = data.replace(mac, b"\x00" * mac_len, 1)
+            if not hmac.compare_digest(hmac.new(self._key(dev["auth_password"], protocol, engine), check, digest).digest()[:mac_len], mac):
+                return None
+            seen = self._clock.get((ip, engine))
+            if mac in self._macs or (seen and (boots < seen[0] or (boots == seen[0] and etime < seen[1] - 150))):
+                return None  # a replayed or stale message
+            tag, body = parts[3]
+            if tag == 0x04:
+                if not wants_priv:
+                    return None
+                iv = boots.to_bytes(4, "big") + etime.to_bytes(4, "big") + salt
+                dec = Cipher(algorithms.AES(self._key(dev["priv_password"], protocol, engine)[:16]), CFB(iv)).decryptor()
+                body = _read(dec.update(body) + dec.finalize(), 0)[1]
+            ptag, pdu = _children(body)[2]
+            if ptag != 0xA7:
+                return None
+            _, _, raw = _parse_pdu(pdu)
+            binds = [(o, v) for o, _, v in raw]
+            oid = next((str(v) for o, v in binds if o == TRAP_OID), "")
+            if not oid:
+                return None
+            self._macs.append(mac)
+            self._clock[(ip, engine)] = max(seen or (0, 0), (boots, etime))
+            return {"version": 3, "inform": False, "trap_oid": oid, "binds": binds}
+        except (IndexError, ValueError, TypeError, KeyError, SnmpError):
+            return None
+
+
 def acknowledgement(msg: dict) -> bytes:
     """The GetResponse that tells a device its inform arrived (same request id and bindings)."""
     return _tlv(0x30, _tlv(0x02, b"\x01") + _octets(msg["community"]) + _tlv(0xA2, msg["pdu"]))
@@ -81,6 +157,7 @@ class TrapListener:
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self._seen: dict[str, collections.deque] = {}
+        self._v3 = V3Receiver()
 
     def set_devices(self, devices: dict[str, dict]) -> None:
         self.devices = devices
@@ -124,9 +201,14 @@ class TrapListener:
         dev = self.devices.get(ip)
         if dev is None or not self._allowed(ip):
             return None
-        msg = parse(data)
-        if msg is None or not hmac.compare_digest(msg["community"], dev["community"].encode()):
-            return None
+        if message_version(data) == 3:
+            msg = self._v3.open(data, ip, dev) if dev.get("user") else None
+            if msg is None:
+                return None
+        else:
+            msg = parse(data)
+            if msg is None or not dev.get("community") or not hmac.compare_digest(msg["community"], dev["community"].encode()):
+                return None
         uptime = next((v for o, v in msg["binds"] if o == UPTIME_OID), None)
         self.events.append({"nd_id": dev["id"], "trap_oid": msg["trap_oid"], "uptime": uptime if isinstance(uptime, int) else None,
                             "binds": {o: str(v)[:120] for o, v in msg["binds"][:12] if o not in (TRAP_OID, UPTIME_OID)},

@@ -351,7 +351,7 @@ class Agent:
         for d in devices:
             ip = traps.source_ip(d["host"])
             if ip:
-                mapping[ip] = {"id": d["id"], "community": d["community"]}
+                mapping[ip] = {k: v for k, v in d.items() if k != "host"}
         listener.set_devices(mapping)
         if devices and not listener.start():
             return

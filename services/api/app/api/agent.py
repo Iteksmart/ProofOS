@@ -478,8 +478,8 @@ TRAPS_PURPOSE = "proofos.traps.v1"
 
 @router.get("/trap-config")
 def trap_config(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
-    """The network devices whose SNMP traps this collector may accept, signed. SNMP v2c devices only (their community
-    is the shared secret the device sends with each trap)."""
+    """The network devices whose SNMP traps this collector may accept, signed. For v2c the community is the shared
+    secret; for v3 the same user and passwords used to poll the device."""
     from app.models.models import NetworkDevice
     from app.services import network_devices as nds
 
@@ -488,6 +488,8 @@ def trap_config(device_id: int, db: Session = Depends(get_db), agent: None = Dep
         c = nds.credentials(nd)
         if c.get("version") == "2c" and c.get("community"):
             items.append({"id": nd.id, "host": nd.host, "community": c["community"]})
+        elif c.get("version") == "3" and c.get("user") and c.get("auth_password"):
+            items.append({"id": nd.id, "host": nd.host, **{k: c.get(k, "") for k in ("user", "auth_protocol", "auth_password", "priv_protocol", "priv_password")}})
     now = dt.datetime.now(dt.timezone.utc)
     flow_sources = [{"id": nd.id, "host": nd.host} for nd in db.query(NetworkDevice).filter(NetworkDevice.collector_id == device_id).limit(500).all()]
     env = {"purpose": TRAPS_PURPOSE, "device_id": device_id, "devices": items, "flow_sources": flow_sources, "issued_at": now.isoformat(),

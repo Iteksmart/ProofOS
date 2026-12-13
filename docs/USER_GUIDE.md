@@ -443,7 +443,10 @@ allowed) and use the same SNMP v2c community that was entered for the device. Ne
 - Other traps are recorded only. `GET /v1/network-devices/{id}/traps` lists the latest 100.
 - Only traps from devices ProofOS manages, with that device's own community, are accepted; each device is limited to 30 a
   minute. The collector must be able to resolve or match the device's address, and traps sent through address translation
-  may not match. SNMP v3 traps and NetFlow are not supported yet. Not yet run against a real switch; test on one first.
+  may not match. Not yet run against a real switch; test on one first.
+
+**SNMP v3 traps** (agent 2.11.0 or later) use the same user and passwords ProofOS uses to poll the device. Unsigned
+traps are refused, and so are unencrypted ones when a privacy password is set. Configure v3 **traps**, not informs.
 
 ### 3.19 Threat defence
 

@@ -137,7 +137,7 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 | Microsoft 365 backup (OneDrive files via collector) | ✅ 🧪 built and tested with simulated Microsoft; not yet run on a real tenant |
 | SharePoint document libraries backup (optional) | ✅ 🧪 simulated Microsoft; not yet a real tenant; lists and pages not covered |
 | Microsoft 365 mailbox backup (optional; one .eml per message) | ✅ 🧪 simulated Microsoft; not yet a real tenant; restore is as files, not back into the mailbox |
-| SNMP traps (v1/v2c; port down/up, restart, failed login) | ✅ 🧪 simulated packets; not yet a real switch · v3 traps ⏳ |
+| SNMP traps (v1/v2c; port down/up, restart, failed login) | ✅ 🧪 simulated packets; not yet a real switch · v3 traps ✅ 🧪 (agent 2.11.0; v3 informs not supported) |
 | NetFlow v5/v9 and IPFIX on collectors: top conversations per network device | ✅ 🧪 hand-built packets; not yet a real router |
 | ConnectWise Manage and Autotask connectors (tickets, notes, close, status back) | ✅ 🧪 simulated servers only; not yet a live instance of either |
 

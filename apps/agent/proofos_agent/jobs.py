@@ -250,4 +250,5 @@ def check_traps(msg: dict, *, public_key_hex: str, device_id: int, now: dt.datet
         raise Rejected("missing expiry") from exc
     if (now or dt.datetime.now(dt.timezone.utc)) > expires:
         raise Rejected("trap source list expired")
-    return [d for d in env.get("devices", []) if isinstance(d, dict) and isinstance(d.get("host"), str) and isinstance(d.get("community"), str) and isinstance(d.get("id"), int)][:500]
+    return [d for d in env.get("devices", []) if isinstance(d, dict) and isinstance(d.get("host"), str) and isinstance(d.get("id"), int)
+            and (isinstance(d.get("community"), str) or all(isinstance(d.get(k), str) for k in ("user", "auth_password")))][:500]
