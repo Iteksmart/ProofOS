@@ -5,6 +5,8 @@ const API = "http://127.0.0.1:8018";
 test("free plan counts endpoints and opens the upgrade window at the limit", async ({ page, request }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  let auditCalls = 0;  // the free plan has no audits, so the dashboard must not ask for them
+  page.on("request", (r) => { if (r.url().includes("/v1/audits")) auditCalls += 1; });
   const auth = await (await request.post(`${API}/v1/auth/bootstrap`, { data: { name: `Upgrade QA ${Date.now()}` } })).json();
   const headers = { Authorization: `Bearer ${auth.access_token}` };
   // A platform operator moves this workspace to the free Community plan.
@@ -20,6 +22,11 @@ test("free plan counts endpoints and opens the upgrade window at the limit", asy
   await page.reload();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.getByText("24 of 25 endpoints used")).toBeVisible();
+  auditCalls = 0;
+  await page.reload();
+  await expect(page.getByText("24 of 25 endpoints used")).toBeVisible();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  expect(auditCalls).toBe(0);
 
   await page.getByRole("button", { name: "Devices", exact: true }).filter({ visible: true }).first().click();
   await page.locator("summary", { hasText: "Register an endpoint" }).click();

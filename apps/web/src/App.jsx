@@ -383,7 +383,6 @@ export default function App() {
       [null, "", `/v1/scripts?org_id=${orgId}`, setScripts],
       ["approvals", "Action approvals", `/v1/approvals?org_id=${orgId}`, setApprovals],
       [null, "", `/v1/auth/users?org_id=${orgId}`, setUsers],
-      [null, "", `/v1/audits?org_id=${orgId}`, setAudits],
       [null, "", `/v1/analytics/anomalies?org_id=${orgId}`, setAnomalies],
     ];
     const read = (path) => api(path, { signal: AbortSignal.timeout(15000) });
@@ -418,6 +417,13 @@ export default function App() {
     load();
     return () => { workspaceLoad.current.sequence += 1; workspaceLoad.current.promise = null; };
   }, [load]);
+
+  // Audits are part of the compliance feature: ask only on plans that include it, and again after each load.
+  const hasAudits = Boolean(plan?.features.compliance);
+  useEffect(() => {
+    if (!authToken || !hasAudits) { setAudits([]); return; }
+    if (!loading) loadAudits();
+  }, [authToken, orgId, hasAudits, loading]);
   useEffect(() => {
     if (!authToken) return;
     const timer = setInterval(() => load({ background: true }), 30000);
