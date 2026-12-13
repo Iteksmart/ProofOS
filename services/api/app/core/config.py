@@ -59,7 +59,6 @@ class Settings(BaseSettings):
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
     # Legacy shared agent credential. New registrations use device-scoped secrets;
     # this token is accepted only for devices without a per-device secret.
-    agent_token: str = os.getenv("AGENT_TOKEN", "")
     # Allow one-time anonymous setup of a brand-new workspace; existing names are rejected.
     allow_bootstrap: bool = os.getenv(
         "ALLOW_BOOTSTRAP", "false" if os.getenv("ENV", "").lower() == "production" else "true"
@@ -143,8 +142,6 @@ class Settings(BaseSettings):
             seed = b""
         if len(seed) != 32:
             problems.append("PROOF_SIGNING_SEED_HEX must be exactly 64 valid hex chars / 32 bytes")
-        if len(self.agent_token) < 32 or any(marker in self.agent_token.lower() for marker in ("change-me", "replace-with", "example")):
-            problems.append("AGENT_TOKEN must be a random secret with at least 32 characters")
         if self.database_url.startswith("sqlite"):
             problems.append("DATABASE_URL must use PostgreSQL in production")
         else:

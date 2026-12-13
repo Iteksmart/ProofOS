@@ -61,7 +61,7 @@ def list_runs(org_id: int, db: Session = Depends(get_db), user=Depends(get_curre
 
 @router.get("/runs/pending")
 def pending_runs(device_id: int, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
-    """Agent poll — authenticated via AGENT_TOKEN (X-Agent-Token / Bearer)."""
+    """Agent poll — authenticated with the device's own secret (X-Agent-Token / Bearer)."""
     rows = db.query(ScriptRun).filter(ScriptRun.device_id == device_id, ScriptRun.status == "pending").all()
     jobs = []
     for r in rows:

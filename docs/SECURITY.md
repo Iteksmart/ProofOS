@@ -10,7 +10,7 @@
 | Spoofed client IP through proxy headers | Uvicorn trusts only the configured web proxy IP. The outer TLS proxy must replace caller-supplied `X-Forwarded-For` with the verified client address. |
 | Anonymous org/user creation | `POST /v1/auth/orgs` and `/users` require JWT; user creation is admin/manager-scoped. |
 | Unauthenticated first-run backdoor | Production defaults `ALLOW_BOOTSTRAP` to false; when enabled, bootstrap can only create a new workspace name and can never mint a token for an existing workspace. |
-| Agent endpoints open to anyone | Agent requests require the matching per-device secret; the shared token is accepted only for legacy devices without a device secret. |
+| Agent endpoints open to anyone | Agent requests require the matching per-device secret. There is no shared token. |
 | Cross-tenant proof leakage | Proof records carry `org_id`; list/chain/verify are org-scoped. |
 | Login brute-force | Sliding-window limiter (10/min per client), shared by every API process through Redis when `PROOFOS_PUSH_BACKEND=redis`; raw forwarded headers are not trusted. |
 | Cross-tenant WebSocket event leak | Every live event is filtered by the JWT organization claim; organization-less events are not sent to tenant feeds. |
@@ -37,8 +37,8 @@
 
 ## Residual risks (honest)
 
-1. **Agent auth** — per-device secrets (SHA-256, shown once); `AGENT_TOKEN` is only
-   accepted for legacy devices with no per-device secret. Remaining: mTLS and fleet
+1. **Agent auth** — per-device secrets (SHA-256, shown once); there is no shared
+   token. Remaining: mTLS and fleet
    secret rotation tooling.
 2. **`localStorage` token storage** — vulnerable to XSS; mitigated by the nginx CSP +
    security headers. Remaining: `HttpOnly` cookie refresh flow.

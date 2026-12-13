@@ -13,7 +13,6 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit, public_key_hex
 from app.core.security import agent_actor, get_current_user, require_agent, verify_agent
@@ -124,12 +123,9 @@ def download():
 
 def _token_valid(db: Session, device_id: int, token: str) -> bool:
     dev = db.query(Device).filter(Device.id == device_id).first()
-    if not dev or not token:
+    if not dev or not dev.secret_hash or not token:
         return False
-    if dev.secret_hash:
-        return hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), dev.secret_hash)
-    shared = get_settings().agent_token
-    return bool(shared) and hmac.compare_digest(token, shared)
+    return hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), dev.secret_hash)
 
 
 def _ws_output(device_id: int, run_id: int, chunk: str) -> None:

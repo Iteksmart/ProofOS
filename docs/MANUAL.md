@@ -135,7 +135,6 @@ All settings are read from environment variables (via `.env`).
 | `ENV` | `development` | `production` enables fail-closed checks |
 | `JWT_SECRET` | — | **required**, ≥32 chars |
 | `PROOF_SIGNING_SEED_HEX` | — | 64 hex chars, Ed25519 signing seed |
-| `AGENT_TOKEN` | — | random shared agent auth token (required in production; per-device secrets preferred) |
 | `ALLOW_BOOTSTRAP` | `true` in development, `false` in production | allow one-time workspace setup; existing workspaces cannot be claimed |
 | `WEB_URL` | `http://localhost:5173` | SPA origin (SSO redirects) |
 | `CORS_ORIGINS` | `http://localhost:5173` | browser origin(s); HTTPS-only in production |
@@ -469,7 +468,7 @@ Terminate TLS at nginx/Caddy/Cloudflare. Keep `:8000`, `:8113`, `:8096` internal
 
 1. `ENV=production` — fails closed on missing critical secrets.
 2. `ALLOW_BOOTSTRAP=false` after first org.
-3. `AGENT_TOKEN` or per-device secrets (enforced) — no open heartbeat endpoint.
+3. Per-device secrets (enforced) — no open heartbeat endpoint.
 4. `VAULT_KEY` in an encrypted secrets manager, never in plaintext VCS.
 5. Rate-limited login (sliding window) + security headers are enabled by default.
 6. Rotate `JWT_SECRET` / `PROOF_SIGNING_SEED_HEX` only with a planned re-key (proof chain depends on the seed).

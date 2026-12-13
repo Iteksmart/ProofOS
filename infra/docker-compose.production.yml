@@ -14,7 +14,6 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET}
       JWT_ALGO: ${JWT_ALGO:-HS256}
       PROOF_SIGNING_SEED_HEX: ${PROOF_SIGNING_SEED_HEX:?Set a random 64-hex-character signing seed}
-      AGENT_TOKEN: ${AGENT_TOKEN:?Set a random AGENT_TOKEN}
       ALLOW_BOOTSTRAP: ${PROOFOS_ALLOW_BOOTSTRAP:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:?Set HTTPS browser origin(s)}
       WEB_URL: ${WEB_URL:?Set the public HTTPS ProofOS URL}

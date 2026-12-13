@@ -184,28 +184,14 @@ def _agent_token_from_request(request: Request) -> str | None:
 
 
 def verify_agent(request: Request, db: Session, device_id: int | None = None) -> None:
-    """Authenticate an agent call via a global AGENT_TOKEN or a per-device secret.
+    """Authenticate an agent call with that device's own secret. There is no shared token; anything else fails closed."""
+    from app.models.models import Device
 
-    New device credentials are device-scoped. The shared token is accepted only
-    for legacy devices without a per-device secret; unknown devices fail closed.
-    """
     presented = _agent_token_from_request(request)
-    if device_id is not None:
-        from app.models.models import Device
-
-        dev = db.query(Device).filter(Device.id == device_id).first()
-        if dev is not None and dev.secret_hash:
-            if presented and hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), dev.secret_hash):
-                return
-            raise HTTPException(status_code=401, detail="invalid device token")
-        if settings.agent_token and presented and hmac.compare_digest(presented, settings.agent_token):
-            return
-        if dev is None:
-            raise HTTPException(status_code=401, detail="unknown device")
+    dev = db.get(Device, device_id) if device_id is not None else None
+    if dev is None or not dev.secret_hash or not presented or not hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), dev.secret_hash):
         raise HTTPException(status_code=401, detail="invalid device token")
-    if settings.agent_token and presented and hmac.compare_digest(presented, settings.agent_token):
-        return
-    raise HTTPException(status_code=401, detail="invalid agent token")
+
 
 
 def require_agent(request: Request, db: Session = Depends(get_db)) -> None:

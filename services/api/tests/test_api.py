@@ -220,7 +220,6 @@ def test_production_settings_reject_unsafe_origins_and_sqlite():
         api_env="production",
         jwt_secret="x" * 40,
         proof_key_seed_hex="00" * 32,
-        agent_token="agent-secret",
         database_url="sqlite:///./unsafe.db",
         api_cors_origins="*",
     )
@@ -363,7 +362,7 @@ def test_auth_guard(client):
 def test_production_config_fails_closed():
     from app.core.config import Settings
 
-    bad = Settings(_env_file=None, jwt_secret="change-me", proof_key_seed_hex="", agent_token="", api_env="production")
+    bad = Settings(_env_file=None, jwt_secret="change-me", proof_key_seed_hex="", api_env="production")
     with pytest.raises(ValueError):
         bad.validate_production()
 
@@ -371,7 +370,6 @@ def test_production_config_fails_closed():
         _env_file=None,
         jwt_secret="s" * 40,
         proof_key_seed_hex="ab" * 32,
-        agent_token="a" * 48,
         api_env="production",
         database_url=f"postgresql+psycopg://user:{'a' * 64}@localhost/proofos",
         api_cors_origins="https://proofos.example.com",
@@ -387,7 +385,6 @@ def test_production_rejects_plain_http_browser_origins():
         _env_file=None,
         jwt_secret="s" * 40,
         proof_key_seed_hex="ab" * 32,
-        agent_token="a" * 48,
         api_env="production",
         database_url=f"postgresql+psycopg://user:{'a' * 64}@localhost/proofos",
         api_cors_origins="http://proofos.example.com",
@@ -434,16 +431,11 @@ def test_admin_cannot_list_users_from_another_org(auth_client):
     assert client.get(f"/v1/auth/users?org_id={org_id + 1}").status_code == 403
 
 
-def test_agent_token_required(client, monkeypatch):
-    from types import SimpleNamespace
-
-    import app.core.security as sec
-
-    monkeypatch.setattr(sec, "settings", SimpleNamespace(agent_token="secret"))
+def test_agent_calls_need_a_device_secret(client):
     r = client.post("/v1/devices/1/heartbeat", json={"status": "online"})
     assert r.status_code == 401, r.text
     r = client.post("/v1/devices/1/heartbeat", json={"status": "online"}, headers={"X-Agent-Token": "secret"})
-    assert r.status_code == 404, r.text  # auth passed; device 1 missing
+    assert r.status_code == 401, r.text  # an unknown device is not revealed
 
 
 def test_proof_org_scoped(auth_client):
@@ -650,12 +642,9 @@ def test_mcp_tools(auth_client):
         assert expected in names
 
 
-def test_device_token_auth(auth_client, monkeypatch):
-    import app.core.security as sec
-
+def test_device_token_auth(auth_client):
     client, org_id, _ = auth_client
-    # A device-scoped credential works; the global token cannot impersonate it.
-    monkeypatch.setattr(sec.settings, "agent_token", "global")
+    # Only the device's own credential works.
     r = client.post("/v1/devices", json={"org_id": org_id, "hostname": "ws-tok", "os": "Linux", "ip": "10.0.0.9"})
     dev = r.json()
     secret = dev["device_secret"]

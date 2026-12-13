@@ -18,7 +18,6 @@ API = os.getenv("API_URL", "http://localhost:8000")
 ORG_NAME = os.getenv("ORG_NAME", "Acme Corp")
 DEMO_ADMIN = "demo@acme.dev"
 DEMO_PASSWORD = "DemoPassword123"
-AGENT_TOKEN = os.getenv("AGENT_TOKEN", "demo-agent-token")
 
 
 def post(path, h, json=None, params=None):
@@ -149,7 +148,7 @@ def main() -> None:
         if dev_ids:
             sc, run = post(f"/v1/scripts/{sid}/runs", h, params={"device_id": dev_ids[i % len(dev_ids)]})
             if sc in (200, 201) and run.get("id"):
-                post(f"/v1/scripts/runs/{run['id']}/complete", {"X-Agent-Token": AGENT_TOKEN}, {"output": f"OK (exit 0) — run {i}", "exit_code": 0})
+                post(f"/v1/scripts/runs/{run['id']}/complete", {"X-Agent-Token": dev_secrets[i % len(dev_ids)]}, {"output": f"OK (exit 0) — run {i}", "exit_code": 0})
     print(f"  scripts: {len(script_ids)} + runs")
 
     # --- automations ---

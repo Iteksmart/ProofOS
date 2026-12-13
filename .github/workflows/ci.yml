@@ -156,7 +156,6 @@ jobs:
           POSTGRES_PASSWORD: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           POSTGRES_DB: proofos
           PROOF_SIGNING_SEED_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-          AGENT_TOKEN: ci-only-agent-token-with-at-least-32-characters
           CORS_ORIGINS: https://proofos.example.com
           WEB_URL: https://proofos.example.com
           MESHCENTRAL_IMAGE: meshcentral/meshcentral:ci-config-only

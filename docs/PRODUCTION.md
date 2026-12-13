@@ -19,7 +19,6 @@ JWT_SECRET=<openssl rand -hex 32>
 PROOF_SIGNING_SEED_HEX=<64 hex chars>
 
 # Shared secret agents present as X-Agent-Token / Authorization: Bearer
-AGENT_TOKEN=<openssl rand -hex 24>
 
 # Disable unauthenticated first-run bootstrap after you have an admin
 ALLOW_BOOTSTRAP=false
@@ -40,8 +39,7 @@ MESHCENTRAL_IMAGE=<reviewed-image-tag-or-digest>
 ```
 
 On startup the API runs `Settings.validate_production()` and refuses to serve if
-`JWT_SECRET` is weak, `PROOF_SIGNING_SEED_HEX` is unset/short, or `AGENT_TOKEN`
-is short or a placeholder. Production also rejects SQLite, weak PostgreSQL
+`JWT_SECRET` is weak or `PROOF_SIGNING_SEED_HEX` is unset/short. Production also rejects SQLite, weak PostgreSQL
 passwords, wildcard or non-HTTPS browser origins, non-HTTPS `WEB_URL`, unsupported
 JWT algorithms, incomplete Google OAuth credentials, and non-HTTPS Google callbacks.
 The API docs and OpenAPI schemas for both API services are disabled in production.
@@ -137,8 +135,8 @@ the protected interface required by your fleet and firewall it to expected agent
 
 - Fail-closed secret validation in production.
 - Bootstrap gated off in production; org/user creation now requires auth + role.
-- Per-device agent secrets (SHA-256, returned once at registration); `AGENT_TOKEN`
-  is limited to legacy devices without a per-device secret.
+- Per-device agent secrets (SHA-256, returned once at registration). There is no
+  shared agent token.
 - Proof records org-scoped (list/chain/verify/emit) + compliance export (`/v1/proof/export`) and report (`/v1/proof/report`).
 - Alert delivery via Slack webhook, SMTP email, or generic webhook (`docs`).
 - Security headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, CSP, Permissions-Policy, HSTS in prod).

@@ -371,7 +371,7 @@ def _detach_dependents(db: Session, device_id: int) -> None:
 
 @router.post("/{device_id}/heartbeat")
 def heartbeat(device_id: int, payload: DeviceHeartbeat, db: Session = Depends(get_db), agent: None = Depends(require_agent)):
-    """Agent endpoint — authenticated via AGENT_TOKEN (X-Agent-Token / Bearer)."""
+    """Agent endpoint — authenticated with the device's own secret (X-Agent-Token / Bearer)."""
     dev = db.query(Device).filter(Device.id == device_id).first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
