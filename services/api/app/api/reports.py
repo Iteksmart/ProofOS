@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from app.core.csv_utils import safe_cell
 from app.core.db import get_db
 from app.core.security import get_current_user
-from app.models.models import Alert, Device, DeviceInventory, IntegrationConnection, Patch, ScriptRun, Ticket
+from app.services import client_report
+from app.models.models import Alert, Customer, Device, DeviceInventory, IntegrationConnection, Patch, ScriptRun, Ticket
 
 router = APIRouter()
 CLOSED = {"resolved", "closed", "cancelled"}
@@ -68,6 +69,14 @@ def operations(org_id: int, days: int = Query(30, ge=1, le=365), db: Session = D
             "failed": total(ScriptRun, ScriptRun.completed_at >= since, ScriptRun.exit_code != 0)},
         "integrations": {"configured": total(IntegrationConnection), "enabled": total(IntegrationConnection, IntegrationConnection.enabled.is_(True)),
             "receiving": total(IntegrationConnection, IntegrationConnection.enabled.is_(True), IntegrationConnection.last_received_at >= now - timedelta(hours=24))}}
+
+
+@router.get("/customer/{customer_id}")
+def customer_readiness(customer_id: int, days: int = Query(30, ge=1, le=365), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.org_id == user.org_id).first()
+    if customer is None:
+        raise HTTPException(status_code=404, detail="customer not found")
+    return client_report.build(db, customer, days)
 
 
 @router.get("/export")

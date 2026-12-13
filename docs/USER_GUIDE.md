@@ -417,6 +417,13 @@ it **does not update itself** (replace the file and run `install-service` again)
 agent; switch config backups need it to have been built with the SSH library installed. It is not offered for download
 on your site.
 
+### 3.18l Client readiness report
+
+On **Reports**, choose a client under **Client readiness report**. It shows that client's endpoints, waiting updates,
+backups and restore tests, recovery readiness, threat incidents, tickets and recent signed receipts for the chosen period.
+**Print or save as PDF** prints the report alone. Where ProofOS has no data it says so ("no data", "not set up"); that is
+not the same as healthy. Read it before sending it to a client.
+
 ### 3.18d Recover a service to its standby
 
 On **Resilience → Continuum**, a service that has a standby endpoint has a **Recover to standby** button. It asks to restore

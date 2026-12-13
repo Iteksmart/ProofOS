@@ -78,6 +78,25 @@ test("ticket history is checked, then imported", async ({ page, request }) => {
   expect(errors).toEqual([]);
 });
 
+test("a client readiness report can be opened from Reports", async ({ page, request }) => {
+  const { orgId, headers, errors } = await workspace(page, request);
+  const acme = await (await request.post(`${API}/v1/customers`, { headers, data: { name: "Acme Dental" } })).json();
+  await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname: "ACME-PC", customer_id: acme.id } });
+  await page.goto("/");
+  await nav(page, "Reports").click();
+  const report = page.getByRole("region", { name: "Client readiness report" });
+  await report.getByLabel("Client").selectOption({ label: "Acme Dental" });
+  await expect(report.getByText("0 of 1 backed up in the last 48 hours", { exact: false })).toBeVisible();
+  await expect(report.getByRole("cell", { name: "not set up" })).toBeVisible();
+  await expect(report.getByText("Threat monitoring is switched off")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(report.getByRole("heading", { name: /Acme Dental/ })).toBeVisible();
+  await page.screenshot({ path: "test-results/client-report-print.png", fullPage: true });
+  const pdf = (await page.pdf({ format: "Letter" })).toString("latin1");
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);  // only the report prints, with no blank pages
+  expect(errors).toEqual([]);
+});
+
 test("a network device shows its traffic panel and Continuum opens", async ({ page, request }) => {
   const { orgId, headers, errors } = await workspace(page, request);
   const device = await (await request.post(`${API}/v1/devices`, { headers, data: { org_id: orgId, hostname: "collector-01", os: "Windows Server 2022" } })).json();

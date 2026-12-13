@@ -142,3 +142,5 @@ Details and reasoning: `docs/NEMOTRON_PRODUCT_REVIEW.md`. "Owner" means it needs
 | ConnectWise Manage and Autotask connectors (tickets, notes, close, status back) | ✅ 🧪 simulated servers only; not yet a live instance of either |
 
 | Approval-gated recovery of a service onto its standby (restore to a new folder; runbook starts it) | ✅ 🧪 simulated · not yet tried with a real standby |
+
+Per-client readiness report (from the second Nemotron review): ✅ 🧪 printable from Reports; not yet used with a real client.

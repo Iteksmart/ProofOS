@@ -1144,3 +1144,16 @@ html.light .m-card { background: #fff; }
 
 /* Tab bars sit together on the left, wherever they are. */
 .ops-toolbar[role=tablist] { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+
+/* Client readiness report: on paper, print only the report. */
+.client-report h3 { font-size: 1.15rem; margin-top: 8px; } .client-report h4 { margin: 14px 0 4px; font-weight: 600; } .client-report ul { list-style: disc; padding-left: 20px; }
+.client-report-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .85rem; }
+.client-report-table th, .client-report-table td { text-align: left; border-bottom: 1px solid var(--line); padding: 4px 8px; }
+@media print {
+  body:has(.client-report h3) *:not(:has(.client-report h3)):not(.client-report):not(.client-report *) { display: none !important; }
+  body:has(.client-report h3) *:has(.client-report h3) { display: block !important; position: static !important; margin: 0 !important; padding: 0 !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  body:has(.client-report h3) { min-height: 0 !important; background: #fff !important; }
+  .client-report, .client-report * { color: #000 !important; }
+  .client-report { border: 0; box-shadow: none; }
+  .client-report .no-print { display: none !important; }
+}
