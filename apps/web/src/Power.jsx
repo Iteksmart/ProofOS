@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative } from "./shared";
@@ -22,7 +24,7 @@ export function PowerPage({ api, canWrite, devices }) {
   const ts = data.targets;
   async function act(t, action) {
     const meta = data.actions[action];
-    if (meta.approval && !window.confirm(`${meta.label}: ${t.name}? This cuts power, so it needs an approval first.`)) return;
+    if (meta.approval && !await askConfirm(`${meta.label}: ${t.name}? This cuts power, so it needs an approval first.`)) return;
     setNote("");
     try { const r = await api(`/v1/power/targets/${t.id}/action`, { method: "POST", body: JSON.stringify({ action }) }); setNote(`${meta.label} (${t.name}): ${r.note}`); load(); }
     catch (e) { setNote(e.message); }
@@ -48,7 +50,7 @@ export function PowerPage({ api, canWrite, devices }) {
           {t.actions.filter((a) => !["on", "status"].includes(a)).map((a) => <button key={a} className="ops-link" onClick={() => act(t, a)}>{data.actions[a].label}{data.actions[a].approval ? " (approval)" : ""}</button>)}
           {t.actions.includes("status") && <button className="ops-link" onClick={() => act(t, "status")}>Check now</button>}
           <button className="ops-link" onClick={() => setForm({ ...t, device_id: t.device_id || "", network_device_id: t.network_device_id || "", username: "", password: "", broadcast: "" })}>Edit</button>
-          <button className="ops-link danger" onClick={async () => { if (window.confirm(`Stop managing power for ${t.name}?`)) { await api(`/v1/power/targets/${t.id}`, { method: "DELETE" }); load(); } }}>Remove</button>
+          <button className="ops-link danger" onClick={async () => { if (await askConfirm(`Stop managing power for ${t.name}?`)) { await api(`/v1/power/targets/${t.id}`, { method: "DELETE" }); load(); } }}>Remove</button>
         </div> : <small>Admins and managers can switch power.</small>}</td></tr>)}</DataTable>
         : <Empty title="Nothing to power yet">Add a server's management controller (iDRAC, iLO…), a PC for Wake-on-LAN, or a PoE port.</Empty>}
       <Guide />
@@ -76,7 +78,7 @@ function TargetForm({ api, form, setForm, devices, nds, onDone }) {
       {form.method === "redfish" && <>
         <label className="field"><span>Controller address (iDRAC / iLO IP or name)</span><input className="field-input" required value={form.host} onChange={f("host")} placeholder="10.0.0.50" /></label>
         <label className="field"><span>Controller username</span><input className="field-input" required value={form.username} onChange={f("username")} autoComplete="off" /></label>
-        <label className="field"><span>Controller password{form.id ? " (leave empty to keep)" : ""}</span><input className="field-input" type="password" value={form.password} onChange={f("password")} autoComplete="new-password" /></label>
+        <label className="field"><span>Controller password{form.id ? " (leave empty to keep)" : ""}</span><PasswordInput className="field-input" type="password" value={form.password} onChange={f("password")} autoComplete="new-password" /></label>
       </>}
       {form.method === "wol" && <>
         <label className="field"><span>MAC address</span><input className="field-input" required value={form.mac} onChange={f("mac")} placeholder="00:1a:2b:3c:4d:5e" list="wol-macs" />

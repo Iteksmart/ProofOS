@@ -210,6 +210,19 @@ def set_escalation(payload: EscalationIn, db: Session = Depends(get_db), user=De
     return _escalation(org)
 
 
+@router.post("/alerts/{alert_id}/unack")
+def unack_alert(alert_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    a = db.query(Alert).filter(Alert.id == alert_id).with_for_update().first()
+    if not a:
+        raise HTTPException(status_code=404, detail="alert not found")
+    _scope(user, a.org_id)
+    if not a.acked:
+        return {"ok": True}
+    a.acked = False
+    emit(db, "alert.reopened", {"alert_id": a.id}, actor_of(user), {"org_id": a.org_id}, {"reason": "undo acknowledge"})
+    return {"ok": True}
+
+
 @router.post("/alerts/{alert_id}/ack")
 def ack_alert(alert_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     a = db.query(Alert).filter(Alert.id == alert_id).with_for_update().first()

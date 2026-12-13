@@ -1,4 +1,16 @@
 import React, { useEffect, useId, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+export function askConfirm(description, { title = "Please confirm", confirmLabel = "Confirm", danger = false } = {}) {
+  return new Promise((resolve) => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    let answer = false;
+    const close = () => { setTimeout(() => { root.unmount(); host.remove(); }, 0); resolve(answer); };
+    root.render(<ConfirmDialog title={title} description={description} confirmLabel={confirmLabel} pendingLabel="Working…"
+      danger={danger} onConfirm={() => { answer = true; }} onClose={close} />);
+  });
+}
 
 export default function ConfirmDialog({ title, description, confirmLabel, pendingLabel, danger, onConfirm, onClose }) {
   const dialog = useRef(null);

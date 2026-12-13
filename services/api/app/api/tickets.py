@@ -17,7 +17,7 @@ router = APIRouter()
 
 TRANSITIONS = {
     "open": {"in_progress", "pending", "closed", "cancelled"},
-    "in_progress": {"open", "pending", "resolved", "closed"},
+    "in_progress": {"open", "pending", "resolved", "closed", "cancelled"},
     "pending": {"open", "in_progress", "closed", "cancelled"},
     "resolved": {"closed", "open", "in_progress"},
     "closed": {"open"},

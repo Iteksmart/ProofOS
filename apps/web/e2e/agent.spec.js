@@ -58,6 +58,8 @@ test("agents page shows fleet health and runs one command on many nodes", async 
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("dialog", (dialog) => dialog.accept());
+  const confirmButton = page.locator("dialog.confirm-dialog").getByRole("button", { name: "Confirm", exact: true });
+  await page.addLocatorHandler(confirmButton, () => confirmButton.click());
   const auth = await (await request.post(`${API}/v1/auth/bootstrap`, { data: { name: `Fleet QA ${Date.now()}` } })).json();
   const headers = { Authorization: `Bearer ${auth.access_token}` };
   const make = async (hostname, version, extra = {}) => {

@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { Icon } from "./icons";
 import { relative } from "./shared";
@@ -73,7 +74,7 @@ export function MobileApprovals({ api, approvals, canApprove, reload }) {
   const [err, setErr] = useState("");
   const pending = approvals.filter((a) => a.status === "pending");
   async function decide(a, what) {
-    if (what === "approve" && !window.confirm(`Approve: ${a.description}?`)) return;
+    if (what === "approve" && !await askConfirm(`Approve: ${a.description}?`)) return;
     setBusy(a.id); setErr("");
     try { await api(`/v1/approvals/${a.id}/${what}`, { method: "POST", body: "{}" }); await reload(); } catch (e) { setErr(e.message); } finally { setBusy(0); }
   }

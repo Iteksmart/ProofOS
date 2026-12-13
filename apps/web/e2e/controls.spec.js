@@ -6,6 +6,8 @@ test("monitors, maintenance windows, posture and the change workflow work in the
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("dialog", (dialog) => dialog.accept());
+  const confirmButton = page.locator("dialog.confirm-dialog").getByRole("button", { name: "Confirm", exact: true });
+  await page.addLocatorHandler(confirmButton, () => confirmButton.click());
   const auth = await (await request.post(`${API}/v1/auth/bootstrap`, { data: { name: `Controls QA ${Date.now()}` } })).json();
   const headers = { Authorization: `Bearer ${auth.access_token}` };
   const dev = await (await request.post(`${API}/v1/devices`, { headers, data: { org_id: auth.org.id, hostname: "CTRL-SRV-01", os: "Windows Server 2022", ip: "127.0.0.1" } })).json();

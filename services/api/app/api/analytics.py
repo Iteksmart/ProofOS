@@ -61,7 +61,7 @@ def apm_summary(org_id: int, db: Session = Depends(get_db), user=Depends(get_cur
     _scope(user, org_id)
     spans = db.query(TraceSpan).filter((TraceSpan.org_id == org_id) | (TraceSpan.org_id.is_(None))).all()
     if not spans:
-        return {"enabled_note": "APM tracing is off by default — set APM_ENABLED=true to record request spans.", "spans": 0}
+        return {"enabled_note": "Request tracing is not switched on for this server, so there are no timings to show.", "spans": 0}
     durations = [s.duration_ms for s in spans]
     paths: dict[str, list[float]] = {}
     for s in spans:

@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import PatchConfirmDialog from "./PatchConfirmDialog";
 import { DataTable, Empty, Metrics, Status } from "./Operations";
@@ -102,7 +103,7 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
           <span className="ops-head-actions">
             <button className="ops-button" onClick={() => act(async () => setPreview(await api(`/v1/patching/policies/${p.id}/preview`)))}>Preview</button>
             {canWrite && <><button className="ops-button" onClick={() => setEditing({ ...p, customer_id: p.customer_id || "" })}>Edit</button>
-              <button className="ops-button primary" onClick={() => { if (window.confirm(`Deploy "${p.name}" now, outside its maintenance window?`)) act(() => api(`/v1/patching/policies/${p.id}/run`, { method: "POST", body: JSON.stringify({ force: true }) }), (r) => r.ran ? `Queued ${r.runs.length} deployment${r.runs.length === 1 ? "" : "s"} covering ${r.runs.reduce((n, x) => n + x.patch_ids.length, 0)} patches.${r.skipped?.length ? ` Skipped ${r.skipped.length} with no exact package id or KB number; rescan those endpoints.` : ""}` : r.reason); }}>Run now</button></>}
+              <button className="ops-button primary" onClick={async () => { if (await askConfirm(`Deploy "${p.name}" now, outside its maintenance window?`)) act(() => api(`/v1/patching/policies/${p.id}/run`, { method: "POST", body: JSON.stringify({ force: true }) }), (r) => r.ran ? `Queued ${r.runs.length} deployment${r.runs.length === 1 ? "" : "s"} covering ${r.runs.reduce((n, x) => n + x.patch_ids.length, 0)} patches.${r.skipped?.length ? ` Skipped ${r.skipped.length} with no exact package id or KB number; rescan those endpoints.` : ""}` : r.reason); }}>Run now</button></>}
           </span>
         </div>)}</div> : !editing && <Empty title="No patch policies yet">Create a policy to approve and deploy patches automatically inside a maintenance window. Until then, patches deploy only when you approve and run them.</Empty>}
         {preview && <div className="ops-note"><strong>{preview.name}: {preview.patch_count} patch{preview.patch_count === 1 ? "" : "es"} on {preview.devices.length} endpoint{preview.devices.length === 1 ? "" : "s"} would deploy {preview.window_open ? "now" : "in the next window"}.</strong>{preview.devices.map((d) => <p key={d.device_id}>{d.hostname}: {d.patches.map((x) => x.name).join(", ")}</p>)}<button className="ops-link" onClick={() => setPreview(null)}>Close preview</button></div>}

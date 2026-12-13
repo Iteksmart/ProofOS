@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 
@@ -151,7 +152,7 @@ export function SloPanel({ api, canWrite }) {
           <td><small>≤ {(r.max_error_rate * 100).toFixed(2)}% errors{r.max_p95_ms ? ` · p95 ≤ ${r.max_p95_ms} ms` : ""} · {r.window_minutes} min</small></td>
           <td><small>{r.short.requests} requests · {r.short.error_rate == null ? "no spans" : `${(r.short.error_rate * 100).toFixed(2)}% errors`}{r.short.burn_rate != null ? ` · burn ${r.short.burn_rate}×` : ""}{r.short.p95_ms != null ? ` · p95 ${r.short.p95_ms} ms` : ""}</small></td>
           <td><Status tone={tone(r.status)}>{r.status.replace("_", " ")}</Status>{r.reasons.length > 0 && <small>{r.reasons.join("; ")}</small>}</td>
-          <td>{canWrite && <button className="ops-link" onClick={async () => { if (window.confirm(`Delete the SLO for ${r.service}?`)) { await api(`/v1/slos/${r.id}`, { method: "DELETE" }); load(); } }}>Delete</button>}</td>
+          <td>{canWrite && <button className="ops-link" onClick={async () => { if (await askConfirm(`Delete the SLO for ${r.service}?`)) { await api(`/v1/slos/${r.id}`, { method: "DELETE" }); load(); } }}>Delete</button>}</td>
         </tr>)}
       </DataTable> : <p className="ops-muted">No objectives yet. Define one for any service that sends traces.</p>}
       {canWrite && <form className="inline-fields mt-3" onSubmit={async (e) => {

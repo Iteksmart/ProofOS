@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative } from "./shared";
@@ -63,13 +65,13 @@ function SnmpFields({ snmp, setSnmp }) {
     <div className="ops-form-grid">
       <label className="field"><span>SNMP</span><select className="field-input" value={snmp.version} onChange={f("version")}>
         <option value="3">v3 (secure, recommended)</option><option value="2c">v2c (community string)</option><option value="none">None: only check it answers</option></select></label>
-      {snmp.version === "2c" && <label className="field"><span>Community</span><input className="field-input" type="password" autoComplete="off" value={snmp.community} onChange={f("community")} /></label>}
+      {snmp.version === "2c" && <label className="field"><span>Community</span><PasswordInput className="field-input" type="password" autoComplete="new-password" value={snmp.community} onChange={f("community")} /></label>}
       {snmp.version === "3" && <>
         <label className="field"><span>User</span><input className="field-input" autoComplete="off" value={snmp.user} onChange={f("user")} /></label>
         <label className="field"><span>Authentication</span><select className="field-input" value={snmp.auth_protocol} onChange={f("auth_protocol")}><option value="SHA256">SHA-256</option><option value="SHA">SHA-1</option></select></label>
-        <label className="field"><span>Authentication password</span><input className="field-input" type="password" autoComplete="new-password" value={snmp.auth_password} onChange={f("auth_password")} /></label>
+        <label className="field"><span>Authentication password</span><PasswordInput className="field-input" type="password" autoComplete="new-password" value={snmp.auth_password} onChange={f("auth_password")} /></label>
         <label className="field"><span>Privacy</span><select className="field-input" value={snmp.priv_protocol} onChange={f("priv_protocol")}><option value="AES">AES-128</option><option value="none">None</option></select></label>
-        {snmp.priv_protocol === "AES" && <label className="field"><span>Privacy password</span><input className="field-input" type="password" autoComplete="new-password" value={snmp.priv_password} onChange={f("priv_password")} /></label>}
+        {snmp.priv_protocol === "AES" && <label className="field"><span>Privacy password</span><PasswordInput className="field-input" type="password" autoComplete="new-password" value={snmp.priv_password} onChange={f("priv_password")} /></label>}
       </>}
     </div>
   );
@@ -132,7 +134,7 @@ function DeviceDetail({ api, d, canWrite, onChange }) {
       <div className="ops-toolbar">
         <button className="ops-button" onClick={() => act(() => api(`/v1/network-devices/${d.id}/poll-now`, { method: "POST", body: "{}" }), "Checking within about 30 seconds.")}>Check now</button>
         {canWrite && <button className="ops-link" onClick={() => setEditing(!editing)}>{editing ? "Cancel" : "Change SNMP settings"}</button>}
-        {canWrite && <button className="ops-link danger" onClick={() => { if (window.confirm(`Stop monitoring ${d.name}? Its history stays in the record.`)) act(() => api(`/v1/network-devices/${d.id}`, { method: "DELETE" }), "Removed."); }}>Stop monitoring</button>}
+        {canWrite && <button className="ops-link danger" onClick={async () => { if (await askConfirm(`Stop monitoring ${d.name}? Its history stays in the record.`)) act(() => api(`/v1/network-devices/${d.id}`, { method: "DELETE" }), "Removed."); }}>Stop monitoring</button>}
       </div>
       {editing && <form onSubmit={(e) => { e.preventDefault(); act(() => api(`/v1/network-devices/${d.id}`, { method: "PUT", body: JSON.stringify({ snmp }) }), "Saved; checking again now."); setEditing(false); }}>
         <SnmpFields snmp={snmp} setSnmp={setSnmp} /><button className="ops-button primary">Save</button></form>}

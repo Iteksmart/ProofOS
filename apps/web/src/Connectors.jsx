@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Status } from "./Operations";
 import { relative, when } from "./shared";
@@ -82,7 +84,7 @@ ${base}${c.endpoints.webhook}`);
     catch (err) { setNote(err.message); }
   }
   async function remove(c) {
-    if (!window.confirm(`Remove the ${c.name} connector? The outside system can no longer reach ProofOS through it.`)) return;
+    if (!await askConfirm(`Remove the ${c.name} connector? The outside system can no longer reach ProofOS through it.`)) return;
     try { await api(`/v1/connectors/${c.id}`, { method: "DELETE" }); load(); } catch (err) { setNote(err.message); }
   }
 
@@ -109,7 +111,7 @@ ${base}${c.endpoints.webhook}`);
           ? <label key={key} className="check-inline"><input type="checkbox" checked={!!form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.checked })} />{label}</label>
           : type === "textarea"
             ? <label key={key} className="field" style={{ gridColumn: "1 / -1" }}><span>{label}</span><textarea className="field-input mono" rows={5} required placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
-            : <label key={key} className="field"><span>{label}</span><input className="field-input" type={type || "text"} autoComplete="off" required={!["regions", "issue_type", "min_severity"].includes(key)} placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}
+            : <label key={key} className="field"><span>{label}</span><PasswordInput className="field-input" type={type || "text"} autoComplete={type === "password" ? "new-password" : "off"} required={!["regions", "issue_type", "min_severity"].includes(key)} placeholder={placeholder} value={form[key] || ""} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}
         <span className="ops-head-actions" style={{ gridColumn: "1 / -1" }}><button className="ops-button primary" type="submit">Connect</button><button className="ops-button" type="button" onClick={() => setKind("")}>Cancel</button></span>
       </form>}
       {directory && <section className="card ops-section" aria-label="Active Directory">

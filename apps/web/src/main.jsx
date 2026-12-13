@@ -1,3 +1,4 @@
+import VerifyPage from "./VerifyPage.jsx";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -36,7 +37,7 @@ class ErrorBoundary extends React.Component {
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {window.location.pathname === "/portal" ? <PortalApp apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : <App />}
+      {window.location.pathname.startsWith("/verify/") ? <VerifyPage apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} id={window.location.pathname.slice(8)} /> : window.location.pathname === "/portal" ? <PortalApp apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : <App />}
     </ErrorBoundary>
   </React.StrictMode>
 );

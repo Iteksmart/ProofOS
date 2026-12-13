@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import EscalationPanel from "./Escalation.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
@@ -14,6 +16,7 @@ import { SloPanel, VulnerabilitiesPage } from "./Assurance";
 import { AgentsPage } from "./Agents";
 import { ChangesPage, DashboardsPage, SetupGuide, Diagnostics, KnowledgeSuggestions, RemoteDesktop, MonitorsPanel, PosturePage, RemoteTerminal } from "./Controls";
 import { ProofPage } from "./ProofPage";
+import { pathForView, viewFromPath } from "./routes";
 import { AdminPage, TicketsPage, UpgradeDialog, UsageBanner } from "./Service";
 import { SoftwarePage } from "./Software";
 import { ConnectorsPanel } from "./Connectors";
@@ -93,7 +96,7 @@ async function api(path, opts = {}) {
   }
   // Only something the user did (not a background load of a paid-only page) opens the upgrade window.
   if (r.status === 402 && (opts.method || "GET").toUpperCase() !== "GET") window.dispatchEvent(new CustomEvent("proofos:upgrade", { detail: { reason: typeof data.detail === "string" ? data.detail : "" } }));
-  if (!r.ok) throw new Error(formatApiError(r.status, path, data));
+  if (!r.ok) throw Object.assign(new Error(formatApiError(r.status, path, data)), { status: r.status });
   return data;
 }
 
@@ -221,8 +224,18 @@ export default function App() {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
   const [view, setView] = useState(() => {
-    try { const m = new URLSearchParams(window.location.search).get("m"); return { alerts: "malerts", approvals: "mapprovals", vybe: "vybe" }[m] || "dash"; } catch { return "dash"; }
+    try { const m = new URLSearchParams(window.location.search).get("m"); return { alerts: "malerts", approvals: "mapprovals", vybe: "vybe" }[m] || viewFromPath(window.location.pathname); } catch { return "dash"; }
   });
+  useEffect(() => {
+    if (view === "notfound") return;
+    const path = pathForView(view, window.location.pathname);
+    if (path !== window.location.pathname) window.history.pushState(null, "", path + window.location.hash);
+  }, [view]);
+  useEffect(() => {
+    const back = () => setView(viewFromPath(window.location.pathname));
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
   const [authToken, setAuthToken] = useState(token());
   const [orgId, setOrgId] = useState(Number(localStorage.getItem("proofos_org") || 1));
   const [orgName, setOrgName] = useState(localStorage.getItem("proofos_orgname") || "ProofOS Demo");
@@ -273,7 +286,7 @@ export default function App() {
   const [verifyResult, setVerifyResult] = useState("");
   const [aiQuery, setAiQuery] = useState("Summarise offline devices");
   const [aiResult, setAiResult] = useState("");
-  const [newScript, setNewScript] = useState({ name: "", body: "echo ok", version: "1.0.0" });
+  const [newScript, setNewScript] = useState({ name: "", body: "", version: "1.0.0" });
   const [newDevice, setNewDevice] = useState({ hostname: "", os: "", ip: "", device_type: "workstation", customer_id: "" });
   const [enrolled, setEnrolled] = useState(null);
   const [deviceAction, setDeviceAction] = useState(null);
@@ -372,6 +385,7 @@ export default function App() {
   const [dlpScan, setDlpScan] = useState({ text: "", result: null });
   const [newPolicy, setNewPolicy] = useState({ name: "", blocked_apps: "", network_allowlist: "" });
   const [killSwitch, setKillSwitch] = useState(null);
+  const [waitingPatches, setWaitingPatches] = useState([]);
 
   const load = useCallback(({ background = false } = {}) => {
     if (!authToken) return;
@@ -391,6 +405,7 @@ export default function App() {
       [null, "", `/v1/scripts?org_id=${orgId}`, setScripts],
       ["approvals", "Action approvals", `/v1/approvals?org_id=${orgId}`, setApprovals],
       [null, "", `/v1/auth/users?org_id=${orgId}`, setUsers],
+      [null, "", `/v1/patches?org_id=${orgId}&status=pending`, setWaitingPatches],
       [null, "", `/v1/analytics/anomalies?org_id=${orgId}`, setAnomalies],
     ];
     const read = (path) => api(path, { signal: AbortSignal.timeout(15000) });
@@ -1009,8 +1024,8 @@ export default function App() {
             <div><h1 id="reset-title" className="text-2xl font-bold">Choose a new password</h1><p className="text-xs text-slate-400 mt-1">Your reset link expires after 20 minutes.</p></div>
           </div>
           <form onSubmit={completePasswordReset} className="space-y-4">
-            <Field label="New password"><input type="password" autoComplete="new-password" minLength={12} className={inputCls} value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} required /></Field>
-            <Field label="Confirm new password"><input type="password" autoComplete="new-password" minLength={12} className={inputCls} value={resetPasswordConfirm} onChange={(e) => setResetPasswordConfirm(e.target.value)} required /></Field>
+            <Field label="New password"><PasswordInput type="password" autoComplete="new-password" minLength={12} className={inputCls} value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} required /></Field>
+            <Field label="Confirm new password"><PasswordInput type="password" autoComplete="new-password" minLength={12} className={inputCls} value={resetPasswordConfirm} onChange={(e) => setResetPasswordConfirm(e.target.value)} required /></Field>
             {resetError && <p role="alert" className="text-sm text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{resetError}</p>}
             <button type="submit" disabled={resetBusy} className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-60 py-2.5 rounded-lg font-semibold">{resetBusy ? "Updating password…" : "Update password"}</button>
           </form>
@@ -1054,7 +1069,7 @@ export default function App() {
               <Field label="Email"><input type="email" autoComplete="username" className={inputCls} value={login.email} onChange={(e) => setLogin({ ...login, email: e.target.value })} required /></Field>
               <div>
                 <div className="flex items-center justify-between mb-1"><label htmlFor="login-password" className="text-xs text-slate-400">Password</label><button type="button" onClick={() => { setResetEmail(login.email); setResetError(""); setResetNotice(""); setForgotOpen(true); }} className="text-xs text-violet-300 hover:text-violet-200 underline underline-offset-4">Forgot password?</button></div>
-                <input id="login-password" type="password" autoComplete="current-password" className={inputCls} value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} required />
+                <PasswordInput id="login-password" type="password" autoComplete="current-password" className={inputCls} value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} required />
               </div>
               {needCode && <Field label="Code from your authenticator app (or a recovery code)"><input autoFocus inputMode="text" autoComplete="one-time-code" className={inputCls} value={login.code || ""} onChange={(e) => setLogin({ ...login, code: e.target.value })} required /></Field>}
             </div>
@@ -1075,7 +1090,7 @@ export default function App() {
             <div className="mt-3">
               <Field label="Workspace name"><input className={inputCls} value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="Your company name" minLength={2} maxLength={255} /></Field>
               <Field label="Administrator email"><input type="email" autoComplete="email" className={inputCls} value={workspaceAdmin.email} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, email: e.target.value })} placeholder="you@company.com" required /></Field>
-              <Field label="Administrator password"><input type="password" autoComplete="new-password" minLength={12} className={inputCls} value={workspaceAdmin.password} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, password: e.target.value })} placeholder="At least 12 characters" required /></Field>
+              <Field label="Administrator password"><PasswordInput type="password" autoComplete="new-password" minLength={12} className={inputCls} value={workspaceAdmin.password} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, password: e.target.value })} placeholder="At least 12 characters" required /></Field>
               <p className="text-xs text-slate-400 mt-2">Creates an isolated workspace with the administrator login you choose. Existing workspaces cannot be claimed through setup.</p>
               <p className="text-xs text-slate-400 mt-2">By creating a workspace you agree to the <a className="underline underline-offset-4 text-violet-300" href="/terms.html" target="_blank" rel="noopener">Terms of service</a> and <a className="underline underline-offset-4 text-violet-300" href="/privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>
               <button type="button" onClick={doBootstrap} disabled={authBusy} className="w-full mt-3 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 py-2.5 rounded-lg font-semibold">{authBusy ? "Creating workspace…" : "Create workspace and sign in"}</button>
@@ -1204,7 +1219,7 @@ export default function App() {
       {view !== "vybe" && <VybeDock api={api} devices={devices} canWrite={canWrite} orgId={orgId} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }}
         pageLabel={view === "devices" && selDevice ? selDevice.hostname : view === "tickets" && selTicket ? `ticket #${selTicket.id}` : activeLabel}
         context={{ page: view, device_id: view === "devices" && selDevice ? selDevice.id : null, ticket_id: view === "tickets" && selTicket ? selTicket.id : null }} />}
-      {commandOpen && <CommandMenu pages={nav} api={api} onClose={() => setCommandOpen(false)} onSelect={(result) => { setCommandOpen(false); if (result.kind === "page") setView(result.id); else if (result.kind === "device") { setView("devices"); openDevice(result.id); } else if (result.kind === "ticket") { setView("tickets"); openTicket(result.id); } else { setView("knowledge"); } }} />}
+      {commandOpen && <CommandMenu pages={nav} api={api} onClose={() => setCommandOpen(false)} onSelect={(result) => { setCommandOpen(false); if (result.kind === "page") setView(result.id); else if (result.kind === "device") { setView("devices"); openDevice(result.id); } else if (result.kind === "customer") setView("customers"); else if (result.kind === "playbook") setView("playbooks"); else if (result.kind === "ticket") { setView("tickets"); openTicket(result.id); } else { setView("knowledge"); } }} />}
       {deviceAction && <ConfirmDialog
         title={DEVICE_ACTIONS[deviceAction.kind].title}
         description={deviceAction.kind === "delete"
@@ -1327,7 +1342,7 @@ export default function App() {
         {view === "dash" && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} />}
         {view === "dash" && (
           <>
-            <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus" aria-busy={!workspaceReady}><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{overviewCount(openAlertCount + pendingApprovalCount, "Alerts")}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{overviewCount(openAlertCount, "Alerts")} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{overviewCount(pendingApprovalCount)} <small>↗</small></strong></button></div></div></section>
+            <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus" aria-busy={!workspaceReady}><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{overviewCount(openAlertCount + pendingApprovalCount + waitingPatches.length, "Alerts")}</strong><span>items need your attention</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("patches")}><span>{waitingPatches.length} patch{waitingPatches.length === 1 ? "" : "es"} waiting</span></button><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{overviewCount(openAlertCount, "Alerts")} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{overviewCount(pendingApprovalCount)} <small>↗</small></strong></button></div></div></section>
             <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" aria-label="Workspace metrics" aria-busy={!workspaceReady}>
               <Stat label="Devices" value={overviewCount(devices.length, "Devices")} sub={workspaceReady && !failedLists.has("Devices") ? `${offline.length} offline` : undefined} />
               <Stat label="Open tickets" value={overviewCount(openTickets.length, "Tickets")} sub={workspaceReady && !failedLists.has("Tickets") ? `${tickets.length} total` : undefined} />
@@ -1652,7 +1667,7 @@ export default function App() {
               {canWrite && <span className="bulk-group">
                 <select aria-label="Script to run" value={bulk.script_id} onChange={(e) => setBulk({ ...bulk, script_id: e.target.value })}><option value="">Choose a script…</option>{scripts.map((sc) => <option key={sc.id} value={sc.id}>{sc.name}</option>)}</select>
                 <button className="ops-button primary" disabled={!bulk.script_id} onClick={async () => {
-                  if (!window.confirm(`Queue this script on ${selectedIds.size} endpoint${selectedIds.size === 1 ? "" : "s"}?`)) return;
+                  if (!await askConfirm(`Queue this script on ${selectedIds.size} endpoint${selectedIds.size === 1 ? "" : "s"}?`)) return;
                   try { setBulkResult(await api("/v1/fleet/bulk", { method: "POST", body: JSON.stringify({ device_ids: [...selectedIds], action: "run_script", script_id: Number(bulk.script_id) }) })); } catch (e) { setErr(e.message); }
                 }}>Run script</button>
               </span>}
@@ -1666,7 +1681,7 @@ export default function App() {
               {canWrite && <span className="bulk-group">
                 <input aria-label="Software package id" placeholder="Package id, e.g. Mozilla.Firefox" value={bulk.package} onChange={(e) => setBulk({ ...bulk, package: e.target.value.trim() })} />
                 {[["install_software", "Install"], ["uninstall_software", "Uninstall"]].map(([action, label]) => <button key={action} className="ops-button" disabled={!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/.test(bulk.package)} onClick={async () => {
-                  if (!window.confirm(`${label} ${bulk.package} on ${selectedIds.size} endpoint${selectedIds.size === 1 ? "" : "s"}?`)) return;
+                  if (!await askConfirm(`${label} ${bulk.package} on ${selectedIds.size} endpoint${selectedIds.size === 1 ? "" : "s"}?`)) return;
                   try { setBulkResult(await api("/v1/fleet/bulk", { method: "POST", body: JSON.stringify({ device_ids: [...selectedIds], action, package: bulk.package }) })); } catch (e) { setErr(e.message); }
                 }}>{label}</button>)}
               </span>}
@@ -1713,13 +1728,16 @@ export default function App() {
                   {alerts.filter((a) => !a.acked).slice(0, 50).map((a) => (
                     <tr key={a.id}>
                       <td><HealthPill status={a.severity} /></td>
-                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}{a.escalated_at ? " · escalated" : ""}</small></td>
+                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}{a.escalated_at ? " · escalated" : ""} · first seen {fmtWhen(a.created_at)}</small></td>
                       <td>{devices.find((d) => d.id === a.device_id)?.hostname || "—"}</td>
                       <td><small title={fmtWhen(a.last_seen_at || a.created_at)}>{relative(a.last_seen_at || a.created_at)}</small></td>
                       <td><button className="ops-link" disabled={ackingAlerts.has(a.id)} onClick={() => acknowledgeAlert(a.id)}>{ackingAlerts.has(a.id) ? "Acknowledging…" : "Acknowledge"}</button></td>
                     </tr>
                   ))}
                 </Table>}
+              {alerts.some((a) => a.acked) && <details><summary className="ops-muted">Recently acknowledged or recovered ({alerts.filter((a) => a.acked).length})</summary>
+                <ul className="contact-list">{alerts.filter((a) => a.acked).slice(0, 20).map((a) => <li key={a.id}><strong>{a.message}</strong><small>{[a.severity, a.kind, devices.find((d) => d.id === a.device_id)?.hostname, `raised ${fmtWhen(a.created_at)}`].filter(Boolean).join(" · ")}</small>
+                  {canWrite && <button className="ops-link" onClick={() => runAction(async () => { await api(`/v1/monitor/alerts/${a.id}/unack`, { method: "POST", body: "{}" }); load(); }, "Alert reopened.")}>Reopen</button>}</li>)}</ul></details>}
             </section>
           </>
         )}
@@ -1905,6 +1923,7 @@ export default function App() {
           </>
         )}
 
+        {view === "notfound" && <div className="card ops-empty"><h3>Page not found</h3><p>There is nothing at this address.</p><button className="ops-button primary" onClick={() => setView("dash")}>Go to Overview</button></div>}
         {view === "proof" && <ProofPage api={api} apiBase={API} authToken={authToken} canWrite={canWrite} proofs={proofs} />}
 
         {view === "ai" && (
@@ -2106,8 +2125,8 @@ export default function App() {
         {view === "vault" && (
           <>
             <div className="card form-row grid md:grid-cols-4 gap-2">
-              <Field label="Name"><input className={inputCls} placeholder="name" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} /></Field>
-              <Field label="Secret value"><input type="password" className={inputCls} placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} /></Field>
+              <Field label="Name"><input className={inputCls} name="vault-item" autoComplete="off" placeholder="name" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} /></Field>
+              <Field label="Secret value"><PasswordInput type="password" autoComplete="new-password" className={inputCls} placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} /></Field>
               <Field label="Category"><input className={inputCls} placeholder="category" value={newSecret.category} onChange={(e) => setNewSecret({ ...newSecret, category: e.target.value })} /></Field>
               <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/secrets`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newSecret }) }); setNewSecret({ name: "", value: "", category: "general", notes: "" }); loadVault(); }, "Secret stored in vault.")}>Store secret</button>
             </div>
@@ -2126,7 +2145,7 @@ export default function App() {
                   <td className="px-4 py-3 text-xs text-slate-400">{s.notes}</td>
                   <td className="px-4 py-3"><button className="ops-link" onClick={() => runAction(async () => { const j = await api(`/v1/secrets/${s.id}/reveal`, { method: "POST", body: "{}" }); setRevealed(j); })}>Reveal</button>
                     {canWrite && <> · <button className="ops-link" onClick={() => { const value = window.prompt(`New value for "${s.name}". The old value is replaced and not kept.`); if (value) runAction(async () => { await api(`/v1/secrets/${s.id}`, { method: "PUT", body: JSON.stringify({ value }) }); loadVault(); }, "Secret rotated."); }}>Rotate</button>
-                    {" · "}<button className="ops-link danger" onClick={() => { if (window.confirm(`Delete "${s.name}" from the vault? This cannot be undone.`)) runAction(async () => { await api(`/v1/secrets/${s.id}`, { method: "DELETE" }); loadVault(); }, "Secret deleted."); }}>Delete</button></>}</td>
+                    {" · "}<button className="ops-link danger" onClick={async () => { if (await askConfirm(`Delete "${s.name}" from the vault? This cannot be undone.`)) runAction(async () => { await api(`/v1/secrets/${s.id}`, { method: "DELETE" }); loadVault(); }, "Secret deleted."); }}>Delete</button></>}</td>
                 </tr>
               ))}
             </Table>

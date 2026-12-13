@@ -1,3 +1,4 @@
+import PasswordInput from "./PasswordInput.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { DataTable, Empty, PageHead, Status } from "./Operations";
 import { Icon } from "./icons";
@@ -309,7 +310,7 @@ export function AiModelSettings({ api, isAdmin }) {
         {form.provider !== "nemotron" && <>
           <label className="field"><span>Model</span><input className="field-input" required value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} placeholder={spec.model || "model name from the provider"} /></label>
           {(form.provider === "custom" || form.base_url) && <label className="field"><span>Endpoint (https, OpenAI-compatible)</span><input className="field-input" required={form.provider === "custom"} value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })} placeholder={spec.base_url || "https://…/v1"} /></label>}
-          <label className="field"><span>API key{v.has_key && v.provider === form.provider ? ` (leave empty to keep ${v.key_hint})` : ""}</span><input className="field-input" type="password" autoComplete="off" value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} /></label>
+          <label className="field"><span>API key{v.has_key && v.provider === form.provider ? ` (leave empty to keep ${v.key_hint})` : ""}</span><PasswordInput className="field-input" type="password" autoComplete="new-password" value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} /></label>
         </>}
         <div className="ops-toolbar"><button className="ops-button primary" disabled={busy}>{busy ? "Testing…" : form.provider === "nemotron" ? "Use Nemotron" : "Test and save"}</button>
           <button type="button" className="ops-link" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api("/v1/vybe/ai-provider/test", { method: "POST", body: "{}" }); setMsg(r.ok ? `Working: ${r.detail}` : `Not working: ${r.detail}`); } catch (x) { setMsg(x.message); } finally { setBusy(false); } }}>Test current</button></div>

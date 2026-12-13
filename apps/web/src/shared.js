@@ -40,6 +40,7 @@ export function errorText(detail, fallback = "") {
 export function formatApiError(status, path, data) {
   if ([502, 503, 504].includes(status)) return "The service is temporarily unavailable. Please retry in a moment.";
   const detail = errorText(data?.detail || data?.error || data?.message);
+  if (status === 402) return detail ? `Plan required: ${detail}` : "Plan required: this feature is part of a higher plan. An administrator can request it under Admin.";
   if (detail) return `${status}: ${detail}`;
   if (data?.raw) return `The request could not be completed (${status}). Please retry.`;
   return `${status} ${path}`;

@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative } from "./shared";
@@ -52,7 +53,7 @@ function Services({ api, data, canWrite, devices, reload }) {
         <button className="ops-button" disabled={s.last_drill?.status === "running"} onClick={async () => { setNote(""); try { const r = await api(`/v1/continuum/services/${s.id}/drill`, { method: "POST", body: "{}" }); setNote(r.note); reload(); } catch (e) { setNote(e.message); } }}>{s.last_drill?.status === "running" ? "Drill running…" : "Run a recovery drill"}</button>
         <button className="ops-link" onClick={() => setForm({ ...s, device_ids: s.devices.map((d) => d.id), standby_device_id: s.standby?.id || null })}>Edit</button>
         {s.standby && <button className="ops-button" onClick={async () => { setNote(""); try { const r = await api(`/v1/continuum/services/${s.id}/recover`, { method: "POST", body: "{}" }); setNote(r.note); } catch (e) { setNote(e.message); } }}>Recover to standby</button>}
-        <button className="ops-link danger" onClick={async () => { if (window.confirm(`Remove the recovery plan for ${s.name}? Drill history stays in the proof record.`)) { await api(`/v1/continuum/services/${s.id}`, { method: "DELETE" }); reload(); } }}>Remove</button>
+        <button className="ops-link danger" onClick={async () => { if (await askConfirm(`Remove the recovery plan for ${s.name}? Drill history stays in the proof record.`)) { await api(`/v1/continuum/services/${s.id}`, { method: "DELETE" }); reload(); } }}>Remove</button>
       </div>}
     </section>) : <Empty title="No services yet">Add a business service (for example Payroll, Email, Website) with the endpoints it runs on and how fast it must come back.</Empty>}
   </div>;

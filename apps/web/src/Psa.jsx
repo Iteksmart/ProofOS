@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { PortalLinks } from "./Assurance";
@@ -145,7 +146,7 @@ export function BillingPage({ api, apiBase, canWrite }) {
           <div className="ops-toolbar"><div><h2 className="customer-name">{c.customer}</h2><p className="ops-muted">{c.contract ? `${c.contract} contract` : "No contract"} · {c.billable_hours} billable h · {c.devices} endpoints</p></div><strong className="billing-total">{money(c.total)}</strong></div>
           {c.lines.length ? <table className="ops-table billing-lines"><tbody>{c.lines.map((l, i) => <tr key={i}><td>{l.description}</td><td>{l.quantity}</td><td>{money(l.unit_price)}</td><td><strong>{money(l.amount)}</strong></td></tr>)}</tbody></table> : <p className="ops-muted">Nothing billable this period.</p>}
           {c.note && <p className="text-warn text-xs">{c.note}</p>}
-          <div className="ops-head-actions">{c.invoice_id ? <Status tone="good">Invoice #{c.invoice_id} issued</Status> : canWrite && <button className="ops-button primary" disabled={!c.total} onClick={async () => { if (!window.confirm(`Issue an invoice for ${c.customer} (${money(c.total)}) for ${period}? Issued invoices cannot be edited.`)) return; setError(""); try { const inv = await api("/v1/billing/invoices", { method: "POST", body: JSON.stringify({ customer_id: c.customer_id, period }) }); setNotice(`Invoice #${inv.id} issued for ${c.customer} and signed.`); load(); } catch (e) { setError(e.message); } }}>Issue invoice</button>}</div>
+          <div className="ops-head-actions">{c.invoice_id ? <Status tone="good">Invoice #{c.invoice_id} issued</Status> : canWrite && <button className="ops-button primary" disabled={!c.total} onClick={async () => { if (!await askConfirm(`Issue an invoice for ${c.customer} (${money(c.total)}) for ${period}? Issued invoices cannot be edited.`)) return; setError(""); try { const inv = await api("/v1/billing/invoices", { method: "POST", body: JSON.stringify({ customer_id: c.customer_id, period }) }); setNotice(`Invoice #${inv.id} issued for ${c.customer} and signed.`); load(); } catch (e) { setError(e.message); } }}>Issue invoice</button>}</div>
         </section>)}</div> : <Empty title="No customers to bill">Add customers and contracts in Customers, then log billable time on their tickets.</Empty>}
       </>}
       <h2 className="ops-section-title">Issued invoices</h2>

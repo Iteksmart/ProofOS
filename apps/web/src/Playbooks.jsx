@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { Empty, PageHead } from "./Operations";
 
@@ -30,6 +31,7 @@ export function PlaybooksPage({ api, canWrite, canApprove }) {
             {data.resolved_tickets.map((t) => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}
           </select>
           <button className="ops-button primary" disabled={!source || busy} onClick={draft}>{busy ? "Working…" : "Draft playbook"}</button>
+          {busy && <small role="status" className="ops-muted">Working on it. A draft can take up to a minute.</small>}
         </div>
       )}
       {edit && (
@@ -52,13 +54,22 @@ export function PlaybooksPage({ api, canWrite, canApprove }) {
               <button className="ops-link" onClick={() => setEdit(p)}>Edit</button>{" "}
               {p.status === "draft" && canApprove && <button className="ops-link" disabled={busy} onClick={() => act(() => post(`/v1/playbooks/${p.id}/approve`), "Approved and signed.")}>Approve</button>}
               {p.status === "approved" && (
-                <select className="ops-input" aria-label={`Apply ${p.title} to a ticket`} value="" disabled={busy}
-                  onChange={(e) => e.target.value && act(() => post(`/v1/playbooks/${p.id}/apply`, { ticket_id: Number(e.target.value) }), `Added to ticket #${e.target.value} as an internal note.`)}>
-                  <option value="">Apply to an open ticket…</option>
-                  {data.open_tickets.map((t) => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}
-                </select>
+                <form style={{ display: "inline" }} onSubmit={async (e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const ticket = Number(new FormData(form).get("ticket"));
+                  if (!ticket || !await askConfirm(`Add the steps of "${p.title}" to ticket #${ticket} as an internal note?`, { confirmLabel: "Apply" })) return;
+                  act(() => post(`/v1/playbooks/${p.id}/apply`, { ticket_id: ticket }), `Added to ticket #${ticket} as an internal note.`);
+                  form.reset();
+                }}>
+                  <select className="ops-input" name="ticket" required aria-label={`Apply ${p.title} to a ticket`} defaultValue="" disabled={busy}>
+                    <option value="">Choose an open ticket…</option>
+                    {data.open_tickets.map((t) => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}
+                  </select>{" "}
+                  <button type="submit" className="ops-button" disabled={busy}>Apply</button>
+                </form>
               )}{" "}
-              {canApprove && <button className="ops-link" disabled={busy} onClick={() => window.confirm(`Delete the playbook "${p.title}"?`) && act(() => api(`/v1/playbooks/${p.id}`, { method: "DELETE" }), "Playbook deleted.")}>Delete</button>}
+              {canApprove && <button className="ops-link" disabled={busy} onClick={async () => await askConfirm(`Delete the playbook "${p.title}"?`) && act(() => api(`/v1/playbooks/${p.id}`, { method: "DELETE" }), "Playbook deleted.")}>Delete</button>}
             </div>
           )}
         </article>

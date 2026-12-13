@@ -46,6 +46,8 @@ test("a resolved ticket becomes an approved playbook that is applied to another 
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText(/Approved by .* version 1/)).toBeVisible();
   await page.getByLabel(/Apply .* to a ticket/).selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Added to ticket");
   await expect(page.getByText("used 1 time(s)")).toBeVisible();
   expect(errors).toEqual([]);

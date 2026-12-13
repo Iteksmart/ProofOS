@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead } from "./Operations";
 import { relative } from "./shared";
@@ -126,7 +128,7 @@ function M365({ api, canWrite, devices }) {
   }
   const act = async (id, kind) => {
     try {
-      if (kind === "delete") { if (!window.confirm("Stop backing up this tenant? Existing backups stay in your repository.")) return; await api(`/v1/m365/${id}`, { method: "DELETE" }); }
+      if (kind === "delete") { if (!await askConfirm("Stop backing up this tenant? Existing backups stay in your repository.")) return; await api(`/v1/m365/${id}`, { method: "DELETE" }); }
       else await api(`/v1/m365/${id}/check`, { method: "POST", body: "{}" });
       load();
     } catch (x) { setNote(x.message); }
@@ -142,9 +144,9 @@ function M365({ api, canWrite, devices }) {
       <ol className="ops-muted">{data.setup.map((s) => <li key={s}>{s}</li>)}</ol>
       {!ready && <p role="alert">You need a backup repository (Backups page) and an endpoint with the agent first.</p>}
       <label className="field"><span>Name (the customer)</span><input className="field-input" required value={form.name} onChange={set("name")} /></label>
-      <label className="field"><span>Directory (tenant) ID or domain</span><input className="field-input" required value={form.tenant_id} onChange={set("tenant_id")} /></label>
+      <label className="field"><span>Directory (tenant) ID or domain</span><input className="field-input" name="m365-directory" autoComplete="off" required value={form.tenant_id} onChange={set("tenant_id")} /></label>
       <label className="field"><span>Application (client) ID</span><input className="field-input" required value={form.client_id} onChange={set("client_id")} /></label>
-      <label className="field"><span>Client secret (stored encrypted, shown never again)</span><input className="field-input" type="password" autoComplete="off" required minLength={8} value={form.client_secret} onChange={set("client_secret")} /></label>
+      <label className="field"><span>Client secret (stored encrypted, shown never again)</span><PasswordInput className="field-input" type="password" autoComplete="new-password" required minLength={8} value={form.client_secret} onChange={set("client_secret")} /></label>
       <label className="field"><span>Backup repository</span><select className="field-input" required value={form.repository_id} onChange={set("repository_id")}><option value="">Choose…</option>{repos.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
       <label className="field"><span>Collector endpoint</span><select className="field-input" required value={form.device_id} onChange={set("device_id")}><option value="">Choose…</option>{collectors.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label>
       <label className="field"><span>Back up every (hours)</span><input className="field-input" type="number" min="1" max="168" value={form.interval_hours} onChange={set("interval_hours")} /></label>

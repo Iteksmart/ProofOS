@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative } from "./shared";
@@ -115,6 +116,8 @@ export function MonitorsPanel({ api, devices, canWrite }) {
   const [rows, setRows] = useState([]);
   const [mutes, setMutes] = useState([]);
   const [form, setForm] = useState(BLANK_MONITOR);
+  const [editing, setEditing] = useState(null);
+  const [saved, setSaved] = useState("");
   const [mute, setMute] = useState({ device_id: "", reason: "", minutes: 60 });
   const [error, setError] = useState("");
   async function load() {
@@ -134,6 +137,7 @@ export function MonitorsPanel({ api, devices, canWrite }) {
     <section className="card ops-section" aria-label="Monitors">
       <div className="ops-toolbar"><div><h2>Monitors</h2><p className="ops-muted">ICMP ping, TCP ports, HTTP and SNMP polled on a schedule. One alert per monitor, counted on repeats, closed automatically on recovery. Cloud-metadata addresses are blocked.</p></div></div>
       {error && <p role="alert">{error}</p>}
+      {saved && <p role="status" className="ops-muted">{saved}</p>}
       <Metrics items={[["Monitors", rows.length, `${rows.filter((m) => m.enabled).length} enabled`], ["Failing", failing, failing ? "See below" : "All passing or pending"],
         ["Active mutes", mutes.filter((m) => m.active).length, `${mutes.reduce((n, m) => n + m.suppressed, 0)} alerts suppressed`]]} />
       {rows.length ? <DataTable columns={["Monitor", "Target", "Status", "Last result", ""]}>
@@ -143,12 +147,13 @@ export function MonitorsPanel({ api, devices, canWrite }) {
           <td><Status tone={toneOf(m.last_status)}>{m.last_status}</Status>{m.consecutive_failures > 0 && <small>{m.consecutive_failures} consecutive failures</small>}</td>
           <td><small>{m.last_detail || "not run yet"}{m.last_latency_ms ? ` · ${m.last_latency_ms} ms` : ""}{m.last_value ? ` · value ${m.last_value}` : ""}</small><small>{when(m.last_run_at)}</small></td>
           <td className="text-xs">{canWrite && <>{m.run_from !== "agent" && <button className="ops-link" onClick={() => act(() => api(`/v1/monitor/definitions/${m.id}/run`, { method: "POST" }))}>Run now</button>}{" "}
-            <button className="ops-link" onClick={() => { if (window.confirm(`Delete monitor ${m.name}?`)) act(() => api(`/v1/monitor/definitions/${m.id}`, { method: "DELETE" })); }}>Delete</button></>}</td>
+            <button className="ops-link" onClick={() => { setSaved(""); setEditing(m.id); setForm(Object.fromEntries(Object.entries({ ...BLANK_MONITOR, ...m }).map(([k, v]) => [k, v ?? ""]))); }}>Edit</button>{" "}
+            <button className="ops-link" onClick={async () => { if (await askConfirm(`Delete monitor ${m.name}?`)) act(() => api(`/v1/monitor/definitions/${m.id}`, { method: "DELETE" })); }}>Delete</button></>}</td>
         </tr>)}
       </DataTable> : <Empty title="No monitors yet">Add a ping, port, HTTP or SNMP monitor below.</Empty>}
       {canWrite && <form className="inline-fields monitor-form" onSubmit={(e) => { e.preventDefault(); act(async () => {
         const body = { ...form, device_id: form.device_id ? Number(form.device_id) : null, port: Number(form.port || 0), interval_s: Number(form.interval_s), threshold_ms: Number(form.threshold_ms || 0), failures_to_alert: Number(form.failures_to_alert) };
-        await api("/v1/monitor/definitions", { method: "POST", body: JSON.stringify(body) }); setForm(BLANK_MONITOR); }); }}>
+        setSaved(""); await api(editing ? `/v1/monitor/definitions/${editing}` : "/v1/monitor/definitions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); setSaved(editing ? `Saved ${body.name}.` : `Added ${body.name}.`); setEditing(null); setForm(BLANK_MONITOR); }); }}>
         <label>Name<input required minLength={2} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Core switch uptime" /></label>
         <label>Type<select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value, ...(e.target.value === "service" ? { run_from: "agent", host: "" } : {}) })}>{[["ping", "Ping"], ["tcp", "TCP port"], ["http", "HTTP"], ["snmp", "SNMP GET"], ["service", "Service running"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label>Run from<select value={form.run_from || "server"} disabled={form.kind === "service"} onChange={(e) => setForm({ ...form, run_from: e.target.value })}><option value="server">ProofOS server</option><option value="agent">An endpoint's agent (its LAN)</option></select></label>
@@ -161,7 +166,8 @@ export function MonitorsPanel({ api, devices, canWrite }) {
         <label>Every (s)<input type="number" min="30" value={form.interval_s} onChange={(e) => setForm({ ...form, interval_s: e.target.value })} /></label>
         <label>Max latency ms<input type="number" min="0" value={form.threshold_ms} onChange={(e) => setForm({ ...form, threshold_ms: e.target.value })} placeholder="optional" /></label>
         <label>Alert after<input type="number" min="1" max="20" value={form.failures_to_alert} onChange={(e) => setForm({ ...form, failures_to_alert: e.target.value })} /></label>
-        <button className="ops-button primary" type="submit">Add monitor</button>
+        <button className="ops-button primary" type="submit">{editing ? "Save monitor" : "Add monitor"}</button>
+        {editing && <button type="button" className="ops-button" onClick={() => { setEditing(null); setForm(BLANK_MONITOR); }}>Cancel</button>}
       </form>}
       <h3 className="ops-section-title mt-4">Maintenance windows</h3>
       {mutes.length ? <ul className="contact-list">{mutes.slice(0, 6).map((m) => <li key={m.id}><strong>{m.reason}</strong>

@@ -6,6 +6,8 @@ test("connect Ansible from the Integrations page and see its token and addresses
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("dialog", (dialog) => dialog.accept());
+  const confirmButton = page.locator("dialog.confirm-dialog").getByRole("button", { name: "Confirm", exact: true });
+  await page.addLocatorHandler(confirmButton, () => confirmButton.click());
   const auth = await (await request.post(`${API}/v1/auth/bootstrap`, { data: { name: `Connectors QA ${Date.now()}` } })).json();
   await page.goto("/");
   await page.evaluate((a) => { localStorage.setItem("proofos_token", a.access_token); localStorage.setItem("proofos_org", String(a.org.id)); localStorage.setItem("proofos_orgname", a.org.name); }, auth);

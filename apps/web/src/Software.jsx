@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative, when } from "./shared";
@@ -77,8 +78,8 @@ function RolloutCard({ api, r, canWrite, onChange }) {
           {canWrite && r.status === "running" && <button className="ops-button" onClick={() => act("pause")}>Pause</button>}
           {canWrite && ["running", "paused"].includes(r.status) && r.rings[r.current_ring - 1]?.finished && <button className="ops-button" onClick={() => act("promote")}>Promote now</button>}
           {canWrite && r.status === "paused" && <button className="ops-button" onClick={() => act("resume")}>Resume</button>}
-          {canWrite && !["completed", "cancelled"].includes(r.status) && <button className="ops-link danger" onClick={() => { if (window.confirm("Cancel this rollout? Rings not yet started will not run.")) act("cancel"); }}>Cancel</button>}
-          {canWrite && r.can_roll_back && !r.rolled_back_by && <button className="ops-button danger" onClick={() => { if (window.confirm(`Roll back "${r.name}"? This stops the rollout and reverses the change on every endpoint where it succeeded: app updates go back to the previous version, installs are removed, and Windows updates are uninstalled. Endpoints where it cannot be reversed automatically are listed in the proof record.`)) act("rollback"); }}>Roll back</button>}
+          {canWrite && !["completed", "cancelled"].includes(r.status) && <button className="ops-link danger" onClick={async () => { if (await askConfirm("Cancel this rollout? Rings not yet started will not run.")) act("cancel"); }}>Cancel</button>}
+          {canWrite && r.can_roll_back && !r.rolled_back_by && <button className="ops-button danger" onClick={async () => { if (await askConfirm(`Roll back "${r.name}"? This stops the rollout and reverses the change on every endpoint where it succeeded: app updates go back to the previous version, installs are removed, and Windows updates are uninstalled. Endpoints where it cannot be reversed automatically are listed in the proof record.`)) act("rollback"); }}>Roll back</button>}
         </span>
       </div>
       {r.note && <p className="ops-note">{r.note}</p>}

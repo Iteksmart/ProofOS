@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { relative } from "./shared";
@@ -89,7 +91,7 @@ function VolumeTools({ api, v, canWrite }) {
     catch (e) { setNote(e.message); } finally { setBusy(""); }
   }
   async function clean(o) {
-    if (!window.confirm(`Run "${o.label}" on ${v.hostname}? It deletes only what is described and is recorded.`)) return;
+    if (!await askConfirm(`Run "${o.label}" on ${v.hostname}? It deletes only what is described and is recorded.`)) return;
     setBusy(o.key); setNote("");
     try { const { run_id: id } = await api(`/v1/storage/devices/${v.device_id}/cleanup`, { method: "POST", body: JSON.stringify({ action: o.key }) }); await poll(id, (r) => setNote(r.freed_bytes != null ? `${o.label}: freed ${size(r.freed_bytes)}.` : `${o.label}: finished (exit ${r.exit_code}).`)); }
     catch (e) { setNote(e.message); } finally { setBusy(""); }
@@ -152,7 +154,7 @@ export function BackupsPage({ api, canWrite, devices }) {
         <pre className="ops-code">{shown}</pre><button className="ops-button" onClick={() => setShown(null)}>I have saved it</button></div>}
       <Metrics items={[["Endpoints covered", t.endpoints, `${t.protected} protected right now`], ["Failing", t.failing, "Last backup failed"],
         ["Restore tests passed", t.restore_tests_passed, "Data proven readable"], ["Storage locations", data.repositories.length, data.repositories.map((r) => r.name).join(", ") || "none yet"]]} />
-      {panel === "repo" && <RepoForm api={api} onDone={(pw) => { setPanel(""); setShown(pw); load(); }} />}
+      {panel === "repo" && <><RepoForm api={api} onDone={(pw) => { setPanel(""); setShown(pw); load(); }} /><button type="button" className="ops-button" onClick={() => setPanel("")}>Cancel</button></>}
       {panel === "policy" && <PolicyForm api={api} repos={data.repositories} devices={devices} onDone={() => { setPanel(""); load(); }} />}
       {restoreTarget && <form key={restoreTarget.id} className="card ops-section" aria-label="Queue restore" onSubmit={queueRestore}>
         <h2 className="ops-section-title">Restore to {restoreTarget.hostname}</h2>
@@ -203,8 +205,8 @@ function RepoForm({ api, onDone }) {
         <label className="field"><span>Name</span><input className="field-input" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Wasabi, office NAS…" /></label>
         <label className="field"><span>Type</span><select className="field-input" value={kind} onChange={(e) => setKind(e.target.value)}>{Object.entries(REPO_FIELDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
         {spec.settings.map(([k, label, ph]) => <label key={k} className="field"><span>{label}</span><input className="field-input" value={form[k] || ""} placeholder={ph} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>)}
-        {spec.keys.map(([k, label]) => <label key={k} className="field"><span>{label}</span><input className="field-input" type="password" autoComplete="off" value={form[k] || ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>)}
-        <label className="field"><span>Encryption password (optional; leave empty and ProofOS creates a strong one)</span><input className="field-input" type="password" autoComplete="new-password" value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        {spec.keys.map(([k, label]) => <label key={k} className="field"><span>{label}</span><PasswordInput className="field-input" type="password" autoComplete="new-password" value={form[k] || ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>)}
+        <label className="field"><span>Encryption password (optional; leave empty and ProofOS creates a strong one)</span><PasswordInput className="field-input" type="password" autoComplete="new-password" value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
       </div>
       <p className="ops-muted">Keys are stored encrypted and sent only to the endpoint running the backup. Backups are encrypted on the endpoint before they leave it.</p>
       {error && <p role="alert">{error}</p>}

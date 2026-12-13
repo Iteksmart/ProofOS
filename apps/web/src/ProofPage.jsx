@@ -233,6 +233,7 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
                     <button onClick={() => verifyRecord(p.id)} className="text-violet-400 text-xs hover:underline">
                       VERIFY
                     </button>
+                    <a href={`/verify/${p.id}`} target="_blank" rel="noreferrer" className="text-violet-400 text-xs hover:underline">Public link</a>
                   </span>
                 </td>
               </tr>

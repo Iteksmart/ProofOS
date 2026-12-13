@@ -1,3 +1,4 @@
+import PasswordInput from "./PasswordInput.jsx";
 import React, { useEffect, useState } from "react";
 
 export function MfaCard({ api, isAdmin, onEnabled }) {
@@ -12,7 +13,7 @@ export function MfaCard({ api, isAdmin, onEnabled }) {
   const act = async (fn) => { setNote(""); try { await fn(); setForm({ password: "", code: "" }); load(); } catch (e) { setNote(e.message); } };
   const field = (key, label, type) => (
     <label className="field"><span>{label}</span>
-      <input className="field-input" type={type} autoComplete={key === "password" ? "current-password" : "one-time-code"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} required /></label>
+      <PasswordInput className="field-input" type={type} autoComplete={key === "password" ? "current-password" : "one-time-code"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} required /></label>
   );
   if (!status) return note ? <p role="alert">{note}</p> : null;
   return (

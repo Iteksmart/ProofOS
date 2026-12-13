@@ -1,3 +1,4 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { LIVE_RUN_STATUSES as LIVE, SHELLS } from "./shared";
@@ -112,7 +113,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
           <div className="ops-head-actions">
             <button className="ops-button" onClick={() => act(() => api("/v1/agent/fleet/update", { method: "POST", body: JSON.stringify({ device_ids: ids }) }), (r) => `Update check sent to ${r.notified.length} connected agent(s)${r.not_connected.length ? `; ${r.not_connected.length} not connected will update on their next check` : ""}.`)}>Update now</button>
             <button className="ops-button" onClick={() => act(() => api("/v1/agent/fleet/policy", { method: "POST", body: JSON.stringify({ device_ids: ids, exec_enabled: true }) }), (r) => `Remote execution allowed on ${r.updated} endpoint(s).`)}>Allow remote execution</button>
-            <button className="btn-danger rounded-lg px-3 py-2 text-xs" onClick={() => { if (window.confirm(`Block remote execution on ${selected.size} endpoint(s)? Queued commands for them will be cancelled.`)) act(() => api("/v1/agent/fleet/policy", { method: "POST", body: JSON.stringify({ device_ids: ids, exec_enabled: false }) }), (r) => `Remote execution blocked on ${r.updated} endpoint(s).`); }}>Block remote execution</button>
+            <button className="btn-danger rounded-lg px-3 py-2 text-xs" onClick={async () => { if (await askConfirm(`Block remote execution on ${selected.size} endpoint(s)? Queued commands for them will be cancelled.`)) act(() => api("/v1/agent/fleet/policy", { method: "POST", body: JSON.stringify({ device_ids: ids, exec_enabled: false }) }), (r) => `Remote execution blocked on ${r.updated} endpoint(s).`); }}>Block remote execution</button>
             <button className="ops-link" onClick={() => setSelected(new Set())}>Clear selection</button>
           </div>
           <p className="ops-muted">Selected: {chosen.map((a) => a.hostname).slice(0, 8).join(", ")}{chosen.length > 8 ? ` and ${chosen.length - 8} more` : ""}.</p>
@@ -154,11 +155,11 @@ function BulkDeploy({ api, canWrite }) {
   const load = () => api("/v1/agent/enrollment-key").then(setStatus).catch(() => setStatus(null));
   useEffect(() => { load(); }, []);
   async function create() {
-    if (status?.active && !window.confirm("Replace the enrollment key? Machines that have not enrolled yet with the old key will be refused. Endpoints already enrolled keep working.")) return;
+    if (status?.active && !await askConfirm("Replace the enrollment key? Machines that have not enrolled yet with the old key will be refused. Endpoints already enrolled keep working.")) return;
     try { setKey((await api("/v1/agent/enrollment-key", { method: "POST", body: "{}" })).enroll_key); setOpen(true); load(); } catch (e) { setError(e.message); }
   }
   async function revoke() {
-    if (!window.confirm("Turn off bulk enrollment? Enrolled endpoints keep working; new machines cannot enroll with the key.")) return;
+    if (!await askConfirm("Turn off bulk enrollment? Enrolled endpoints keep working; new machines cannot enroll with the key.")) return;
     try { await api("/v1/agent/enrollment-key", { method: "DELETE" }); setKey(""); load(); } catch (e) { setError(e.message); }
   }
   const server = status?.agent_url || window.location.origin;

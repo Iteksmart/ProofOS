@@ -1,3 +1,5 @@
+import PasswordInput from "./PasswordInput.jsx";
+import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { TicketAssist } from "./Psa";
@@ -9,7 +11,7 @@ const STATUS_LABEL = { open: "Open", in_progress: "In progress", pending: "Waiti
 const statusTone = (s) => ({ open: "warn", in_progress: "neutral", pending: "neutral", resolved: "good", closed: "good", cancelled: "neutral" }[s] || "neutral");
 const priorityTone = (p) => ({ urgent: "bad", high: "warn" }[p] || "neutral");
 const ACTIVE = ["open", "in_progress", "pending"];
-const TRANSITIONS = { open: ["in_progress", "pending", "closed", "cancelled"], in_progress: ["open", "pending", "resolved", "closed"], pending: ["open", "in_progress", "closed", "cancelled"], resolved: ["closed", "open", "in_progress"], closed: ["open"], cancelled: ["open"] };
+const TRANSITIONS = { open: ["in_progress", "pending", "closed", "cancelled"], in_progress: ["open", "pending", "resolved", "closed", "cancelled"], pending: ["open", "in_progress", "closed", "cancelled"], resolved: ["closed", "open", "in_progress"], closed: ["open"], cancelled: ["open"] };
 const BLANK_TICKET = { title: "", body: "", priority: "normal", device_id: "", customer_id: "", assignee: "", category: "general" };
 const labelFor = (value) => value[0].toUpperCase() + value.slice(1);
 
@@ -223,13 +225,13 @@ export function AdminPage(props) {
         <AiModelSettings api={api} isAdmin={claims?.role === "admin"} />
         <section className="card ops-section" aria-label="Users">
           <h2 className="ops-section-title">People and roles</h2>
-          {users.length ? <ul className="admin-users">{users.map((u) => <li key={u.id}><span><strong>{u.email}</strong><small>{roleHelp[u.role] || ""}</small></span><Status tone={["admin", "manager"].includes(u.role) ? "good" : "neutral"}>{u.role}</Status>{claims.role === "admin" && String(u.id) !== String(claims.sub) && <button type="button" className="ops-link" onClick={() => { if (window.confirm(`Turn off multi-factor sign-in for ${u.email}? Do this only if they lost their authenticator.`)) runAction(() => api(`/v1/auth/users/${u.id}/mfa-reset`, { method: "POST", body: "{}" }), "Multi-factor sign-in reset."); }}>Reset MFA</button>}</li>)}</ul>
+          {users.length ? <ul className="admin-users">{users.map((u) => <li key={u.id}><span><strong>{u.email}</strong><small>{roleHelp[u.role] || ""}</small></span><Status tone={["admin", "manager"].includes(u.role) ? "good" : "neutral"}>{u.role}</Status>{claims.role === "admin" && String(u.id) !== String(claims.sub) && <button type="button" className="ops-link" onClick={async () => { if (await askConfirm(`Turn off multi-factor sign-in for ${u.email}? Do this only if they lost their authenticator.`)) runAction(() => api(`/v1/auth/users/${u.id}/mfa-reset`, { method: "POST", body: "{}" }), "Multi-factor sign-in reset."); }}>Reset MFA</button>}</li>)}</ul>
             : <p className="ops-muted">No users yet.</p>}
           {users.length < 2 && <p className="ops-note">Add a second admin or manager: approvals, terminal access and change sign-off need two people.</p>}
           {admin && <form className="admin-add" onSubmit={(e) => { e.preventDefault(); runAction(async () => { await api("/v1/auth/users", { method: "POST", body: JSON.stringify({ org_id: orgId, ...newUser }) }); setNewUser({ email: "", password: "", role: "engineer" }); load(); }, "User added."); }}>
             <h3 className="ops-section-title">Add a person</h3>
             <label>Email<input type="email" required placeholder="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /></label>
-            <label>Temporary password<input type="password" required minLength={8} autoComplete="new-password" placeholder="password (min 8)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></label>
+            <label>Temporary password<PasswordInput type="password" required minLength={8} autoComplete="new-password" placeholder="password (min 8)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></label>
             <label>Role<select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
               {Object.keys(roleHelp).map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}</select></label>
             <small className="ops-muted">{roleHelp[newUser.role]}</small>
@@ -255,8 +257,8 @@ export function AdminPage(props) {
           <h2 className="ops-section-title">Emergency stop (kill switch)</h2>
           <p className="ops-muted">Freezes every script run, automation and AI remediation across the workspace until released. Use it if automation is doing harm. Engaging and releasing are both signed and recorded.</p>
           {killSwitch?.engaged && <p className="ops-note">Engaged{killSwitch.reason ? `: ${killSwitch.reason}` : ""}. Nothing automated will run.</p>}
-          {admin && <button className={killSwitch?.engaged ? "ops-button primary" : "ops-button danger"} onClick={() => {
-            if (!killSwitch?.engaged && !window.confirm("Engage the kill switch? All scripts, automations and remediations stop until it is released.")) return;
+          {admin && <button className={killSwitch?.engaged ? "ops-button primary" : "ops-button danger"} onClick={async () => {
+            if (!killSwitch?.engaged && !await askConfirm("Engage the kill switch? All scripts, automations and remediations stop until it is released.")) return;
             runAction(async () => {
               await api("/v1/ops/kill-switch", { method: "POST", body: JSON.stringify({ engaged: !killSwitch?.engaged, reason: "operator console toggle" }) });
               const ks = await api("/v1/ops/kill-switch");
@@ -270,9 +272,9 @@ export function AdminPage(props) {
           <h2 className="ops-section-title">My sign-in password</h2>
           <p className="ops-muted">Set a password after signing in with Google or creating the workspace. If you already have one, enter it first.</p>
           <form className="admin-add" onSubmit={(e) => { e.preventDefault(); changePassword(); }}>
-            <label>Current password<input type="password" autoComplete="current-password" value={passwordForm.current_password} onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })} placeholder="If you have one" /></label>
-            <label>New password<input type="password" autoComplete="new-password" minLength={12} value={passwordForm.new_password} onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })} placeholder="12 or more characters" /></label>
-            <label>Confirm new password<input type="password" autoComplete="new-password" value={passwordForm.confirm_password} onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })} /></label>
+            <label>Current password<PasswordInput type="password" autoComplete="current-password" value={passwordForm.current_password} onChange={(e) => setPasswordForm({ ...passwordForm, current_password: e.target.value })} placeholder="If you have one" /></label>
+            <label>New password<PasswordInput type="password" autoComplete="new-password" minLength={12} value={passwordForm.new_password} onChange={(e) => setPasswordForm({ ...passwordForm, new_password: e.target.value })} placeholder="12 or more characters" /></label>
+            <label>Confirm new password<PasswordInput type="password" autoComplete="new-password" value={passwordForm.confirm_password} onChange={(e) => setPasswordForm({ ...passwordForm, confirm_password: e.target.value })} /></label>
             <button className="ops-button primary" type="submit">Update password</button>
             {passwordNotice && <p role="status" className="ops-note">{passwordNotice}</p>}
           </form>
