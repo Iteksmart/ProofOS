@@ -152,7 +152,7 @@ export function BackupsPage({ api, canWrite, devices }) {
         <DataTable columns={["When", "Endpoint", "What", "Result", "Details"]}>{data.runs.slice(0, 30).map((r) => <tr key={r.id}>
           <td><small>{relative(r.created_at)}</small></td><td>{r.hostname}</td><td>{r.kind.replace("_", " ")}</td>
           <td><Status tone={TONE[r.status] || "neutral"}>{r.status}</Status></td>
-          <td><small>{r.error || [r.stats.files_total != null && `${r.stats.files_total} files`, r.stats.bytes_added != null && `${size(r.stats.bytes_added)} new`, r.stats.files_verified != null && `${r.stats.files_verified}/${r.stats.files_sampled} files verified, repository check ${r.stats.repository_check}`, r.stats.files_restored != null && `${r.stats.files_restored} files to ${r.stats.target}`].filter(Boolean).join(" · ")}</small></td>
+          <td><small>{[r.duration_seconds != null && `${r.duration_seconds}s from dispatch to result`, r.error || [r.stats.files_total != null && `${r.stats.files_total} files`, r.stats.bytes_added != null && `${size(r.stats.bytes_added)} new`, r.stats.files_verified != null && `${r.stats.files_verified}/${r.stats.files_sampled} files verified, repository check ${r.stats.repository_check}`, r.stats.files_restored != null && `${r.stats.files_restored} files to ${r.stats.target}`].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")}</small></td>
         </tr>)}</DataTable></section>}
     </div>
   );

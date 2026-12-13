@@ -36,6 +36,12 @@ def aware(v):
     return v if v is None or v.tzinfo else v.replace(tzinfo=dt.timezone.utc)
 
 
+def run_duration_seconds(run: BackupRun) -> float | None:
+    if run.started_at is None or run.finished_at is None:
+        return None
+    return round(max(0, (aware(run.finished_at) - aware(run.started_at)).total_seconds()), 3)
+
+
 def new_password() -> str:
     return secrets.token_urlsafe(32)
 
@@ -176,7 +182,8 @@ def apply_result(db: Session, run: BackupRun, r: dict) -> dict:
     db.commit()
     stats = r.get("stats") or {}
     emit(db, f"backup.{run.kind}.{run.status}", {"run_id": run.id, "snapshot_id": run.snapshot_id, "files": stats.get("files_total") or stats.get("files_verified") or stats.get("files_restored"),
-         "bytes_added": stats.get("bytes_added"), "error": run.error[:300]}, {"actor_id": run.device_id, "actor_type": "agent"},
+         "bytes_added": stats.get("bytes_added"), "duration_seconds": run_duration_seconds(run),
+         "error": run.error[:300]}, {"actor_id": run.device_id, "actor_type": "agent"},
          {"org_id": run.org_id, "device_id": run.device_id}, {"reason": run.requested_by or "schedule"})
     return {"run_id": run.id, "status": run.status}
 
@@ -235,7 +242,8 @@ def overview(db: Session, org_id: int) -> dict:
                       "endpoints": [a_out(a) for a in assigns if a.policy_id == p.id]} for p in policies],
         "runs": [{"id": r.id, "device_id": r.device_id, "hostname": devices[r.device_id].hostname if r.device_id in devices else "?", "kind": r.kind,
                   "status": r.status, "requested_by": r.requested_by, "snapshot_id": r.snapshot_id, "stats": json.loads(r.stats or "{}"),
-                  "error": r.error, "created_at": aware(r.created_at), "finished_at": aware(r.finished_at)} for r in runs],
+                  "error": r.error, "created_at": aware(r.created_at), "finished_at": aware(r.finished_at),
+                  "duration_seconds": run_duration_seconds(r)} for r in runs],
         "totals": {"endpoints": len(assigns), "protected": sum(1 for a in assigns if a_out(a)["protected"]),
                    "failing": sum(1 for a in assigns if a.last_status == "failed"),
                    "restore_tests_passed": sum(1 for a in assigns if a.last_restore_test_status == "success")},

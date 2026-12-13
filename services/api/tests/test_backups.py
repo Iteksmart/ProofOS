@@ -72,7 +72,11 @@ def test_full_backup_lifecycle(auth_client):
     assert t4["kind"] == "restore" and t4["snapshot_id"] == "a1b2c3d4" and t4["include"] == ["D:\\Shares\\Finance"]
     c.post(f"/v1/agent/backup-tasks/{t4['run_id']}/result?device_id={d['id']}", headers=agent,
            json={"status": "success", "stats": {"files_restored": 312, "target": "C:\\ProofOS-Restores\\restore-9"}})
-    assert c.get(f"/v1/backups/runs/{rq.json()['run_id']}").json()["status"] == "success"
+    restore_result = c.get(f"/v1/backups/runs/{rq.json()['run_id']}").json()
+    assert restore_result["status"] == "success"
+    assert restore_result["duration_seconds"] >= 0
+    listed = next(r for r in c.get("/v1/backups").json()["runs"] if r["id"] == restore_result["id"])
+    assert listed["duration_seconds"] == restore_result["duration_seconds"]
 
     # Other endpoints and tenants cannot report on this run.
     other, other_agent = _dev(c, org_id, "other-srv")

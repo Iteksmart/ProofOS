@@ -209,4 +209,5 @@ def restore(assignment_id: int, payload: RestoreIn, db: Session = Depends(get_db
 def run_detail(run_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     r = _own(db, user, BackupRun, run_id)
     return {"id": r.id, "kind": r.kind, "status": r.status, "snapshot_id": r.snapshot_id, "stats": json.loads(r.stats or "{}"), "error": r.error,
-            "created_at": bk.aware(r.created_at), "finished_at": bk.aware(r.finished_at)}
+            "created_at": bk.aware(r.created_at), "finished_at": bk.aware(r.finished_at),
+            "duration_seconds": bk.run_duration_seconds(r)}
