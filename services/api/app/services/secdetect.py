@@ -40,7 +40,7 @@ def aware(t):
 
 
 def _base(name: str) -> str:
-    return (name or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return str(name or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
 
 
 def judge(e: dict) -> list[tuple[str, str, float]]:
@@ -76,7 +76,10 @@ def judge(e: dict) -> list[tuple[str, str, float]]:
         crit = any(c in (d.get("path") or "").lower() for c in CRITICAL_PATHS)
         out.append(("critical_file_changed", "high", 0.55) if crit else ("watched_file_changed", "medium", 0.3))
     elif k == "failed_logins":
-        n = int(d.get("count") or 0)
+        try:
+            n = int(d.get("count") or 0)
+        except (TypeError, ValueError):
+            n = 0
         if n >= 20:
             out.append(("brute_force_logins", "high", 0.65 if len(d.get("sources") or {}) <= 3 else 0.55))
         else:
@@ -121,7 +124,7 @@ def ingest(db: Session, device: Device, events: list[dict]) -> dict:
     stored, flagged, new_incidents = 0, 0, []
     for raw in events[:room]:
         kind = raw.get("kind")
-        if kind not in KINDS or not isinstance(raw.get("data", {}), dict):
+        if not isinstance(kind, str) or kind not in KINDS or not isinstance(raw.get("data", {}), dict):
             continue
         data = {k: v for k, v in list((raw.get("data") or {}).items())[:30]}
         e = {"kind": kind, "summary": str(raw.get("summary", ""))[:300], "data": data}

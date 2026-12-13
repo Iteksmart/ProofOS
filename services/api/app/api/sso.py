@@ -130,6 +130,9 @@ async def acs(request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == email).first()
     if not user:
         raise HTTPException(status_code=403, detail=f"No ProofOS user for {email} — ask an admin to create it first")
+    cfg = db.query(SsoConfig).filter(SsoConfig.org_id == user.org_id).first()
+    if cfg is not None and not cfg.enabled:
+        raise HTTPException(status_code=403, detail="Single sign-on is turned off for this workspace")
     token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "saml"})
     emit(db, "auth.saml_sso", {"email": email, "nameid": auth.get_nameid()}, actor_of(user), {"org_id": user.org_id}, {"reason": "SAML SSO login"})
     if settings.web_url:

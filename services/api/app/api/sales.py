@@ -99,9 +99,13 @@ def onboarding_opt_out(org_id: int, token: str, db: Session = Depends(get_db)):
 
 
 # ------------------------------------------------------------------------------------- owner only
-def require_owner(user=Depends(get_current_user)):
+def _is_owner(user) -> bool:
     allowed = {e.strip().lower() for e in os.getenv("PROOFOS_PLATFORM_ADMINS", "").split(",") if e.strip()}
-    if user.email.lower() not in allowed:
+    return user.email.lower() in allowed
+
+
+def require_owner(user=Depends(get_current_user)):
+    if not _is_owner(user):
         raise HTTPException(status_code=403, detail="only the ProofOS operator can see sales")
     return user
 
@@ -116,6 +120,11 @@ def _lead_out(db: Session, lead: SalesLead) -> dict:
             "created_at": sales.aware(lead.created_at),
             "emails": [{"id": e.id, "step": e.step, "subject": e.subject, "body": e.body, "body_sha256": e.body_sha256, "status": e.status,
                         "drafted_by": e.drafted_by, "approved_by": e.approved_by, "sent_at": sales.aware(e.sent_at), "error": e.error} for e in emails]}
+
+
+@router.get("/sales/access")
+def sales_access(user=Depends(get_current_user)):
+    return {"operator": _is_owner(user)}
 
 
 @router.get("/sales/leads")

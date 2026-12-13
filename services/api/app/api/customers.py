@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Contact, Contract, Customer, Device, Invoice, PatchPolicy, Ticket
+from app.models.models import PortalLink, Contact, Contract, Customer, Device, Invoice, PatchPolicy, Ticket
 
 router = APIRouter()
 
@@ -111,6 +111,7 @@ def delete_customer(customer_id: int, db: Session = Depends(get_db), user=Depend
     db.query(PatchPolicy).filter(PatchPolicy.customer_id == c.id).update({PatchPolicy.customer_id: None}, synchronize_session=False)
     db.query(Contact).filter(Contact.customer_id == c.id).delete(synchronize_session=False)
     db.query(Contract).filter(Contract.customer_id == c.id).delete(synchronize_session=False)
+    db.query(PortalLink).filter(PortalLink.customer_id == c.id).delete(synchronize_session=False)  # ends their portal access
     name = c.name
     db.delete(c)
     emit(db, "customer.deleted", {"customer_id": customer_id, "name": name}, actor_of(user), {"org_id": user.org_id}, {"reason": "remove customer"})

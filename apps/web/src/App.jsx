@@ -313,7 +313,7 @@ export default function App() {
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("password_reset") || "");
   // The ProofOS operator (PROOFOS_PLATFORM_ADMINS) also sees Sales; the server decides, the menu follows.
   const [isOperator, setIsOperator] = useState(false);
-  useEffect(() => { if (authToken) api("/v1/sales/leads").then(() => setIsOperator(true)).catch(() => setIsOperator(false)); }, [authToken]);
+  useEffect(() => { if (authToken) api("/v1/sales/access").then((r) => setIsOperator(!!r.operator)).catch(() => setIsOperator(false)); }, [authToken]);
   const [resetPassword, setResetPassword] = useState("");
   const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
   const [workspaceAdmin, setWorkspaceAdmin] = useState({ email: "", password: "" });
@@ -2112,7 +2112,7 @@ export default function App() {
         {view === "time" && (
           <>
             <div className="card form-row flex flex-wrap gap-2 items-end">
-              <Field label="Minutes"><input className={inputCls} value={newEntry.minutes} onChange={(e) => setNewEntry({ ...newEntry, minutes: e.target.value })} /></Field>
+              <Field label="Minutes"><input className={inputCls} type="number" min="1" value={newEntry.minutes} onChange={(e) => setNewEntry({ ...newEntry, minutes: e.target.value })} /></Field>
               <Field label="Notes"><input className={inputCls} value={newEntry.notes} onChange={(e) => setNewEntry({ ...newEntry, notes: e.target.value })} /></Field>
               <label className="check-inline"><input type="checkbox" checked={newEntry.billable} onChange={(e) => setNewEntry({ ...newEntry, billable: e.target.checked })} /> Billable</label>
               <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable }) }); setNewEntry({ minutes: "", notes: "", billable: true }); loadTime(); }, "Time entry logged.")}>Log time</button>
@@ -2183,8 +2183,8 @@ export default function App() {
               <select className={inputCls} value={newVm.hypervisor} onChange={(e) => setNewVm({ ...newVm, hypervisor: e.target.value })}>
                 {["hyper-v", "libvirt", "vmware", "qemu", "other"].map((h) => <option key={h} value={h}>{h}</option>)}
               </select>
-              <Field label="vCPU"><input className={inputCls} placeholder="vCPU" value={newVm.vcpu} onChange={(e) => setNewVm({ ...newVm, vcpu: e.target.value })} /></Field>
-              <Field label="Memory (MB)"><input className={inputCls} placeholder="memory MB" value={newVm.memory_mb} onChange={(e) => setNewVm({ ...newVm, memory_mb: e.target.value })} /></Field>
+              <Field label="vCPU"><input className={inputCls} type="number" min="1" placeholder="vCPU" value={newVm.vcpu} onChange={(e) => setNewVm({ ...newVm, vcpu: e.target.value })} /></Field>
+              <Field label="Memory (MB)"><input className={inputCls} type="number" min="128" placeholder="memory MB" value={newVm.memory_mb} onChange={(e) => setNewVm({ ...newVm, memory_mb: e.target.value })} /></Field>
               <button className="ops-button primary" onClick={() => runAction(async () => {
                 await api(`/v1/vms`, { method: "POST", body: JSON.stringify({ org_id: orgId, ...newVm, host_id: Number(newVm.host_id), vcpu: Number(newVm.vcpu || 0), memory_mb: Number(newVm.memory_mb || 0) }) });
                 setNewVm({ name: "", host_id: "", hypervisor: "hyper-v", vcpu: "", memory_mb: "" });
@@ -2273,7 +2273,7 @@ export default function App() {
                 <input className={inputCls} placeholder='blocked apps JSON ["dropbox"]' value={newPolicy.blocked_apps} onChange={(e) => setNewPolicy({ ...newPolicy, blocked_apps: e.target.value })} />
                 <input className={inputCls} placeholder='network allowlist JSON ["acme.com"]' value={newPolicy.network_allowlist} onChange={(e) => setNewPolicy({ ...newPolicy, network_allowlist: e.target.value })} />
                 <button className="btn-primary px-3 py-2 rounded text-sm" onClick={() => runAction(async () => {
-                  await api(`/v1/enclaves/policies`, { method: "POST", body: JSON.stringify({ ...newPolicy, allowed_apps: "[]", blocked_apps: newPolicy.blocked_apps || "[]", network_allowlist: newPolicy.network_allowlist || "[]", dlp_rules: "{}", clipboard_enabled: false, watermark_enabled: true, ai_governed: true }) });
+                  await api(`/v1/enclaves/policies?org_id=${orgId}`, { method: "POST", body: JSON.stringify({ ...newPolicy, allowed_apps: "[]", blocked_apps: newPolicy.blocked_apps || "[]", network_allowlist: newPolicy.network_allowlist || "[]", dlp_rules: "{}", clipboard_enabled: false, watermark_enabled: true, ai_governed: true }) });
                   setNewPolicy({ name: "", blocked_apps: "", network_allowlist: "" });
                   loadEnclaves();
                 }, "IT policy created.")}>Create policy</button>

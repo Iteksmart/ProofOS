@@ -176,6 +176,9 @@ def update_ticket(tid: int, payload: TicketUpdate, db: Session = Depends(get_db)
         from app.services.automation_engine import evaluate
 
         evaluate(db, t.org_id, f"ticket.{t.status}", {"ticket_id": t.id, "priority": t.priority, "status": t.status})
+    if payload.assignee and payload.assignee.strip() and payload.assignee.strip() != t.assignee and not db.query(User.id).filter(
+            User.org_id == t.org_id, User.email == payload.assignee.strip(), User.role.in_(TICKET_STAFF)).first():
+        raise HTTPException(status_code=422, detail="Choose a ticket owner from this workspace.")
     for field in ("title", "body", "priority", "assignee", "due_at", "category"):
         val = getattr(payload, field)
         if val is not None:
@@ -194,6 +197,8 @@ def update_ticket(tid: int, payload: TicketUpdate, db: Session = Depends(get_db)
 def close_ticket(tid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     t = _load(db, tid)
     _scope(user, t.org_id)
+    if t.status == "cancelled":
+        raise HTTPException(status_code=400, detail="A cancelled ticket must be reopened before it can be closed.")
     t.status = "closed"
     t.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -228,7 +233,7 @@ def add_comment(tid: int, payload: TicketCommentCreate, db: Session = Depends(ge
     c = TicketComment(
         ticket_id=tid,
         org_id=t.org_id,
-        author=payload.author or user.email,
+        author=user.email,  # who wrote it is who is signed in, never what the request claims
         body=payload.body,
         public=payload.public,
     )
