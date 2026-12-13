@@ -1726,8 +1726,8 @@ export default function App() {
           <>
             <section className="card ops-section" aria-label="Open alerts">
               <div className="ops-toolbar"><h2 className="ops-section-title">Open alerts</h2>
-                <small className="ops-muted">{alerts.filter((a) => !a.acked).length} need attention</small></div>
-              {alerts.filter((a) => !a.acked).length === 0 ? <p className="ops-muted">Nothing needs attention. Alerts from monitors, thresholds and offline endpoints appear here.</p>
+                <small className="ops-muted">{workspaceReady ? `${alerts.filter((a) => !a.acked).length} need attention` : "Loading…"}</small></div>
+              {!workspaceReady ? <p role="status" className="ops-muted">Loading alerts…</p> : alerts.filter((a) => !a.acked).length === 0 ? <p className="ops-muted">Nothing needs attention. Alerts from monitors, thresholds and offline endpoints appear here.</p>
                 : <Table head={["Severity", "What", "Endpoint", "Seen", ""]}>
                   {alerts.filter((a) => !a.acked).slice(0, 50).map((a) => (
                     <tr key={a.id}>
@@ -1854,7 +1854,7 @@ export default function App() {
                   <td><button className="ops-link" onClick={() => openScript(s.id)}>Choose endpoint</button></td>
                 </tr>
               ))}
-            </Table> : <div className="card ops-empty"><h3>No scripts yet</h3><p>Save commands you run often, then run them on any endpoint. Every run is signed and recorded.</p></div>}
+            </Table> : !workspaceReady ? <p role="status" className="ops-muted">Loading scripts…</p> : <div className="card ops-empty"><h3>No scripts yet</h3><p>Save commands you run often, then run them on any endpoint. Every run is signed and recorded.</p></div>}
           </>
         )}
 

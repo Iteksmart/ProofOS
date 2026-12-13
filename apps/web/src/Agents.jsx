@@ -47,6 +47,7 @@ function NodeRuns({ api, runs, setRuns, canWrite }) {
 export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
   const [data, setData] = useState({ agents: [], summary: {}, latest_version: "" });
   const [filter, setFilter] = useState("all");
+  const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(new Set());
   const [body, setBody] = useState("");
@@ -55,7 +56,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  async function load() { try { setData(await api("/v1/agent/fleet")); } catch (e) { setError(e.message); } }
+  async function load() { try { setData(await api("/v1/agent/fleet")); setLoaded(true); } catch (e) { setError(e.message); } }
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => clearInterval(t); }, []);
 
   const shown = useMemo(() => data.agents.filter((a) => (filter === "all" || (filter === "outdated" ? a.outdated : a.health === filter))
@@ -90,7 +91,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
       {error && <p role="alert">{error}</p>}
       <BulkDeploy api={api} canWrite={canWrite} />
       {notice && <p role="status" className="ops-muted">{notice}</p>}
-      <Metrics items={[
+      <Metrics loading={!loaded} items={[
         ["Agents installed", s.installed ?? 0, `${s.not_installed ?? 0} endpoints without an agent`],
         ["Push connected", s.connected ?? 0, "Receive commands instantly"],
         ["Offline", s.offline ?? 0, "No check-in for 5 minutes"],
@@ -140,7 +141,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
             );
           })}
         </DataTable>
-      ) : <Empty title={data.agents.length ? "No agents match" : "No endpoints yet"}>{data.agents.length ? "Try another filter or search." : "Register an endpoint under Devices, then install the agent with the command shown there."}</Empty>}
+      ) : !loaded ? <p role="status" className="ops-muted">Loading endpoints…</p> : <Empty title={data.agents.length ? "No agents match" : "No endpoints yet"}>{data.agents.length ? "Try another filter or search." : "Register an endpoint under Devices, then install the agent with the command shown there."}</Empty>}
     </div>
   );
 }

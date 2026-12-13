@@ -117,6 +117,7 @@ export function MonitorsPanel({ api, devices, canWrite }) {
   const [mutes, setMutes] = useState([]);
   const [form, setForm] = useState(BLANK_MONITOR);
   const [editing, setEditing] = useState(null);
+  const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState("");
   const [mute, setMute] = useState({ device_id: "", reason: "", minutes: 60 });
   const [error, setError] = useState("");
@@ -125,6 +126,7 @@ export function MonitorsPanel({ api, devices, canWrite }) {
       const [defs, muteRows] = await Promise.all([api("/v1/monitor/definitions"), api("/v1/monitor/mutes")]);
       setRows(defs);
       setMutes(muteRows);
+      setLoaded(true);
       setError("");
     } catch (e) { setError(e.message); }
   }
@@ -138,7 +140,7 @@ export function MonitorsPanel({ api, devices, canWrite }) {
       <div className="ops-toolbar"><div><h2>Monitors</h2><p className="ops-muted">ICMP ping, TCP ports, HTTP and SNMP polled on a schedule. One alert per monitor, counted on repeats, closed automatically on recovery. Cloud-metadata addresses are blocked.</p></div></div>
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status" className="ops-muted">{saved}</p>}
-      <Metrics items={[["Monitors", rows.length, `${rows.filter((m) => m.enabled).length} enabled`], ["Failing", failing, failing ? "See below" : "All passing or pending"],
+      <Metrics loading={!loaded} items={[["Monitors", rows.length, `${rows.filter((m) => m.enabled).length} enabled`], ["Failing", failing, failing ? "See below" : "All passing or pending"],
         ["Active mutes", mutes.filter((m) => m.active).length, `${mutes.reduce((n, m) => n + m.suppressed, 0)} alerts suppressed`]]} />
       {rows.length ? <DataTable columns={["Monitor", "Target", "Status", "Last result", ""]}>
         {rows.map((m) => <tr key={m.id}>
@@ -150,7 +152,7 @@ export function MonitorsPanel({ api, devices, canWrite }) {
             <button className="ops-link" onClick={() => { setSaved(""); setEditing(m.id); setForm(Object.fromEntries(Object.entries({ ...BLANK_MONITOR, ...m }).map(([k, v]) => [k, v ?? ""]))); }}>Edit</button>{" "}
             <button className="ops-link" onClick={async () => { if (await askConfirm(`Delete monitor ${m.name}?`)) act(() => api(`/v1/monitor/definitions/${m.id}`, { method: "DELETE" })); }}>Delete</button></>}</td>
         </tr>)}
-      </DataTable> : <Empty title="No monitors yet">Add a ping, port, HTTP or SNMP monitor below.</Empty>}
+      </DataTable> : !loaded ? <p role="status" className="ops-muted">Loading monitors…</p> : <Empty title="No monitors yet">Add a ping, port, HTTP or SNMP monitor below.</Empty>}
       {canWrite && <form className="inline-fields monitor-form" onSubmit={(e) => { e.preventDefault(); act(async () => {
         const body = { ...form, device_id: form.device_id ? Number(form.device_id) : null, port: Number(form.port || 0), interval_s: Number(form.interval_s), threshold_ms: Number(form.threshold_ms || 0), failures_to_alert: Number(form.failures_to_alert) };
         setSaved(""); await api(editing ? `/v1/monitor/definitions/${editing}` : "/v1/monitor/definitions", { method: editing ? "PUT" : "POST", body: JSON.stringify(body) }); setSaved(editing ? `Saved ${body.name}.` : `Added ${body.name}.`); setEditing(null); setForm(BLANK_MONITOR); }); }}>
@@ -193,9 +195,10 @@ export function MonitorsPanel({ api, devices, canWrite }) {
 
 export function PosturePage({ api, canWrite, onOpenDevice }) {
   const [data, setData] = useState({ summary: {}, devices: [] });
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(null);
   const [error, setError] = useState("");
-  async function load() { try { setData(await api("/v1/posture")); } catch (e) { setError(e.message); } }
+  async function load() { try { setData(await api("/v1/posture")); setLoaded(true); } catch (e) { setError(e.message); } }
   useEffect(() => { load(); }, []);
   const s = data.summary;
   return (
@@ -204,7 +207,7 @@ export function PosturePage({ api, canWrite, onOpenDevice }) {
         {canWrite && <button className="ops-button" onClick={async () => { setError(""); try { await api("/v1/posture/evaluate", { method: "POST" }); await load(); } catch (e) { setError(e.message); } }}>Re-evaluate all</button>}
       </PageHead>
       {error && <p role="alert">{error}</p>}
-      <Metrics items={[["Compliant", s.compliant ?? 0, `of ${s.evaluated ?? 0} evaluated endpoints`], ["Non-compliant", s.non_compliant ?? 0, "Fail a required check"],
+      <Metrics loading={!loaded} items={[["Compliant", s.compliant ?? 0, `of ${s.evaluated ?? 0} evaluated endpoints`], ["Non-compliant", s.non_compliant ?? 0, "Fail a required check"],
         ["Average score", s.average_score != null ? `${s.average_score}%` : "—", "Passed of applicable checks"],
         ["Top failure", s.top_failures?.[0]?.[0] || "None", s.top_failures?.[0] ? `${s.top_failures[0][1]} endpoint(s)` : "Nothing failing"]]} />
       {data.devices.length ? <DataTable columns={["Endpoint", "Compliance", "Score", "Failing checks", ""]}>
@@ -218,7 +221,7 @@ export function PosturePage({ api, canWrite, onOpenDevice }) {
           </tr>
           {open === d.device_id && <tr><td colSpan={5}><ul className="check-list">{d.checks.map((c) => <li key={c.check}><Status tone={toneOf(c.status)}>{c.status.replace("_", " ")}</Status> {c.label}{c.required ? "" : " (advisory)"}{c.detail ? <small> — {c.detail}</small> : null}</li>)}</ul></td></tr>}
         </React.Fragment>)}
-      </DataTable> : <Empty title="No endpoints yet">Posture appears once an agent reports its inventory.</Empty>}
+      </DataTable> : !loaded ? <p role="status" className="ops-muted">Loading posture…</p> : <Empty title="No endpoints yet">Posture appears once an agent reports its inventory.</Empty>}
       <SecurityReview api={api} />
     </div>
   );
