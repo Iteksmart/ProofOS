@@ -1792,14 +1792,21 @@ export default function App() {
             {selScript && (
               <Panel title={`${selScript.name} · v${selScript.version}`} onClose={() => setSelScript(null)}>
                 <pre className="code-block">{selScript.body}</pre>
-                <div className="ops-toolbar">
+                <form key={selScript.id} className="ops-toolbar" onSubmit={(e) => {
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  const deviceId = Number(new FormData(form).get("endpoint"));
+                  if (deviceId) queueRun(selScript.id, deviceId);
+                  form.reset();
+                }}>
                   <Field label="Run on an endpoint">
-                    <select className={inputCls} onChange={(e) => { if (e.target.value) { queueRun(selScript.id, Number(e.target.value)); e.target.value = ""; } }} defaultValue="">
+                    <select className={inputCls} name="endpoint" required defaultValue="">
                       <option value="">Choose endpoint…</option>
-                      {devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}{d.agent_version ? "" : " (no agent yet)"}</option>)}
+                      {devices.map((d) => <option key={d.id} value={d.id} disabled={!d.agent_version}>{d.hostname}{d.agent_version ? "" : " (no agent yet)"}</option>)}
                     </select>
                   </Field>
-                </div>
+                  <button className="ops-button primary" type="submit">Queue script</button>
+                </form>
                 <h3 className="ops-section-title">Run history</h3>
                 {runs.length === 0 ? <p className="ops-muted">Not run yet.</p> : (
                   <Table head={["Run", "Endpoint", "Result", "Finished", ""]}>
@@ -1817,12 +1824,12 @@ export default function App() {
                 {runOutput && <pre className="code-block">{runOutput}</pre>}
               </Panel>
             )}
-            {scripts.length ? <Table head={["Script", "Version", "Quick run"]}>
+            {scripts.length ? <Table head={["Script", "Version", ""]}>
               {scripts.map((s) => (
                 <tr key={s.id}>
                   <td><button type="button" className="ticket-title" onClick={() => openScript(s.id)}>{s.name}</button><small>#{s.id} · {(s.body || "").split("\n")[0].slice(0, 70)}</small></td>
                   <td>{s.version}</td>
-                  <td>{devices[0] ? <button className="ops-link" onClick={() => queueRun(s.id, devices[0].id)}>Queue → {devices[0].hostname}</button> : <span className="ops-muted">Register an endpoint first</span>}</td>
+                  <td><button className="ops-link" onClick={() => openScript(s.id)}>Choose endpoint</button></td>
                 </tr>
               ))}
             </Table> : <div className="card ops-empty"><h3>No scripts yet</h3><p>Save commands you run often, then run them on any endpoint. Every run is signed and recorded.</p></div>}
