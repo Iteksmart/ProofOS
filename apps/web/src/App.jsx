@@ -337,7 +337,7 @@ export default function App() {
   const [revealed, setRevealed] = useState(null);
   const [entries, setEntries] = useState([]);
   const [timeSummary, setTimeSummary] = useState(null);
-  const [newEntry, setNewEntry] = useState({ minutes: "", notes: "", billable: true });
+  const [newEntry, setNewEntry] = useState({ minutes: "", notes: "", billable: true, ticket_id: "" });
   const [anomalies, setAnomalies] = useState([]);
   const [dashMode, setDashMode] = useState("operations");
   const [itsPanels, setItsPanels] = useState({});
@@ -2114,15 +2114,17 @@ export default function App() {
             <div className="card form-row flex flex-wrap gap-2 items-end">
               <Field label="Minutes"><input className={inputCls} type="number" min="1" value={newEntry.minutes} onChange={(e) => setNewEntry({ ...newEntry, minutes: e.target.value })} /></Field>
               <Field label="Notes"><input className={inputCls} value={newEntry.notes} onChange={(e) => setNewEntry({ ...newEntry, notes: e.target.value })} /></Field>
+              <Field label="Ticket"><select className={inputCls} value={newEntry.ticket_id} onChange={(e) => setNewEntry({ ...newEntry, ticket_id: e.target.value })}><option value="">No ticket</option>{tickets.map((t) => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}</select></Field>
               <label className="check-inline"><input type="checkbox" checked={newEntry.billable} onChange={(e) => setNewEntry({ ...newEntry, billable: e.target.checked })} /> Billable</label>
-              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable }) }); setNewEntry({ minutes: "", notes: "", billable: true }); loadTime(); }, "Time entry logged.")}>Log time</button>
+              <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/time`, { method: "POST", body: JSON.stringify({ org_id: orgId, minutes: Number(newEntry.minutes), notes: newEntry.notes, billable: newEntry.billable, ticket_id: newEntry.ticket_id ? Number(newEntry.ticket_id) : null }) }); setNewEntry({ minutes: "", notes: "", billable: true, ticket_id: "" }); loadTime(); }, "Time entry logged.")}>Log time</button>
             </div>
             {timeSummary && <div className="ops-metrics">{[["Total", `${timeSummary.total_hours} h`, "All logged time"], ["Billable", `${timeSummary.billable_hours} h`, "Goes on invoices"], ["Entries", timeSummary.entries, "Time records"]].map(([l, v, d]) => <div key={l} className="card ops-metric"><p className="stat-label">{l}</p><strong>{v}</strong><span>{d}</span></div>)}</div>}
-            <Table head={["ID", "Minutes", "Notes", "Billable", "Date"]}>
+            <Table head={["ID", "Minutes", "Ticket", "Notes", "Billable", "Date"]}>
               {entries.map((e) => (
                 <tr key={e.id}>
                   <td className="px-4 py-3 text-slate-500">#{e.id}</td>
                   <td className="px-4 py-3">{e.minutes}</td>
+                  <td className="px-4 py-3">{e.ticket_id ? `#${e.ticket_id} ${tickets.find((t) => t.id === e.ticket_id)?.title || ""}` : "—"}</td>
                   <td className="px-4 py-3">{e.notes}</td>
                   <td className="px-4 py-3">{e.billable ? "yes" : "no"}</td>
                   <td className="px-4 py-3 text-xs text-slate-500">{fmtWhen(e.created_at)}</td>
