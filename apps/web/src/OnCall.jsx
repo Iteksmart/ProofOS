@@ -25,7 +25,7 @@ export default function OnCallPanel({ api, canWrite }) {
   return (
     <section className="card ops-section" aria-label="On-call schedule">
       <h2 className="ops-section-title">On-call schedule</h2>
-      <p className="ops-muted">Whoever is on call is emailed when an alert is escalated (set the minutes above; 0 means nothing is sent).</p>
+      <p className="ops-muted">Whoever is on call is emailed when an alert is escalated, and gets a push notification if they switched notifications on from the Alerts screen on their phone (set the minutes above; 0 means nothing is sent).</p>
       {data && (data.shifts.length ? <ul className="oncall-list">{data.shifts.slice(0, 10).map((s) => <li key={s.id}>
         <span><strong>{s.email}</strong>{s.active ? " · on call now" : ""}<small>{when(s.starts_at)} – {when(s.ends_at)}</small></span>
         {canWrite && <button type="button" className="ops-link" onClick={() => remove(s)}>Remove</button>}

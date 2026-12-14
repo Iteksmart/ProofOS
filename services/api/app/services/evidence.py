@@ -200,6 +200,19 @@ def pdf(data: dict, verify_base: str) -> bytes:
     )
     story.append(Spacer(1, 12))
 
+    newest_receipts = data.get("receipts")
+    if newest_receipts != "No data" and newest_receipts:
+        qr_url = f"{verify_base}/verify/{newest_receipts[0].get('id', '')}"
+        qr = QrCodeWidget(qr_url)
+        x0, y0, x1, y1 = qr.getBounds()
+        drawing = Drawing(96, 96, transform=[96 / (x1 - x0), 0, 0, 96 / (y1 - y0), 0, 0])
+        drawing.add(qr)
+        drawing.hAlign = "LEFT"
+        story.append(Paragraph(_esc("Scan to check the newest signed receipt. If anyone edits history, verification fails."), styles["Normal"]))
+        story.append(drawing)
+        story.append(Paragraph(f'<link href="{_esc(qr_url)}">{_esc(qr_url)}</link>', styles["Normal"]))
+        story.append(Spacer(1, 12))
+
     def _section(title: str) -> None:
         story.append(Paragraph(_esc(title), styles["Heading2"]))
         story.append(Spacer(1, 4))
@@ -325,22 +338,6 @@ def pdf(data: dict, verify_base: str) -> bytes:
         table.setStyle(_table_style)
         story.append(table)
 
-        # QR code for the newest receipt.
-        newest = receipts[0]
-        newest_id = str(newest.get("id", ""))
-        qr_url = f"{verify_base}/verify/{newest_id}"
-        qr = QrCodeWidget(qr_url)
-        x0, y0, x1, y1 = qr.getBounds()
-        drawing = Drawing(96, 96, transform=[96 / (x1 - x0), 0, 0, 96 / (y1 - y0), 0, 0])
-        drawing.add(qr)
-        story.append(Spacer(1, 10))
-        story.append(
-            Paragraph(
-                _esc("QR code for newest receipt verification URL:"),
-                styles["Normal"],
-            )
-        )
-        story.append(drawing)
     story.append(Spacer(1, 16))
 
     story.append(

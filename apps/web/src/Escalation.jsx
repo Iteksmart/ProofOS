@@ -14,7 +14,7 @@ export default function EscalationPanel({ api, canWrite }) {
   return (
     <section className="card ops-section" aria-label="Alert escalation">
       <h2 className="ops-section-title">Alert escalation</h2>
-      <p className="ops-muted">An alert nobody acknowledges is sent once more, to your Slack, Teams or PagerDuty connectors and to one person on your team. 0 minutes turns it off.</p>
+      <p className="ops-muted">An alert nobody acknowledges is sent once more, to your Slack, Teams or PagerDuty connectors, by email to one person on your team, and as a push notification to phones that switched notifications on. 0 minutes turns it off.</p>
       {form && <form className="inline-fields" onSubmit={save}>
         <label>Minutes without acknowledgement<input type="number" min="0" max="1440" value={form.after_minutes} onChange={(e) => setForm({ ...form, after_minutes: e.target.value })} /></label>
         <label>Also email (a user in this workspace)<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>

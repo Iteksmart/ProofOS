@@ -355,6 +355,8 @@ export function PlanPanel({ api, canWrite }) {
       </div>
       {limit && <div className="setup-progress" role="progressbar" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={current.endpoints}><i style={{ width: `${Math.min(100, (current.endpoints / limit) * 100)}%` }} /></div>}
       {note && <p className="ops-note" role="status">{note}</p>}
+      {current.trial?.available && <div className="ops-note"><p>Try Professional free for {current.trial.days} days: customers, billing, quotes and remote access. Once per workspace, no card, ends by itself.</p><button type="button" className="ops-button primary" onClick={async () => { if (!await askConfirm(`Start the free ${current.trial.days}-day Professional trial? It can be used only once.`)) return; try { await api("/v1/plans/trial", { method: "POST" }); window.location.reload(); } catch (e) { setNote(e.message); } }}>Start free trial</button></div>}
+      {current.trial?.active && <p className="ops-note" role="status">Professional trial until {new Date(current.trial.ends_at).toLocaleDateString()}.</p>}
       <div className="plan-grid">{catalogue.plans.map((p, i) => <article key={p.key} className={`plan-card ${p.key === current.plan ? "current" : ""}`} aria-label={`${p.name} plan`}>
         <h3>{p.name}</h3>
         <p className="plan-price">{p.price ? <><strong>{usd(p.price)}</strong> per endpoint / month</> : <strong>Free</strong>}</p>
