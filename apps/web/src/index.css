@@ -1177,3 +1177,9 @@ section[aria-label="Monitors"] > * + * { margin-top: 14px; }
 .setup-guide > .ops-link { margin-top: 8px; }
 /* Phones have Vybe in the bottom bar, so the floating button would only cover the page. */
 @media (max-width: 767px) { .vybe-fab-wrap { display: none; } }
+
+.oncall-list { display: grid; gap: 8px; margin: 10px 0; }
+.oncall-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.oncall-list small { display: block; color: var(--tx-dim); }
+.inline-fields select.oncall-people { height: auto; min-width: 230px; padding: 4px 8px; }
+.quote-form { display: grid; gap: 12px; margin-top: 16px; }

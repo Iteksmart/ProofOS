@@ -176,3 +176,28 @@ def prune(db: Session) -> int:
     n = db.query(SecurityEvent).filter(SecurityEvent.created_at < _now() - dt.timedelta(days=RETENTION_DAYS)).delete(synchronize_session=False)
     db.commit()
     return n
+
+
+PLAIN = {
+    "office_spawned_shell": "A document opened a command window. This is a common way malware starts.",
+    "script_host_from_risky_location": "A scripting tool ran from a folder where downloads and temporary files land.",
+    "new_program_from_risky_location": "A program not seen before ran from a downloads or temporary folder.",
+    "rarely_used_admin_tool": "An admin tool ran that this computer does not normally use.",
+    "risky_program_new_internet_connection": "A program from a risky folder connected to a new place on the internet.",
+    "shell_tool_new_internet_connection": "A command tool connected to a new place on the internet.",
+    "backdoor_style_listener": "Something started waiting for incoming connections in a way backdoors do.",
+    "new_exposed_listener": "A program started accepting connections from the network.",
+    "new_local_admin": "Someone was added as an administrator on this computer.",
+    "admin_removed": "An administrator was removed from this computer.",
+    "critical_file_changed": "A file that controls how this computer works was changed.",
+    "watched_file_changed": "A watched file was changed.",
+    "brute_force_logins": "Many failed sign-ins in a short time. Someone may be guessing passwords.",
+    "repeated_failed_logins": "Several failed sign-ins.",
+    "agent_stopped_uncleanly": "The ProofOS agent stopped unexpectedly.",
+    "agent_tampered": "The ProofOS agent's own files were changed.",
+}
+
+
+def plain(rules: str) -> str:
+    """One everyday sentence per rule that matched."""
+    return " ".join(PLAIN[r] for r in (rules or "").split(",") if r in PLAIN)

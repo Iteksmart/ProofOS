@@ -158,3 +158,10 @@ def approvals(payload: ApprovalIn, db: Session = Depends(get_db), user=Depends(g
 @router.get("/compliance")
 def get_compliance(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return patching.compliance(db, user.org_id)
+
+
+@router.get("/success")
+def get_success(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.services.patch_stats import success_rates
+
+    return success_rates(db, user.org_id)

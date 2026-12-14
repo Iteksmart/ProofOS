@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
-from app.models.models import Contact, Customer, Invoice, PortalLink, Ticket, TicketComment
+from app.models.models import Contact, Customer, Invoice, Org, PortalLink, Quote, Ticket, TicketComment
 from app.services import password_reset
 
 router = APIRouter()
@@ -173,10 +173,14 @@ def me(link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)
     customer = db.get(Customer, link.customer_id)
     tickets = db.query(Ticket).filter(Ticket.org_id == link.org_id, Ticket.customer_id == link.customer_id).order_by(Ticket.id.desc()).limit(200).all()
     invoices = db.query(Invoice).filter(Invoice.org_id == link.org_id, Invoice.customer_id == link.customer_id).order_by(Invoice.period.desc()).limit(36).all()
-    return {"customer": {"id": customer.id, "name": customer.name}, "contact_email": link.contact_email, "expires_at": _aware(link.expires_at),
+    org = db.get(Org, link.org_id)
+    quotes = db.query(Quote).filter(Quote.org_id == link.org_id, Quote.customer_id == link.customer_id, Quote.status != "withdrawn").order_by(Quote.id.desc()).limit(36).all()
+    return {"payment": {"link": org.payment_link, "instructions": org.payment_instructions},
+        "quotes": [{"id": q.id, "title": q.title, "total": q.total, "lines": json.loads(q.lines or "[]"), "status": q.status} for q in quotes],
+        "customer": {"id": customer.id, "name": customer.name}, "contact_email": link.contact_email, "expires_at": _aware(link.expires_at),
         "tickets": [_ticket_out(t) for t in tickets],
         "invoices": [{"id": i.id, "period": i.period, "total": i.total, "lines": json.loads(i.lines or "[]"), "proof_id": i.proof_id,
-            "created_at": i.created_at} for i in invoices]}
+            "created_at": i.created_at, "paid_at": i.paid_at} for i in invoices]}
 
 
 @router.get("/tickets/{ticket_id}")
@@ -214,3 +218,22 @@ def comment(ticket_id: int, payload: PortalCommentIn, link: PortalLink = Depends
     emit(db, "ticket.comment", {"ticket_id": t.id, "comment_id": c.id, "public": True, "via": "portal"}, _actor(link),
         {"org_id": link.org_id, "ticket_id": t.id}, {"reason": "customer reply in portal"})
     return {"id": c.id, "author": c.author, "body": c.body, "created_at": c.created_at}
+
+
+class PortalQuoteDecision(BaseModel):
+    accept: bool
+
+
+@router.post("/quotes/{quote_id}/decision")
+def decide_quote(quote_id: int, payload: PortalQuoteDecision, link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)):
+    q = db.query(Quote).filter(Quote.id == quote_id, Quote.org_id == link.org_id, Quote.customer_id == link.customer_id,
+                               Quote.status != "withdrawn").with_for_update().first()
+    if not q:
+        raise HTTPException(status_code=404, detail="quote not found")
+    if q.status != "sent":
+        raise HTTPException(status_code=409, detail=f"this quote was already {q.status}")
+    q.status = "accepted" if payload.accept else "declined"
+    q.decided_at, q.decided_by = dt.datetime.now(dt.timezone.utc), link.contact_email
+    db.commit()
+    emit(db, f"billing.quote.{q.status}", {"quote_id": q.id, "total": q.total}, _actor(link), {"org_id": link.org_id}, {"reason": "customer decision in portal"})
+    return {"id": q.id, "status": q.status}

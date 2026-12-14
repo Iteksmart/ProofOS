@@ -81,7 +81,7 @@ def _inc_out(db: Session, i: SecurityIncident, full: bool = False) -> dict:
            "hostname": dev.hostname if dev else "", "device_type": dev.device_type if dev else "", "rules": json.loads(i.rules), "analysis": i.analysis,
            "analysis_engine": i.analysis_engine, "created_at": secdetect.aware(i.created_at), "last_event_at": secdetect.aware(i.last_event_at)}
     if full:
-        out["events"] = [{"id": e.id, "kind": e.kind, "summary": e.summary, "severity": e.severity, "rule": e.rule, "data": json.loads(e.data or "{}"),
+        out["events"] = [{"id": e.id, "kind": e.kind, "summary": e.summary, "severity": e.severity, "rule": e.rule, "plain": secdetect.plain(e.rule), "data": json.loads(e.data or "{}"),
                           "at": secdetect.aware(e.created_at)} for e in db.query(SecurityEvent).filter(SecurityEvent.incident_id == i.id).order_by(SecurityEvent.id).limit(200)]
         out["responses"] = [_resp_out(r) for r in db.query(SecurityResponse).filter(SecurityResponse.incident_id == i.id).order_by(SecurityResponse.id)]
     return out

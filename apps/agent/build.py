@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import importlib.util
 import io
+import os
 import pathlib
 import shutil
 import subprocess
@@ -69,6 +70,27 @@ def main() -> None:
             print(f"published the one-file agent {version}; rebuild the api container to serve it")
 
 
+def sign_binary(program: pathlib.Path) -> bool:
+    """Authenticode-sign the Windows program when a certificate is configured.
+
+    Set PROOFOS_SIGN_THUMBPRINT to the SHA-1 thumbprint of a code-signing certificate in the
+    Windows certificate store (hardware tokens and cloud signing services appear there too).
+    PROOFOS_SIGN_TIMESTAMP_URL and PROOFOS_SIGNTOOL override the defaults.
+    """
+    thumbprint = os.environ.get("PROOFOS_SIGN_THUMBPRINT", "").replace(" ", "")
+    if not thumbprint:
+        print("note: PROOFOS_SIGN_THUMBPRINT is not set, so this build is unsigned")
+        return False
+    tool = os.environ.get("PROOFOS_SIGNTOOL") or shutil.which("signtool")
+    if not tool:
+        raise SystemExit("signtool was not found; install the Windows SDK or set PROOFOS_SIGNTOOL")
+    stamp = os.environ.get("PROOFOS_SIGN_TIMESTAMP_URL", "http://timestamp.digicert.com")
+    subprocess.run([tool, "sign", "/sha1", thumbprint, "/fd", "SHA256", "/tr", stamp, "/td", "SHA256", str(program)], check=True)
+    subprocess.run([tool, "verify", "/pa", str(program)], check=True)
+    print(f"signed and verified {program.name}")
+    return True
+
+
 def build_binary() -> pathlib.Path:
     """One file that needs no Python on the endpoint. Unsigned, and it does not update itself."""
     missing = [m for m in ("PyInstaller", "httpx", "psutil", "websockets", "cryptography") if importlib.util.find_spec(m) is None]
@@ -84,6 +106,7 @@ def build_binary() -> pathlib.Path:
                         "--distpath", str(HERE / "dist"), "--workpath", work, "--specpath", work, "--paths", str(HERE),
                         "--collect-submodules", "proofos_agent", *ssh, str(entry)], check=True, cwd=work)
     target = HERE / "dist" / ("proofos-agent.exe" if sys.platform.startswith("win") else "proofos-agent")
+    sign_binary(target)
     print(f"built {target}\nsha256 {hashlib.sha256(target.read_bytes()).hexdigest()}")
     return target
 

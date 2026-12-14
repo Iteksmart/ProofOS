@@ -50,6 +50,8 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [confirmAction, setConfirmAction] = useState(null);
+  const [success, setSuccess] = useState([]);
+  useEffect(() => { api("/v1/patching/success").then((r) => setSuccess(Array.isArray(r) ? r : [])).catch(() => {}); }, [patches]);
 
   async function load() {
     try {
@@ -83,6 +85,12 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
 
   return (
     <div className="ops-section-stack">
+      {success.length > 0 && <section className="card ops-report-card" aria-label="Patch success by client">
+        <h2>Patch success by client</h2>
+        <p>Installed against failed, over all recorded patches.</p>
+        <table className="ops-table"><thead><tr><th>Client</th><th>Installed</th><th>Failed</th><th>Waiting</th><th>Success</th></tr></thead>
+          <tbody>{success.map((r) => <tr key={r.customer}><td>{r.customer}</td><td>{r.installed}</td><td>{r.failed}</td><td>{r.pending}</td><td>{r.success_percent == null ? "No data" : `${r.success_percent}%`}</td></tr>)}</tbody></table>
+      </section>}
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
       {activeScans.length > 0 && <p className="ops-note" role="status">{activeScans.map((d) => `${d.hostname} · scan #${d.scan_run_id} ${d.scan_state}`).join(". ")}. Results refresh automatically.</p>}
       {previousScans.length > 0 && <p className="ops-note">Fresh scan required after a boot or enrollment change for {previousScans.map((d) => d.hostname).join(", ")}. Previous findings and installation records are shown for reference.</p>}

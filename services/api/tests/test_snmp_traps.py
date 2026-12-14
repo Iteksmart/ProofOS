@@ -30,7 +30,7 @@ def test_link_down_raises_and_link_up_clears(auth_client):
 def test_restart_and_unknown_traps_and_collector_isolation(auth_client):
     c, org_id, _ = auth_client
     col, agent = _collector(c, org_id)
-    other, other_agent = _collector(c, org_id)
+    other, other_agent = _collector(c, org_id, "collector-02")  # one name per device
     nd = _add(c, col, ["10.9.0.3"])[0]
     c.post(f"/v1/agent/network-traps?device_id={col['id']}", headers=agent,
            json={"events": [{"nd_id": nd["id"], "trap_oid": "1.3.6.1.6.3.1.1.5.1", "binds": {}}, {"nd_id": nd["id"], "trap_oid": "1.3.6.1.4.1.9.9.9", "binds": {}}]})

@@ -113,7 +113,17 @@ export function ProofPage({ api, apiBase, authToken, canWrite, proofs }) {
         <button className="ops-button" onClick={() => loadSummary(true)} disabled={busy}>
           {busy ? "Verifying…" : "Verify chain"}
         </button>
+        <button className="ops-button primary" onClick={async () => {
+          setError("");
+          try {
+            const r = await fetch(`${apiBase}/v1/proof/evidence?days=90`, { headers: { Authorization: `Bearer ${authToken}` } });
+            if (!r.ok) throw new Error(`Report failed (${r.status})`);
+            const url = URL.createObjectURL(await r.blob());
+            const a = document.createElement("a"); a.href = url; a.download = "proofos-evidence-report.pdf"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+          } catch (e) { setError(e.message); }
+        }}>Insurance evidence PDF</button>
       </PageHead>
+      <p className="ops-muted">If anyone edits history, verification fails.</p>
 
       {error && <p role="alert">{error}</p>}
       {chainError && <p className="ops-note" role="alert">{chainError}</p>}

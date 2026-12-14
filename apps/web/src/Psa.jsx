@@ -2,6 +2,7 @@ import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { PortalLinks } from "./Assurance";
+import { Automation, PaymentSettings, Quotes } from "./Quotes.jsx";
 
 const money = (v) => (v == null ? "—" : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(v));
 const contractLabel = (c) => !c ? "No contract" : c.kind === "hourly" ? `Hourly · ${money(c.hourly_rate)}/h` : c.kind === "retainer" ? `Retainer · ${money(c.monthly_fee)}/mo, ${c.included_hours} h included` : `Fixed · ${money(c.monthly_fee)}/mo`;
@@ -150,9 +151,12 @@ export function BillingPage({ api, apiBase, canWrite }) {
         </section>)}</div> : <Empty title="No customers to bill">Add customers and contracts in Customers, then log billable time on their tickets.</Empty>}
       </>}
       <h2 className="ops-section-title">Issued invoices</h2>
-      {invoices.length ? <DataTable columns={["Invoice", "Customer", "Period", "Total", "Integrity", ""]}>
-        {invoices.map((i) => <tr key={i.id}><td><strong>#{i.id}</strong><small>{new Date(i.created_at).toLocaleDateString()}</small></td><td>{i.customer}</td><td>{i.period}</td><td><strong>{money(i.total)}</strong></td><td><Status tone={i.verified ? "good" : "bad"}>{i.verified ? "Matches signed record" : "Altered after issue"}</Status></td><td><button className="ops-link" onClick={() => download(i.id, `proofos-invoice-${i.id}-${i.period}.csv`)}>Download CSV</button></td></tr>)}
+      {invoices.length ? <DataTable columns={["Invoice", "Customer", "Period", "Total", "Payment", "Integrity", ""]}>
+        {invoices.map((i) => <tr key={i.id}><td><strong>#{i.id}</strong><small>{new Date(i.created_at).toLocaleDateString()}</small></td><td>{i.customer}</td><td>{i.period}</td><td><strong>{money(i.total)}</strong></td><td>{i.paid_at ? <Status tone="good">Paid</Status> : <Status>Unpaid</Status>}{i.paid_note && <small>{i.paid_note}</small>}{canWrite && <button className="ops-link" onClick={async () => { if (!await askConfirm(i.paid_at ? `Mark invoice #${i.id} as unpaid?` : `Mark invoice #${i.id} (${money(i.total)}) as paid? This only records it; no money is moved.`)) return; setError(""); try { await api(`/v1/billing/invoices/${i.id}/paid`, { method: "POST", body: JSON.stringify({ paid: !i.paid_at }) }); load(); } catch (e) { setError(e.message); } }}>{i.paid_at ? "Mark unpaid" : "Mark paid"}</button>}</td><td><Status tone={i.verified ? "good" : "bad"}>{i.verified ? "Matches signed record" : "Altered after issue"}</Status></td><td><button className="ops-link" onClick={() => download(i.id, `proofos-invoice-${i.id}-${i.period}.csv`)}>Download CSV</button></td></tr>)}
       </DataTable> : <p className="ops-muted">No invoices issued yet.</p>}
+      <Quotes api={api} canWrite={canWrite} />
+      <PaymentSettings api={api} />
+      <Automation api={api} />
     </div>
   );
 }

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Alert, Device, MonitorCheck, Org, User
+from app.models.models import Alert, Device, MonitorCheck, OnCallShift, Org, User
 from app.schemas.schemas import AlertOut, CheckCreate, CheckOut
 from app.services.notifier import send_alert
 
@@ -208,6 +208,60 @@ def set_escalation(payload: EscalationIn, db: Session = Depends(get_db), user=De
     org.escalate_after_minutes, org.escalate_email = payload.after_minutes, email
     emit(db, "alert.escalation.set", {"after_minutes": payload.after_minutes, "email_set": bool(email)}, actor_of(user), {"org_id": org.id}, {"reason": "escalation settings"})
     return _escalation(org)
+
+
+class ShiftIn(BaseModel):
+    user_ids: list[int] = Field(min_length=1, max_length=20)  # in rotation order
+    starts_at: dt.datetime
+    ends_at: dt.datetime
+    weeks: int = Field(default=1, ge=1, le=26)  # repeat weekly, taking turns
+
+
+def _utc(value: dt.datetime) -> dt.datetime:
+    return value.replace(tzinfo=dt.timezone.utc) if value.tzinfo is None else value.astimezone(dt.timezone.utc)
+
+
+@router.get("/oncall")
+def list_oncall(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    now = dt.datetime.now(dt.timezone.utc)
+    people = {u.id: u.email for u in db.query(User).filter(User.org_id == user.org_id).order_by(User.email).all()}
+    rows = db.query(OnCallShift).filter(OnCallShift.org_id == user.org_id, OnCallShift.ends_at > now).order_by(OnCallShift.starts_at).limit(200).all()
+    shifts = [{"id": s.id, "user_id": s.user_id, "email": people.get(s.user_id, "removed user"), "starts_at": _utc(s.starts_at),
+               "ends_at": _utc(s.ends_at), "active": _utc(s.starts_at) <= now} for s in rows]
+    return {"people": [{"id": i, "email": e} for i, e in people.items()], "shifts": shifts}
+
+
+@router.post("/oncall", status_code=201)
+def add_oncall(payload: ShiftIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    start, end = _utc(payload.starts_at), _utc(payload.ends_at)
+    if end <= start:
+        raise HTTPException(status_code=422, detail="the shift must end after it starts")
+    if end - start > dt.timedelta(days=7):
+        raise HTTPException(status_code=422, detail="one shift can be at most 7 days")
+    found = db.query(User.id).filter(User.org_id == user.org_id, User.id.in_(payload.user_ids)).count()
+    if found != len(set(payload.user_ids)):
+        raise HTTPException(status_code=422, detail="everyone on call must belong to this workspace")
+    for week in range(payload.weeks):
+        offset = dt.timedelta(weeks=week)
+        db.add(OnCallShift(org_id=user.org_id, user_id=payload.user_ids[week % len(payload.user_ids)], starts_at=start + offset, ends_at=end + offset))
+    db.commit()
+    emit(db, "oncall.shifts.added", {"weeks": payload.weeks, "people": len(set(payload.user_ids))}, actor_of(user), {"org_id": user.org_id}, {"reason": "on-call schedule"})
+    return {"added": payload.weeks}
+
+
+@router.delete("/oncall/{shift_id}")
+def delete_oncall(shift_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    shift = db.query(OnCallShift).filter(OnCallShift.id == shift_id, OnCallShift.org_id == user.org_id).first()
+    if not shift:
+        raise HTTPException(status_code=404, detail="shift not found")
+    db.delete(shift)
+    db.commit()
+    emit(db, "oncall.shift.removed", {"shift_id": shift_id}, actor_of(user), {"org_id": user.org_id}, {"reason": "on-call schedule"})
+    return {"removed": True}
 
 
 @router.post("/alerts/{alert_id}/unack")

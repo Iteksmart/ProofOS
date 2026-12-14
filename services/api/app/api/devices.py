@@ -9,6 +9,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -224,6 +225,9 @@ def create_device(payload: DeviceCreate, db: Session = Depends(get_db), user=Dep
 
         if not db.query(Customer).filter(Customer.id == payload.customer_id, Customer.org_id == payload.org_id).first():
             raise HTTPException(status_code=404, detail="customer not found in organization")
+    if db.query(Device.id).filter(Device.org_id == payload.org_id, func.lower(Device.hostname) == payload.hostname.strip().lower(),
+                                  Device.customer_id == payload.customer_id if payload.customer_id is not None else Device.customer_id.is_(None)).first():
+        raise HTTPException(status_code=409, detail="a device with this name is already registered for this client")
     secret = _secrets.token_urlsafe(24)
     dev = Device(
         org_id=payload.org_id,

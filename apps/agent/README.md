@@ -62,3 +62,10 @@ it runs the agent in the foreground and pins the server key on first contact.
   your code-signing certificates. Today the agent needs Python 3.10+ on the
   endpoint, or a PyInstaller build.
 - Interactive remote shell or desktop (the console runs discrete commands).
+
+## Signing the Windows program
+
+`python apps/agent/build.py --publish-binary` signs `proofos-agent.exe` when `PROOFOS_SIGN_THUMBPRINT` holds the
+thumbprint of a code-signing certificate in the Windows certificate store, and stops if signing or verification
+fails. Without it the program is built unsigned and Windows SmartScreen warns people who run it. The certificate
+has to be bought from a certificate authority or a signing service, which checks who you are first.

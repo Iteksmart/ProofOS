@@ -297,6 +297,11 @@ export function PortalApp({ apiBase }) {
     return data;
   }
   async function load() { try { setMe(await call("/v1/portal/me")); } catch (e) { setError(e.message); } }
+  async function decide(q, accept) {
+    if (!await askConfirm(`${accept ? "Accept" : "Decline"} the quote "${q.title}" for ${money(q.total)}?`)) return;
+    setError("");
+    try { await call(`/v1/portal/quotes/${q.id}/decision`, { method: "POST", body: JSON.stringify({ accept }) }); await load(); } catch (e) { setError(e.message); }
+  }
   async function openTicket(id) { try { setOpen(await call(`/v1/portal/tickets/${id}`)); } catch (e) { setError(e.message); } }
   useEffect(() => {
     // Drop the token from the address bar so it is not left in history or shoulder-surfed.
@@ -336,7 +341,9 @@ export function PortalApp({ apiBase }) {
       </div>
       <section className="card ops-section" aria-label="Invoices">
         <h2>Invoices</h2>
-        {me.invoices.length ? <DataTable columns={["Period", "Total", "Lines", "Signed record"]}>{me.invoices.map((i) => <tr key={i.id}><td>{i.period}</td><td>{money(i.total)}</td><td><small>{i.lines.map((l) => l.description).filter(Boolean).slice(0, 3).join(" · ")}</small></td><td className="font-mono text-xs">{i.proof_id ? `${i.proof_id.slice(0, 12)}…` : "—"}</td></tr>)}</DataTable> : <p className="ops-muted">No invoices issued yet.</p>}
+        {me.invoices.length ? <DataTable columns={["Period", "Total", "Lines", "Payment", "Signed record"]}>{me.invoices.map((i) => <tr key={i.id}><td>{i.period}</td><td>{money(i.total)}</td><td><small>{i.lines.map((l) => l.description).filter(Boolean).slice(0, 3).join(" · ")}</small></td><td>{i.paid_at ? "Paid" : me.payment?.link ? <a className="ops-link" href={me.payment.link} target="_blank" rel="noopener noreferrer">Pay</a> : "Unpaid"}</td><td className="font-mono text-xs">{i.proof_id ? `${i.proof_id.slice(0, 12)}…` : "—"}</td></tr>)}</DataTable> : <p className="ops-muted">No invoices issued yet.</p>}
+        {me.payment?.instructions && me.invoices.some((i) => !i.paid_at) && <p className="ops-muted">How to pay: {me.payment.instructions}</p>}
+        {me.quotes?.length > 0 && <><h2 className="ops-section-title">Quotes</h2><DataTable columns={["Quote", "Items", "Total", ""]}>{me.quotes.map((q) => <tr key={q.id}><td>{q.title}</td><td><small>{q.lines.map((l) => `${l.quantity} × ${l.description}`).join(" · ")}</small></td><td>{money(q.total)}</td><td>{q.status === "sent" ? <><button className="ops-button primary" onClick={() => decide(q, true)}>Accept</button> <button className="ops-button" onClick={() => decide(q, false)}>Decline</button></> : q.status}</td></tr>)}</DataTable></>}
       </section>
     </main>
   );

@@ -234,6 +234,9 @@ async def _monitor_loop() -> None:
                 from app.services import escalation
 
                 escalation.sweep(db)  # alerts nobody acknowledged are sent again
+                from app.services import billing_jobs
+
+                billing_jobs.sweep(db)  # monthly invoices and overdue reminders, for workspaces that asked
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
                 log.warning("rollout sweep failed: %s", exc)

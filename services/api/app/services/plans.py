@@ -99,8 +99,25 @@ def org_plan(db, org_id: int) -> str:
     if org.license_expires_at is not None:
         expires = org.license_expires_at if org.license_expires_at.tzinfo else org.license_expires_at.replace(tzinfo=dt.timezone.utc)
         if expires < dt.datetime.now(dt.timezone.utc):
-            return "community"  # an expired license keeps the free tier, not the paid one
-    return org.plan if org.plan in PLANS else default_plan()
+            return _with_trial(org, "community")  # an expired license keeps the free tier, not the paid one
+    return _with_trial(org, org.plan if org.plan in PLANS else default_plan())
+
+
+TRIAL_DAYS = 14
+TRIAL_PLAN = "professional"
+
+
+def trial_active(org) -> bool:
+    import datetime as dt
+
+    ends = org.trial_ends_at
+    if ends is None:
+        return False
+    return (ends if ends.tzinfo else ends.replace(tzinfo=dt.timezone.utc)) > dt.datetime.now(dt.timezone.utc)
+
+
+def _with_trial(org, plan: str) -> str:
+    return TRIAL_PLAN if trial_active(org) and ORDER.index(plan) < ORDER.index(TRIAL_PLAN) else plan
 
 
 def endpoint_limit(db, org_id: int) -> int | None:

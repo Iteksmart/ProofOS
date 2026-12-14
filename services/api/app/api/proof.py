@@ -245,3 +245,16 @@ def emit_proof(body: ProofEmitIn, db: Session = Depends(get_db), user=Depends(ge
         where,
         body.why,
     )
+
+
+@router.get("/evidence")
+def evidence_report(days: int = Query(90, ge=7, le=365), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """A one-file PDF for a cyber-insurance broker or auditor, with links anyone can check."""
+    if user.role not in {"admin", "manager", "auditor"}:
+        raise HTTPException(status_code=403, detail="admin, manager and auditor only")
+    from app.core.config import get_settings
+    from app.services import evidence
+
+    content = evidence.pdf(evidence.build(db, user.org_id, days), get_settings().web_url.rstrip("/"))
+    return Response(content=content, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="proofos-evidence-report.pdf"', "Cache-Control": "no-store"})

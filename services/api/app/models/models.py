@@ -33,6 +33,12 @@ class Org(Base):
     escalate_after_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = off
     escalate_email: Mapped[str] = mapped_column(String(255), default="", server_default="")
     escalate_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payment_link: Mapped[str] = mapped_column(String(500), default="", server_default="")  # the workspace's own payment page for its clients
+    payment_instructions: Mapped[str] = mapped_column(String(1000), default="", server_default="")
+    auto_invoice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    reminder_after_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = no reminders
+    prorate_devices: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    trial_ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set once
 
 
 class User(Base):
@@ -1004,6 +1010,37 @@ class Invoice(Base):
     total: Mapped[float] = mapped_column(Float, default=0.0)
     proof_id: Mapped[str] = mapped_column(String(32), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    paid_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_note: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    reminders_sent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_reminder_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Quote(Base):
+    """Priced work offered to a client, who accepts or declines it in their portal."""
+
+    __tablename__ = "quotes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    lines: Mapped[str] = mapped_column(Text, default="[]")
+    total: Mapped[float] = mapped_column(Float, default=0.0)
+    status: Mapped[str] = mapped_column(String(20), default="sent")  # sent | accepted | declined | withdrawn
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+
+
+class OnCallShift(Base):
+    """Who is on call between two times. Escalation emails that person."""
+
+    __tablename__ = "oncall_shifts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ProofAnchor(Base):

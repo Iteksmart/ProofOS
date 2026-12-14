@@ -47,6 +47,8 @@ def current(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return {"plan": plan, "name": info["name"], "endpoints": endpoints, "endpoint_limit": plans.endpoint_limit(db, user.org_id),
             "quote": plans.quote(plan, endpoints), "can_change": _platform_admin(user),
             "can_pay": licensing.stripe_configured() and user.role in {"admin", "manager"},
+            "trial": {"active": plans.trial_active(org), "ends_at": org.trial_ends_at, "days": plans.TRIAL_DAYS,
+                      "available": org.trial_ends_at is None and user.role == "admin" and plans.ORDER.index(plan) < plans.ORDER.index(plans.TRIAL_PLAN)},
             "billing_status": org.billing_status or None, "license_key": org.license_key or None,
             "license_expires_at": org.license_expires_at,
             "features": {f: plans.includes(plan, f) for f in plans.FEATURES}}
@@ -66,6 +68,22 @@ def change(payload: PlanChange, db: Session = Depends(get_db), user=Depends(get_
     org.plan = payload.plan
     db.commit()
     emit(db, "plan.changed", {"from": before, "to": payload.plan}, actor_of(user), {"org_id": org.id}, {"reason": payload.reason})
+    return current(db, user)
+
+
+@router.post("/trial")
+def start_trial(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Professional free for 14 days, once per workspace, no card."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="only an admin can start the trial")
+    org = db.query(Org).filter(Org.id == user.org_id).with_for_update().first()
+    if org.trial_ends_at is not None:
+        raise HTTPException(status_code=409, detail="this workspace has already used its trial")
+    if plans.ORDER.index(plans.org_plan(db, org.id)) >= plans.ORDER.index(plans.TRIAL_PLAN):
+        raise HTTPException(status_code=409, detail="your plan already includes Professional")
+    org.trial_ends_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=plans.TRIAL_DAYS)
+    db.commit()
+    emit(db, "plan.trial.started", {"plan": plans.TRIAL_PLAN, "days": plans.TRIAL_DAYS}, actor_of(user), {"org_id": org.id}, {"reason": "self-serve trial"})
     return current(db, user)
 
 
