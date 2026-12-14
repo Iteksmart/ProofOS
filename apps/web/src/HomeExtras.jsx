@@ -29,6 +29,15 @@ export default function HomeExtras({ api, apiBase, canWrite }) {
   }
   const forecast = summary?.forecast;
   const [link, setLink] = useState("");
+  const [shown, setShown] = useState(false);
+  async function copyLink(made) {
+    try {
+      const r = made || await api("/v1/home/help-link");
+      const full = `${window.location.origin}${r.path}`;
+      setLink(full);
+      try { await navigator.clipboard.writeText(full); setNote("Help link copied."); } catch { setShown(true); setNote("Select the link below and copy it."); }
+    } catch (e) { setNote(e.message); }
+  }
   const hours = Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>);
   async function setBedtime(d, patch) {
     const next = { start: d.start, end: d.end, ...patch };
@@ -58,8 +67,12 @@ export default function HomeExtras({ api, apiBase, canWrite }) {
       <section className="card ops-section" aria-label="Help button">
         <h2 className="ops-section-title">Help button for family</h2>
         <p className="ops-muted">A private page with one button, for a parent or child to bookmark. Pressing it alerts you. To look after a relative's computer elsewhere, add it above and install the agent on it.</p>
-        <button type="button" className="ops-button" onClick={async () => { if (summary?.help_link_on && !await askConfirm("Make a new link? The old one stops working.")) return; run(async () => { const r = await api("/v1/home/help-link", { method: "POST" }); setLink(`${window.location.origin}${r.path}`); }); }}>{summary?.help_link_on ? "Make a new help link" : "Make a help link"}</button>
-        {link && <p><input readOnly aria-label="Help link" value={link} onFocus={(e) => e.target.select()} style={{ width: "100%" }} /><small className="ops-muted">Copy it now; it is not shown again.</small></p>}
+        <div className="ops-head-actions">
+          {summary?.help_link_on && <button type="button" className="ops-button primary" onClick={() => copyLink()}>Copy help link</button>}
+          <button type="button" className="ops-button" onClick={async () => { if (summary?.help_link_on && !await askConfirm("Make a new link? The old one stops working.")) return; setShown(false); run(async () => { await copyLink(await api("/v1/home/help-link", { method: "POST" })); }); }}>{summary?.help_link_on ? "Make a new help link" : "Make a help link"}</button>
+        </div>
+        {link && <p><input readOnly aria-label="Help link" value={shown ? link : `${link.split("#")[0]}#••••••••`} onFocus={(e) => e.target.select()} style={{ width: "100%" }} />
+          <button type="button" className="ops-link" onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button></p>}
       </section>
       {summary?.ages?.length > 0 && <section className="card ops-section" aria-label="Device age">
         <h2 className="ops-section-title">When to replace</h2>

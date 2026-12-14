@@ -16,7 +16,7 @@ from app.core.security import actor_of, get_current_user
 from app.core.proof import emit
 from app.models.models import Alert, Device, EstateItem, Org
 from app.schemas.schemas import DeviceCreate
-from app.services import estate, home, lifecycle, plans
+from app.services import estate, home, lifecycle, plans, vault
 
 router = APIRouter()
 
@@ -215,10 +215,26 @@ def make_help_link(db: Session = Depends(get_db), user=Depends(get_current_user)
     """A private page for a family member with one button. Making a new link ends the old one."""
     _writer(user)
     token = secrets.token_urlsafe(32)
-    db.get(Org, user.org_id).help_token_sha256 = hashlib.sha256(token.encode()).hexdigest()
+    org = db.get(Org, user.org_id)
+    org.help_token_sha256 = hashlib.sha256(token.encode()).hexdigest()
+    org.help_token_enc = vault.encrypt(token)
     db.commit()
     emit(db, "home.help_link.created", {}, actor_of(user), {"org_id": user.org_id}, {"reason": "help button"})
     return {"path": f"/help#{token}"}  # the fragment is never sent in the address
+
+
+@router.get("/help-link")
+def read_help_link(response: Response, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The current link again, for the household admin. Links made before this was kept cannot be read back."""
+    _writer(user)
+    org = db.get(Org, user.org_id)
+    response.headers["Cache-Control"] = "no-store"
+    if not org.help_token_enc:
+        raise HTTPException(status_code=404, detail="make a new help link; the old one cannot be shown again")
+    try:
+        return {"path": f"/help#{vault.decrypt(org.help_token_enc)}"}
+    except Exception as exc:  # noqa: BLE001 - e.g. the encryption key changed
+        raise HTTPException(status_code=404, detail="make a new help link; the old one cannot be shown again") from exc
 
 
 class HelpIn(BaseModel):

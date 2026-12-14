@@ -101,6 +101,7 @@ def test_bedtime_help_button_and_new_apps(client):
     assert client.post("/v1/home/items", json={"title": "   "}).status_code == 422
     path = client.post("/v1/home/help-link").json()["path"]
     token = path.split("#")[1]
+    assert client.get("/v1/home/help-link").json()["path"] == path
     client.headers.pop("Authorization")
     assert client.post("/v1/home/help", json={"token": "x" * 30}).status_code == 401
     for _ in range(5):

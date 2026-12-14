@@ -46,6 +46,7 @@ class Org(Base):
     known_hosts: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # seen on the home network
     utc_offset_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # the household's local time
     help_token_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
+    help_token_enc: Mapped[str] = mapped_column(Text, default="", server_default="")  # so the family can copy it again
     emergency_contact: Mapped[str] = mapped_column(String(500), default="", server_default="")
     trial_ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set once
 
