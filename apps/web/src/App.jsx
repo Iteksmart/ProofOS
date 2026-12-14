@@ -228,6 +228,7 @@ export default function App() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
+  const [homeVersion, setHomeVersion] = useState(0);
   const [signupKind, setSignupKind] = useState("business");
   const [view, setView] = useState(() => {
     try { const m = new URLSearchParams(window.location.search).get("m"); return { alerts: "malerts", approvals: "mapprovals", vybe: "vybe" }[m] || viewFromPath(window.location.pathname); } catch { return "dash"; }
@@ -1354,8 +1355,8 @@ export default function App() {
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
         {(view === "dash" || view === "devices") && devicePhase === "ready" && <UsageBanner api={api} devices={devices} />}
         {view === "dash" && !isHome && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} />}
-        {view === "dash" && isHome && <HomeDashboard api={api} canWrite={canWrite} onNavigate={setView} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
-        {view === "dash" && isHome && <HomeExtras api={api} apiBase={API} canWrite={canWrite} />}
+        {view === "dash" && isHome && <HomeDashboard api={api} canWrite={canWrite} apiBase={API} onChanged={() => setHomeVersion((n) => n + 1)} />}
+        {view === "dash" && isHome && <HomeExtras key={homeVersion} api={api} apiBase={API} canWrite={canWrite} />}
         {view === "dash" && !isHome && (
           <>
             <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus" aria-busy={!workspaceReady}><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{overviewCount(openAlertCount + pendingApprovalCount + waitingPatches.length, "Alerts")}</strong><span>{workspaceReady ? `${openAlertCount} alert${openAlertCount === 1 ? "" : "s"}, ${pendingApprovalCount} approval${pendingApprovalCount === 1 ? "" : "s"} and ${waitingPatches.length} patch${waitingPatches.length === 1 ? "" : "es"} need your attention` : "items need your attention"}</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("patches")}><span>{waitingPatches.length} patch{waitingPatches.length === 1 ? "" : "es"} waiting</span></button><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{overviewCount(openAlertCount, "Alerts")} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{overviewCount(pendingApprovalCount)} <small>↗</small></strong></button></div></div></section>

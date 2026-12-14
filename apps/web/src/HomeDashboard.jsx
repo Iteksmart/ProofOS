@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
+import { AgentInstall } from './Rmm.jsx';
 
-export default function HomeDashboard({ api, canWrite, onOpenDevice, onNavigate }) {
+export default function HomeDashboard({ api, canWrite, apiBase, onChanged }) {
   const [summary, setSummary] = useState(null);
   const [discovered, setDiscovered] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -9,6 +10,7 @@ export default function HomeDashboard({ api, canWrite, onOpenDevice, onNavigate 
   const [addOs, setAddOs] = useState('Windows');
   const [addPerson, setAddPerson] = useState('');
   const [editPerson, setEditPerson] = useState({});
+  const [install, setInstall] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,11 +86,23 @@ export default function HomeDashboard({ api, canWrite, onOpenDevice, onNavigate 
     }
   };
 
+  // A fresh one-time command; only offered while the computer has no agent, so nothing connected is cut off.
+  const showInstall = async (id, name, os) => {
+    try {
+      const made = await api(`/v1/devices/${id}/rotate-secret`, { method: 'POST', body: '{}' });
+      setInstall({ id, hostname: name, os, device_secret: made.device_secret });
+      setSummary(await api('/v1/home/summary'));
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     try {
       const created = await api('/v1/home/devices', { method: 'POST', body: JSON.stringify({ name: addName, os: addOs, person: addPerson }) });
-      onOpenDevice(created.id);
+      await showInstall(created.id, addName, addOs);
+      onChanged?.();
       setAddName('');
       setAddOs('Windows');
       setAddPerson('');
@@ -120,6 +134,9 @@ export default function HomeDashboard({ api, canWrite, onOpenDevice, onNavigate 
                           {device.reasons.map((r, i) => <li key={i}>{r}</li>)}
                         </ul>
                       )}
+                      {canWrite && !device.installed && (
+                        <button type="button" className="ops-button" onClick={() => showInstall(device.id, device.name, device.os)}>Install ProofOS on {device.name}</button>
+                      )}
                       {canWrite ? (
                         <div className="inline-fields">
                           <input
@@ -141,6 +158,21 @@ export default function HomeDashboard({ api, canWrite, onOpenDevice, onNavigate 
           </div>
         </div>
       </div>
+
+      {install && (
+        <div className="card">
+          <div className="ops-section" role="region" aria-label="Install ProofOS">
+            <h2 className="ops-section-title">Install ProofOS on {install.hostname}</h2>
+            <ol>
+              <li>Copy the command below.</li>
+              <li>On {install.hostname}, open PowerShell (Windows) or Terminal (Mac, Linux) and paste it.</li>
+              <li>Say yes when it asks for administrator rights.</li>
+            </ol>
+            <AgentInstall key={install.device_secret} apiBase={apiBase} device={install} />
+            <button type="button" className="ops-link" onClick={async () => { setInstall(null); setSummary(await api('/v1/home/summary')); onChanged?.(); }}>Done</button>
+          </div>
+        </div>
+      )}
 
       <div className="card">
         <div className="ops-section">

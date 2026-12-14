@@ -148,7 +148,7 @@ def summary(db: Session, org_id: int, now: datetime | None = None) -> dict[str, 
                 "id": d.id,
                 "name": d.hostname,
                 "status": status,
-                "reasons": reasons,
+                "installed": bool(d.agent_version), "os": d.os, "reasons": reasons,
             }
         )
         if rank[status] > rank[entry["status"]]:
