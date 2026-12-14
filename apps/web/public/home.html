@@ -53,6 +53,8 @@ section { padding: 56px 0; border-top: 1px solid var(--line) }
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 24px }
 .plan { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; min-width: 0 }
 .plan.pick { border: 2px solid var(--accent) }
+.plan.home-plan { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px }
+.plan.home-plan > div:first-child { flex: 1; min-width: 240px }
 .plan .tag { font: 500 11px/1 var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: .1em; min-height: 12px }
 .plan h3 { font: 600 22px/1.2 var(--display); margin: 8px 0 2px }
 .price { font: 600 32px/1.1 var(--mono); margin: 10px 0 2px; font-variant-numeric: tabular-nums }
@@ -178,6 +180,8 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
       <div class="plan"><span class="tag">&nbsp;</span><h3>Assured</h3><div class="price">$7.50<small> /endpoint/mo</small></div><small class="fine">Prove everything</small>
         <ul><li>Everything in Professional</li><li>Logs, metrics, traces and dashboards</li><li>Compliance audits and reports</li><li>Independent timestamps</li><li>Single sign-on (SAML)</li><li>Priority support</li></ul>
         <a class="cta secondary" href="/app">Choose Assured</a></div>
+      <div class="plan home-plan"><div><span class="tag">For families</span><h3>ProofOS Home</h3><small class="fine">Free for up to 25 devices, no card. Family view, bedtime, help button, new-device alerts and family vault, for your household.</small></div>
+        <div class="price">$0</div><a class="cta secondary" href="/app">Start Home free</a></div>
     </div>
     <p class="terms">Paid plans have a $99 monthly minimum. Volume discounts: 10% from 500 endpoints, 20% from 2,000, 30% from 10,000. Pay yearly and get 12 months for the price of 10. Renewal price increases are capped at 5% a year. New business workspaces on the free plan can try Professional free for 14 days, no card. Upgrade from inside the app at any time; you are asked to upgrade when you add your 26th endpoint. On a paid plan you are never blocked: endpoints you add beyond your subscription are added to it automatically, prorated for the rest of the billing period.</p>
   </section>
