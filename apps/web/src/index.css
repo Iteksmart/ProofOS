@@ -1183,3 +1183,24 @@ section[aria-label="Monitors"] > * + * { margin-top: 14px; }
 .oncall-list small { display: block; color: var(--tx-dim); }
 .inline-fields select.oncall-people { height: auto; min-width: 230px; padding: 4px 8px; }
 .quote-form { display: grid; gap: 12px; margin-top: 16px; }
+
+.kind-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; border: 0; padding: 0; }
+.kind-choice legend { font-size: 12px; margin-bottom: 6px; }
+.kind-choice label { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px; cursor: pointer; }
+.kind-choice label.on { border-color: #6d5cf6; box-shadow: 0 0 0 1px #6d5cf6; }
+.kind-choice small { display: block; opacity: .75; font-size: 11px; }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.home-person { padding: 14px; border-left: 4px solid; }
+.home-person.home-good { border-left-color: #1f9d63; }
+.home-person.home-warn { border-left-color: #d18b00; }
+.home-person.home-bad { border-left-color: #d3405a; }
+.home-person .card { padding: 10px; margin-top: 8px; }
+.nav-more[hidden] { display: none; }
+.ops-page > h1 { font-size: 24px; font-weight: 700; }
+
+.help-page { max-width: 520px; margin: 0 auto; padding: 32px 20px; font-size: 18px; }
+.help-page h1 { font-size: 28px; font-weight: 700; margin-bottom: 12px; }
+.help-page form { display: grid; gap: 14px; margin: 18px 0; }
+.help-page label { display: grid; gap: 4px; }
+.help-page input { font-size: 18px; padding: 10px; border: 1px solid #8884; border-radius: 8px; background: transparent; color: inherit; }
+.help-page button { font-size: 20px; font-weight: 700; padding: 18px; border: 0; border-radius: 12px; background: #5b4bdb; color: #fff; cursor: pointer; }

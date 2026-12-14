@@ -32,7 +32,7 @@ from app.api import plans as plans_api
 from app.api import connectors
 from app.services import plans as plans_svc
 from app.api import access, dashboards, software, fleet, recovery, telemetry, topology
-from app.api import billing, customers, patching, thresholds
+from app.api import billing, customers, home, patching, thresholds
 from app.api import agent, agent_fleet, anchors, terminal, posture, portal, slos, vulnerabilities
 
 settings = get_settings()
@@ -237,6 +237,9 @@ async def _monitor_loop() -> None:
                 from app.services import billing_jobs
 
                 billing_jobs.sweep(db)  # monthly invoices and overdue reminders, for workspaces that asked
+                from app.services import home_jobs
+
+                home_jobs.sweep(db)  # households: new devices on the Wi-Fi and the weekly email
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
                 log.warning("rollout sweep failed: %s", exc)
@@ -494,6 +497,7 @@ app.include_router(recovery.router, prefix="/v1/recovery", tags=["recovery"])
 app.include_router(topology.router, prefix="/v1/topology", tags=["topology"])
 app.include_router(fleet.router, prefix="/v1/fleet", tags=["fleet"])
 app.include_router(patching.router, prefix="/v1/patching", tags=["patching"])
+app.include_router(home.router, prefix="/v1/home", tags=["home"])
 app.include_router(thresholds.router, prefix="/v1/thresholds", tags=["thresholds"])
 app.include_router(customers.router, prefix="/v1/customers", tags=["customers"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(billing.router, prefix="/v1/billing", tags=["billing"], dependencies=[Depends(plans_svc.gate("psa"))])

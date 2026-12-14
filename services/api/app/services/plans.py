@@ -120,11 +120,16 @@ def _with_trial(org, plan: str) -> str:
     return TRIAL_PLAN if trial_active(org) and ORDER.index(plan) < ORDER.index(TRIAL_PLAN) else plan
 
 
+HOME_FREE_DEVICES = 25
+
+
 def endpoint_limit(db, org_id: int) -> int | None:
     from app.models.models import Org
 
     org = db.get(Org, org_id)
     plan = org_plan(db, org_id)
+    if org and org.kind == "home" and plan == "community":
+        return HOME_FREE_DEVICES
     if PLANS[plan]["endpoint_limit"] is not None:
         return PLANS[plan]["endpoint_limit"]
     return org.licensed_endpoints if org and org.licensed_endpoints else None
@@ -145,6 +150,11 @@ def require_endpoint_capacity(db, org_id: int, adding: int = 1) -> None:
     limit = endpoint_limit(db, org_id)
     in_use = db.query(Device).filter(Device.org_id == org_id).count()
     if limit is not None and in_use + adding > limit:
+        from app.models.models import Org
+
+        org = db.get(Org, org_id)
+        if org and org.kind == "home":
+            raise HTTPException(status_code=402, detail=f"ProofOS Home is free for up to {limit} devices. For more, use a business workspace.")
         if PLANS[plan]["endpoint_limit"] is None and _grow_paid_subscription(db, org_id, plan, in_use + adding, limit):
             return
         if PLANS[plan]["endpoint_limit"] is not None:

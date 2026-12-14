@@ -2,6 +2,8 @@ import usePaging from "./usePaging.jsx";
 import PasswordInput from "./PasswordInput.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import EscalationPanel from "./Escalation.jsx";
+import HomeDashboard from "./HomeDashboard.jsx";
+import HomeExtras from "./HomeExtras.jsx";
 import OnCallPanel from "./OnCall.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
@@ -226,6 +228,7 @@ export default function App() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
+  const [signupKind, setSignupKind] = useState("business");
   const [view, setView] = useState(() => {
     try { const m = new URLSearchParams(window.location.search).get("m"); return { alerts: "malerts", approvals: "mapprovals", vybe: "vybe" }[m] || viewFromPath(window.location.pathname); } catch { return "dash"; }
   });
@@ -667,7 +670,7 @@ export default function App() {
       const response = await fetch(`${API}/v1/auth/bootstrap`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: workspaceName, email: workspaceAdmin.email.trim(), password: workspaceAdmin.password }),
+        body: JSON.stringify({ name: workspaceName, kind: signupKind, email: workspaceAdmin.email.trim(), password: workspaceAdmin.password }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.access_token) {
@@ -692,7 +695,7 @@ export default function App() {
     setErr(""); setAuthBusy(true);
     try {
       const response = await fetch(`${API}/v1/sso/google/signup`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ signup_token: googleSignup.token, workspace_name: googleSignup.name.trim() }) });
+        body: JSON.stringify({ signup_token: googleSignup.token, workspace_name: googleSignup.name.trim(), kind: signupKind }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.access_token) { setErr(errorText(result.detail, "Could not create the workspace. Try Continue with Google again.")); return; }
       setGoogleSignup(null);
@@ -1052,6 +1055,7 @@ export default function App() {
           <p className="ops-eyebrow">Welcome to ProofOS</p>
           <h2 id="gs-title">Create your workspace</h2>
           <p className="ops-muted">You signed in with Google as <strong>{googleSignup.email}</strong>. Name your workspace (usually your company or team) and you are in. You can invite your team afterwards.</p>
+          <fieldset className="kind-choice"><legend>Who is it for?</legend>{[["business", "Business", "An IT company or internal IT team"], ["home", "Home", "Your household and family devices"]].map(([value, title, hint]) => <label key={value} className={signupKind === value ? "on" : ""}><input type="radio" name="workspace-kind" value={value} checked={signupKind === value} onChange={() => setSignupKind(value)} /><span><strong>{title}</strong><small>{hint}</small></span></label>)}</fieldset>
           <label className="field"><span>Workspace name</span><input className="field-input" autoFocus required minLength={2} maxLength={120} value={googleSignup.name} placeholder="Acme IT"
             onChange={(e) => setGoogleSignup({ ...googleSignup, name: e.target.value })} /></label>
           {err && <p role="alert" className="text-rose-300 text-sm">{err}</p>}
@@ -1093,6 +1097,7 @@ export default function App() {
               <span className="shrink-0 rounded-lg bg-violet-600 hover:bg-violet-500 px-3 py-2 text-xs font-semibold text-white">Create workspace</span>
             </summary>
             <div className="mt-3">
+              <fieldset className="kind-choice"><legend>Who is it for?</legend>{[["business", "Business", "An IT company or internal IT team"], ["home", "Home", "Your household and family devices"]].map(([value, title, hint]) => <label key={value} className={signupKind === value ? "on" : ""}><input type="radio" name="workspace-kind" value={value} checked={signupKind === value} onChange={() => setSignupKind(value)} /><span><strong>{title}</strong><small>{hint}</small></span></label>)}</fieldset>
               <Field label="Workspace name"><input className={inputCls} value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="Your company name" minLength={2} maxLength={255} /></Field>
               <Field label="Administrator email"><input type="email" autoComplete="email" className={inputCls} value={workspaceAdmin.email} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, email: e.target.value })} placeholder="you@company.com" required /></Field>
               <Field label="Administrator password"><PasswordInput type="password" autoComplete="new-password" minLength={12} className={inputCls} value={workspaceAdmin.password} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, password: e.target.value })} placeholder="At least 12 characters" required /></Field>
@@ -1175,6 +1180,10 @@ export default function App() {
     ...(isOperator ? [["sales", "Sales"]] : []),
     ...(["admin", "manager", "auditor"].includes(tokenClaims(authToken).role) ? [["accessmap", "Access map"]] : []),
   ];
+  const isHome = plan?.kind === "home";
+  // A household sees a short, plain menu; the business tools are not offered to it.
+  const HOME_NAV = { dash: "Home", devices: "Devices", alerts: "Alerts", patches: "Updates", backups: "Backups", defence: "Protection", vybe: "Ask for help", proof: "What happened", admin: "Settings" };
+  if (isHome) for (let i = nav.length - 1; i >= 0; i--) { if (HOME_NAV[nav[i][0]]) nav[i] = [nav[i][0], HOME_NAV[nav[i][0]]]; else nav.splice(i, 1); }
   const navGroups = [
     { label: "Workspace", ids: ["dash", "vybe", "reports", "analytics"] },
     { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "migrate", "continuum", "power", "inventory", "monitor", "alerts", "topology", "telemetry", "dashboards", "tickets", "playbooks", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
@@ -1298,12 +1307,12 @@ export default function App() {
 
       <div className="lg:flex lg:items-start">
         <aside aria-label="Main navigation" className="sidebar hidden lg:flex lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto px-3 py-5">
-          <div className="sidebar-workspace"><span>{orgName.slice(0, 1).toUpperCase()}</span><div><strong>{orgName}</strong><small>Operations workspace</small></div></div>
+          <div className="sidebar-workspace"><span>{orgName.slice(0, 1).toUpperCase()}</span><div><strong>{orgName}</strong><small>{isHome ? "Household" : "Operations workspace"}</small></div></div>
           {sidebarGroups.map((group) => <section key={group.label} className="mb-5">
             <h2 className="nav-label px-3">{group.label}</h2>
             <div className="grid gap-0.5">{group.items.map(([id, label]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)} className={`nav-pill w-full px-3 py-2 text-left text-[13.5px] ${view === id ? "active" : ""}`}><Icon name={id} />{label}</button>)}</div>
           </section>)}
-          <button className="nav-more" aria-expanded={showAllNav} onClick={() => { const next = !showAllNav; setShowAllNav(next); try { localStorage.setItem("proofos_nav_all", next ? "1" : "0"); } catch { /* private mode */ } }}>
+          <button hidden={isHome} className="nav-more" aria-expanded={showAllNav} onClick={() => { const next = !showAllNav; setShowAllNav(next); try { localStorage.setItem("proofos_nav_all", next ? "1" : "0"); } catch { /* private mode */ } }}>
             {showAllNav ? "Show fewer tools" : `All tools (${hiddenCount} more)`}</button>
           <div className="sidebar-footer"><Icon name="proof" /><span>Accountable by design<small>ProofOS · Detect. Act. Prove.</small></span></div>
         </aside>
@@ -1344,8 +1353,10 @@ export default function App() {
         {view === "billing" && <BillingPage api={api} apiBase={API} canWrite={canWrite} />}
         {view === "access" && <AccessPage api={api} orgId={orgId} devices={devices} users={users} claims={claims} />}
         {(view === "dash" || view === "devices") && devicePhase === "ready" && <UsageBanner api={api} devices={devices} />}
-        {view === "dash" && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} />}
-        {view === "dash" && (
+        {view === "dash" && !isHome && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} />}
+        {view === "dash" && isHome && <HomeDashboard api={api} canWrite={canWrite} onNavigate={setView} onOpenDevice={(id) => { setView("devices"); openDevice(id); }} />}
+        {view === "dash" && isHome && <HomeExtras api={api} apiBase={API} canWrite={canWrite} />}
+        {view === "dash" && !isHome && (
           <>
             <section className="dashboard-intro"><div><p className="ops-eyebrow">Your operations, connected</p><h1>Clarity. Control.<br /><span>Proof of every action.</span></h1><p>A focused view of your environment and the work that moves it forward.</p><div className="dashboard-intro-actions"><button className="ops-button primary" onClick={() => setView("devices")}><Icon name="devices" />Manage endpoints</button><button className="ops-button" onClick={() => setView("reports")}>Explore reports <span aria-hidden="true">↗</span></button></div></div><div className="dashboard-focus" aria-busy={!workspaceReady}><div className="dashboard-focus-label"><span className="live-dot" />Workspace pulse<Icon name="monitor" /></div><div><strong>{overviewCount(openAlertCount + pendingApprovalCount + waitingPatches.length, "Alerts")}</strong><span>{workspaceReady ? `${openAlertCount} alert${openAlertCount === 1 ? "" : "s"}, ${pendingApprovalCount} approval${pendingApprovalCount === 1 ? "" : "s"} and ${waitingPatches.length} patch${waitingPatches.length === 1 ? "" : "es"} need your attention` : "items need your attention"}</span></div><div className="dashboard-focus-stats"><button onClick={() => setView("patches")}><span>{waitingPatches.length} patch{waitingPatches.length === 1 ? "" : "es"} waiting</span></button><button onClick={() => setView("alerts")}><span>Open alerts</span><strong>{overviewCount(openAlertCount, "Alerts")} <small>↗</small></strong></button><button onClick={() => setView("admin")}><span>Action approvals</span><strong>{overviewCount(pendingApprovalCount)} <small>↗</small></strong></button></div></div></section>
             <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" aria-label="Workspace metrics" aria-busy={!workspaceReady}>

@@ -147,6 +147,9 @@ def receive_inventory(device_id: int, payload: InventoryIn, db: Session = Depend
 
     db.flush()  # The CMDB reads the pending snapshot through a separate query.
     sync_cmdb(db, dev.org_id, dev.id)
+    from app.services import home_apps
+
+    home_apps.note_new(db, dev, old, json.loads(snap.payload or "{}"))
     db.commit()
     try:  # after the inventory is saved: storage tracking can never lose it
         from app.services import storage

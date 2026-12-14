@@ -235,6 +235,7 @@ def _sso_error(message: str):
 class GoogleSignupIn(BaseModel):
     signup_token: str = Field(min_length=20, max_length=2000)
     workspace_name: str = Field(min_length=2, max_length=255)
+    kind: str = Field(default="business", pattern="^(business|home)$")
 
 
 @router.post("/google/signup", status_code=201)
@@ -250,7 +251,7 @@ def google_signup(payload: GoogleSignupIn, db: Session = Depends(get_db)):
     from app.schemas.schemas import WorkspaceBootstrap
 
     # The person signs in with Google; the random password is never shown and can be reset by email later.
-    result = bootstrap(WorkspaceBootstrap(name=payload.workspace_name, email=claims["email"], password=secrets.token_urlsafe(32)), db)
+    result = bootstrap(WorkspaceBootstrap(name=payload.workspace_name, kind=payload.kind, email=claims["email"], password=secrets.token_urlsafe(32)), db)
     user = db.query(User).filter(User.email == claims["email"]).first()
     emit(db, "auth.google_signup", {"email": claims["email"], "org_id": user.org_id}, actor_of(user), {"org_id": user.org_id},
          {"reason": "new workspace created with Google sign-in"})

@@ -220,7 +220,8 @@ def bootstrap(payload: WorkspaceBootstrap, db: Session = Depends(get_db)):
     if payload.email and db.query(User).filter(func.lower(User.email) == str(payload.email).lower()).first():
         raise HTTPException(status_code=409, detail="That email already has a ProofOS account. Sign in instead, or use another email.")
 
-    org = Org(name=name, plan=_default_plan())
+    # A home starts on the free tier; its device limit is in services/plans.py.
+    org = Org(name=name, kind=payload.kind, plan="community" if payload.kind == "home" else _default_plan())
     db.add(org)
     db.flush()
     # Random one-time password is returned only for this newly-created workspace.

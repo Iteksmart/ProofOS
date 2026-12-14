@@ -38,6 +38,15 @@ class Org(Base):
     auto_invoice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     reminder_after_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = no reminders
     prorate_devices: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    kind: Mapped[str] = mapped_column(String(10), default="business", server_default="business")  # business | home
+    weekly_digest: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    digest_sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    watch_network: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    network_scanned_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    known_hosts: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # seen on the home network
+    utc_offset_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # the household's local time
+    help_token_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="", index=True)
+    emergency_contact: Mapped[str] = mapped_column(String(500), default="", server_default="")
     trial_ends_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set once
 
 
@@ -59,6 +68,12 @@ class Device(Base):
     __tablename__ = "devices"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    person: Mapped[str] = mapped_column(String(80), default="", server_default="")  # home workspaces: who uses it
+    purchase_year: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = not recorded
+    bedtime_start: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")  # local hour; -1 = off
+    bedtime_end: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")
+    bedtime_sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bedtime_snooze_until: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hostname: Mapped[str] = mapped_column(String(255), index=True)
     os: Mapped[str] = mapped_column(String(100), default="")
     ip: Mapped[str] = mapped_column(String(50), default="")
@@ -1030,6 +1045,17 @@ class Quote(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+
+
+class EstateItem(Base):
+    """One line of a household's emergency inventory. Never a password."""
+
+    __tablename__ = "estate_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="other")  # account | document | subscription | other
+    title: Mapped[str] = mapped_column(String(200))
+    notes: Mapped[str] = mapped_column(String(1000), default="", server_default="")
 
 
 class OnCallShift(Base):

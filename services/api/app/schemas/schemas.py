@@ -13,6 +13,7 @@ class OrgCreate(BaseModel):
 
 class WorkspaceBootstrap(BaseModel):
     name: str = Field(min_length=2, max_length=255)
+    kind: str = Field(default="business", pattern="^(business|home)$")
     email: EmailStr | None = None
     password: str | None = Field(default=None, min_length=12, max_length=256)
 
