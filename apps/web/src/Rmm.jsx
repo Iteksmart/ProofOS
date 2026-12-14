@@ -201,7 +201,13 @@ export function AgentInstall({ apiBase, device }) {
     <div className="agent-install">
       <div className="segmented" role="group" aria-label="Operating system">{[["windows", "Windows (PowerShell)"], ["linux", "Linux"], ["macos", "macOS"]].map(([k, l]) => <button key={k} type="button" aria-pressed={os === k} onClick={() => { setOs(k); setCopied(false); }}>{l}</button>)}</div>
       <pre aria-label="Install command">{commands[os]}</pre>
-      <div className="ops-head-actions"><button className="ops-button primary" type="button" onClick={() => { navigator.clipboard?.writeText(commands[os]); setCopied(true); }}>{copied ? "Copied" : "Copy command"}</button><span className="ops-muted">Paste into PowerShell (Windows) or a terminal (Linux, macOS). It asks for administrator rights, checks it can reach ProofOS, installs everything the agent needs (its own private Python, nothing shared), starts it as a background service and confirms it reports. It runs only jobs signed by this server's key{key ? " (pinned in the command)" : ""}. The secret is shown once.</span></div>
+      <div className="ops-head-actions"><button className="ops-button primary" type="button" onClick={() => { navigator.clipboard?.writeText(commands[os]); setCopied(true); }}>{copied ? "Copied" : "Copy command"}</button>{os === "windows" && <button className="ops-button" type="button" onClick={() => {
+        // A double-click version of the same command. It holds the one-time secret, so it removes itself once it has run.
+        const file = ["@echo off", "title ProofOS setup", `powershell -NoProfile -ExecutionPolicy Bypass -Command "${windows}"`, "pause", `(goto) 2>nul & del "%~f0"`, ""].join("\r\n");
+        const url = URL.createObjectURL(new Blob([file], { type: "application/octet-stream" }));
+        const a = document.createElement("a"); a.href = url; a.download = `ProofOS-setup-${String(device.hostname || "computer").replace(/[^A-Za-z0-9_-]+/g, "-")}.cmd`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }}>Download setup file</button>}<span className="ops-muted">Paste into PowerShell (Windows) or a terminal (Linux, macOS). It asks for administrator rights, checks it can reach ProofOS, installs everything the agent needs (its own private Python, nothing shared), starts it as a background service and confirms it reports. It runs only jobs signed by this server's key{key ? " (pinned in the command)" : ""}. The secret is shown once.</span></div>
       {keyError && <p className="ops-muted">{keyError}</p>}
     </div>
   );

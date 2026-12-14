@@ -164,8 +164,8 @@ export default function HomeDashboard({ api, canWrite, apiBase, onChanged }) {
           <div className="ops-section" role="region" aria-label="Install ProofOS">
             <h2 className="ops-section-title">Install ProofOS on {install.hostname}</h2>
             <ol>
-              <li>Copy the command below.</li>
-              <li>On {install.hostname}, open PowerShell (Windows) or Terminal (Mac, Linux) and paste it.</li>
+              <li>Windows: press Download setup file, move it to {install.hostname} and double-click it. If Windows warns you, choose More info, then Run anyway.</li>
+              <li>Mac or Linux: copy the command, then paste it into Terminal on {install.hostname}.</li>
               <li>Say yes when it asks for administrator rights.</li>
             </ol>
             <AgentInstall key={install.device_secret} apiBase={apiBase} device={install} />

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import io
+import json
+import re
 from datetime import datetime, timezone, timedelta
 from xml.sax.saxutils import escape
 
@@ -12,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.proof import verify
 from app.models.models import (
     Alert,
+    BackupAssignment,
     BackupRun,
     Device,
     Patch,
@@ -160,10 +164,33 @@ def build(db: Session, org_id: int, days: int = 90) -> dict:
         "patches": patches,
         "mfa": mfa,
         "backups": backups,
+        "restore_tests": restore_tests(db, org_id),
         "alerts": alerts,
         "endpoints": endpoints,
         "receipts": receipts,
     }
+
+
+def restore_tests(db: Session, org_id: int) -> list[dict]:
+    """The newest finished restore test of every protected computer, with the signed record that proves it."""
+    records: dict[int, str] = {}
+    for rid, body in db.execute(select(ProofRecord.id, ProofRecord.canonical_bytes).where(
+            ProofRecord.org_id == org_id, ProofRecord.what.like("backup.restore_test.%"))).all():
+        found = re.search(r'"run_id":\s*(\d+)', base64.urlsafe_b64decode(body).decode("utf-8", "replace"))
+        if found:
+            records[int(found.group(1))] = rid
+    rows = []
+    for a, hostname in db.execute(select(BackupAssignment, Device.hostname).join(Device, Device.id == BackupAssignment.device_id)
+                                  .where(BackupAssignment.org_id == org_id).order_by(Device.hostname)).all():
+        run = db.execute(select(BackupRun).where(BackupRun.assignment_id == a.id, BackupRun.kind == "restore_test", BackupRun.finished_at.is_not(None))
+                         .order_by(BackupRun.id.desc()).limit(1)).scalar_one_or_none()
+        stats = json.loads(run.stats or "{}") if run else {}
+        rows.append({"device": hostname,
+                     "tested_at": run.finished_at.strftime("%Y-%m-%d") if run else "",
+                     "result": ("Passed" if run.status == "success" else "FAILED") if run else "Never tested",
+                     "files": f"{stats.get('files_verified', 0)} of {stats.get('files_sampled', 0)}" if run else "",
+                     "record": records.get(run.id, "") if run else ""})
+    return rows
 
 
 def pdf(data: dict, verify_base: str) -> bytes:
@@ -289,6 +316,19 @@ def pdf(data: dict, verify_base: str) -> bytes:
             [_esc(k), str(v)] for k, v in sorted(counts.items())
         ]
         table = Table(rows)
+        table.setStyle(_table_style)
+        story.append(table)
+    story.append(Spacer(1, 10))
+
+    _section("Restore Tests (backups read back and checked)")
+    tests = data.get("restore_tests")
+    if not tests:
+        story.append(Paragraph(_esc("No computers have backups set up."), styles["Normal"]))
+    else:
+        table = Table([["Computer", "Last test", "Result", "Sample files verified", "Signed record"]] + [
+            [Paragraph(_esc(r["device"]), styles["BodyText"]), r["tested_at"], r["result"], r["files"],
+             Paragraph(f'<link href="{_esc(verify_base)}/verify/{_esc(r["record"])}">{_esc(r["record"][:12])}</link>', styles["BodyText"]) if r["record"] else ""]
+            for r in tests], repeatRows=1)
         table.setStyle(_table_style)
         story.append(table)
     story.append(Spacer(1, 10))
