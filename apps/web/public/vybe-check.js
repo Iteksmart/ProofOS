@@ -48,6 +48,8 @@ function band(s){ return s>=75 ? ["Healthy","#1a7f4b"] : s>=50 ? ["Needs Attenti
 
 function pickRoute(x){
   // One program, in priority order. Every route explains itself from the visitor's own answers.
+  if(x.orgType==='Home / family')
+    return {name:'ProofOS Home — free for your household', why:'You are checking the technology at home, so a business program is the wrong fit. ProofOS Home looks after your family\'s computers and is free for up to 25 devices, no card needed.', next:'Next step: set up ProofOS Home, or use the follow-up below if you would rather talk to a person.', url:'https://proofos.itechsmart.dev/app?kind=home', cta:'Start ProofOS Home Free'};
   if(x.orgType==='Nonprofit')
     return {name:'Free VYBE Pilot — for qualifying nonprofits', why:'You told us you are a nonprofit, so the paid programs are not the first door. The pilot lets a qualifying nonprofit prove VYBE on its own systems first, subject to confirmed eligibility and pilot terms.', next:'Next step: use the follow-up form below and tick the nonprofit box — iTechSmart will send the pilot application information.', url:'https://www.itechsmart.dev/contact', cta:'Start with iTechSmart'};
   if(x.orgType==='City / county government')
@@ -64,7 +66,7 @@ function pickRoute(x){
     return {name:'Enterprise Core (iTechSmart Suite)', why:'At your size, with your efficiency answers, the gain is in governed automation across all your systems at once — one control plane, approvals before anything runs, and a receipt for every action.', next:'Next step: review the Enterprise Core bundle, then book a walkthrough on a scoped slice of your environment.', url:'https://www.itechsmart.dev/suite', cta:'See Enterprise Core'};
   if(x.overall>=75)
     return {name:'Stay the course — verify with Pulse, re-check in 6 months', why:'Your answers describe a healthy setup, and the honest recommendation is not to buy a program you may not need. Verify the picture with the free Pulse scan, and re-take this check when something changes.', next:'Next step: run the free Pulse scan as an independent proof point. No follow-up needed unless it surprises you.', url:'https://www.itechsmart.dev/pulse', cta:'Verify with the Free Pulse Scan'};
-  return {name:'A 20-minute UAIO walkthrough with iTechSmart', why:'Your answers show a mixed picture — no single emergency, and no clean bill of health. The right next step is a short, live look at your actual environment before anyone recommends a program.', next:'Next step: book the walkthrough through iTechSmart. You leave with verifiable receipts from your own systems, whether or not you go further.', url:'https://www.itechsmart.dev/consulting', cta:'Book the Walkthrough'};
+  return {name:'A 20-minute UAIO walkthrough with iTechSmart', why:'Your answers show a mixed picture — no single emergency, and no clean bill of health. The right next step is a short, live look at your actual environment before anyone recommends a program.', next:'Next step: book the walkthrough on our contact page. You leave with verifiable receipts from your own systems, whether or not you go further.', url:'https://www.itechsmart.dev/contact', cta:'Book a Walkthrough (contact us)'};
 }
 let lastResult=null;
 form.addEventListener('submit',e=>{
