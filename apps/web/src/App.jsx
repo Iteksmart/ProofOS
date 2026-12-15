@@ -229,7 +229,12 @@ export default function App() {
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
   const [homeVersion, setHomeVersion] = useState(0);
-  const [signupKind, setSignupKind] = useState("business");
+  // "?kind=home" preselects Home. It is remembered for this tab, because signing up with Google leaves the page and comes back.
+  const [signupKind, setSignupKind] = useState(() => {
+    const asked = new URLSearchParams(window.location.search).get("kind");
+    if (asked === "home" || asked === "business") sessionStorage.setItem("proofos_signup_kind", asked);
+    return sessionStorage.getItem("proofos_signup_kind") === "home" ? "home" : "business";
+  });
   const [view, setView] = useState(() => {
     try { const m = new URLSearchParams(window.location.search).get("m"); return { alerts: "malerts", approvals: "mapprovals", vybe: "vybe" }[m] || viewFromPath(window.location.pathname); } catch { return "dash"; }
   });
