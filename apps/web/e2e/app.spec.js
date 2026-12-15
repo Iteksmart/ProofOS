@@ -84,3 +84,20 @@ test("a failed workspace request or receipt chain leaves other data available", 
   await expect(page.getByRole("heading", { name: "MCP tools (1)" })).toBeVisible();
   await expect(page.getByText("The ProofLink Plus receipt chain is unavailable.", { exact: true })).toBeVisible();
 });
+
+test("the left navigation collapses to icons, stays usable and is remembered", async ({ page }) => {
+  await bootstrap(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const sidebar = page.locator("aside[aria-label='Main navigation']");
+  const wide = (await sidebar.boundingBox()).width;
+  await sidebar.getByRole("button", { name: "Collapse navigation" }).click();
+  await expect.poll(async () => (await sidebar.boundingBox()).width).toBeLessThan(wide / 2); // width animates
+  const narrow = (await sidebar.boundingBox()).width;
+  await expect(sidebar.getByRole("button", { name: "Expand navigation" })).toHaveAttribute("aria-expanded", "false");
+  await sidebar.getByRole("button", { name: "Devices", exact: true }).click(); // still reachable by its accessible name
+  await expect(page.locator("main")).toBeVisible();
+  await page.reload();
+  await expect(sidebar.getByRole("button", { name: "Expand navigation" })).toBeVisible(); // remembered
+  await sidebar.getByRole("button", { name: "Expand navigation" }).click();
+  await expect.poll(async () => (await sidebar.boundingBox()).width).toBeGreaterThan(narrow * 2);
+});

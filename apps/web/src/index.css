@@ -1204,3 +1204,18 @@ section[aria-label="Monitors"] > * + * { margin-top: 14px; }
 .help-page label { display: grid; gap: 4px; }
 .help-page input { font-size: 18px; padding: 10px; border: 1px solid #8884; border-radius: 8px; background: transparent; color: inherit; }
 .help-page button { font-size: 20px; font-weight: 700; padding: 18px; border: 0; border-radius: 12px; background: #5b4bdb; color: #fff; cursor: pointer; }
+
+/* Collapsible left navigation (remembered in localStorage as proofos_nav_collapsed) */
+.sidebar { transition: width .15s ease; }
+.sidebar .nav-collapse { align-self: flex-end; margin: 0 4px 10px; padding: 4px 8px; border-radius: 6px; font-size: 11px; color: #9dacc4; background: transparent; border: 1px solid #ffffff14; cursor: pointer; }
+.sidebar .nav-collapse:hover { color: #e1e7f5; border-color: #ffffff30; }
+.sidebar.collapsed .nav-collapse { align-self: center; margin: 0 0 10px; }
+.sidebar.collapsed .nav-text,
+.sidebar.collapsed .nav-label,
+.sidebar.collapsed .nav-more,
+.sidebar.collapsed .sidebar-footer span,
+.sidebar.collapsed .sidebar-workspace > div { display: none; }
+.sidebar.collapsed .sidebar-workspace { justify-content: center; padding: 0 0 14px; }
+.sidebar.collapsed .nav-pill { display: flex; justify-content: center; padding-left: 0; padding-right: 0; }
+.sidebar.collapsed section { margin-bottom: 10px !important; }
+.sidebar.collapsed .sidebar-footer { justify-content: center; }

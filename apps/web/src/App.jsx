@@ -223,6 +223,8 @@ function Bars({ data, color = "bg-violet-500" }) {
 
 export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
+  const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem("proofos_nav_collapsed") === "1"; } catch { return false; } });
+  const toggleNav = () => { const next = !navCollapsed; setNavCollapsed(next); try { localStorage.setItem("proofos_nav_collapsed", next ? "1" : "0"); } catch { /* private mode */ } };
   useEffect(() => {
     const shortcut = (event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setCommandOpen((open) => !open); } };
     window.addEventListener("keydown", shortcut);
@@ -1314,11 +1316,12 @@ export default function App() {
       {loading && !workspaceReady && <div role="status" className="load-bar"><span className="sr-only">Loading workspace…</span></div>}
 
       <div className="lg:flex lg:items-start">
-        <aside aria-label="Main navigation" className="sidebar hidden lg:flex lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto px-3 py-5">
+        <aside aria-label="Main navigation" className={`sidebar${navCollapsed ? " collapsed" : ""} hidden lg:flex lg:sticky lg:top-[65px] lg:h-[calc(100vh-65px)] ${navCollapsed ? "lg:w-16" : "lg:w-60"} lg:shrink-0 lg:flex-col lg:overflow-y-auto px-3 py-5`}>
+          <button type="button" className="nav-collapse" aria-expanded={!navCollapsed} aria-label={navCollapsed ? "Expand navigation" : "Collapse navigation"} title={navCollapsed ? "Expand navigation" : "Collapse navigation"} onClick={toggleNav}>{navCollapsed ? "»" : "« Collapse"}</button>
           <div className="sidebar-workspace"><span>{orgName.slice(0, 1).toUpperCase()}</span><div><strong>{orgName}</strong><small>{isHome ? "Household" : "Operations workspace"}</small></div></div>
           {sidebarGroups.map((group) => <section key={group.label} className="mb-5">
             <h2 className="nav-label px-3">{group.label}</h2>
-            <div className="grid gap-0.5">{group.items.map(([id, label]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)} className={`nav-pill w-full px-3 py-2 text-left text-[13.5px] ${view === id ? "active" : ""}`}><Icon name={id} />{label}</button>)}</div>
+            <div className="grid gap-0.5">{group.items.map(([id, label]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => setView(id)} title={navCollapsed ? label : undefined} aria-label={navCollapsed ? label : undefined} className={`nav-pill w-full px-3 py-2 text-left text-[13.5px] ${view === id ? "active" : ""}`}><Icon name={id} /><span className="nav-text">{label}</span></button>)}</div>
           </section>)}
           <button hidden={isHome} className="nav-more" aria-expanded={showAllNav} onClick={() => { const next = !showAllNav; setShowAllNav(next); try { localStorage.setItem("proofos_nav_all", next ? "1" : "0"); } catch { /* private mode */ } }}>
             {showAllNav ? "Show fewer tools" : `All tools (${hiddenCount} more)`}</button>
