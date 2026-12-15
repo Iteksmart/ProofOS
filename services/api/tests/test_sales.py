@@ -115,3 +115,22 @@ def test_workspaces_from_before_launch_are_skipped(setup, monkeypatch):
     monkeypatch.setenv("PROOFOS_ONBOARDING_EMAILS_SINCE", "2999-01-01T00:00:00+00:00")
     r = c.post(f"/v1/automation/onboarding/{old['org']['id']}/send", headers=auto, json={"template": "welcome"}).json()
     assert r["sent"] is False and "before onboarding emails started" in r["reason"]
+
+
+def test_vybe_check_lead_is_stored_and_both_emails_go_out(auth_client, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.models.models import SalesLead
+    from app.services import sales as svc
+
+    c, _, _ = auth_client
+    sent = []
+    monkeypatch.setattr(svc, "_send", lambda to, subject, body, reply_to="": sent.append((to, subject, body)))
+    monkeypatch.setattr(svc, "owner_email", lambda: "owner@e2e-test.dev")
+    body = {"name": "Pat Quiz", "email": "pat@quiz-visitor.com", "company": "Quiz Co", "message": "Overall: 42/100", "consent": True, "source": "vybe-check"}
+    assert c.post("/v1/leads", json=body).status_code == 201
+    with SessionLocal() as db:
+        lead = db.query(SalesLead).filter(SalesLead.email == "pat@quiz-visitor.com").one()
+        assert lead.source == "vybe-check" and "42/100" in lead.message
+    assert [(to, s) for to, s, _ in sent] == [("pat@quiz-visitor.com", "We received your VYBE Check results"), ("owner@e2e-test.dev", "New VYBE Check lead")]
+    assert "42/100" not in sent[0][2] and "42/100" in sent[1][2]
+    assert c.post("/v1/leads", json={**body, "source": "anything-else"}).status_code == 422

@@ -38,6 +38,7 @@ class LeadIn(BaseModel):
     endpoints_estimate: int | None = Field(default=None, ge=0, le=1_000_000)
     message: str = Field(default="", max_length=4000)
     consent: bool = False
+    source: str = Field(default="website", pattern="^(website|vybe-check)$")
     fax: str = Field(default="", max_length=200)  # honeypot: people never see this field
 
 
@@ -61,10 +62,23 @@ def create_lead(payload: LeadIn, request: Request, db: Session = Depends(get_db)
         value = getattr(payload, field)
         if value not in ("", None):
             setattr(lead, field, value.strip() if isinstance(value, str) else value)
-    lead.consent, lead.source = True, "website"
+    lead.consent, lead.source = True, payload.source
     db.commit()
     emit(db, "sales.lead.created", {"lead_id": lead.id, "company_type": lead.company_type, "endpoints_estimate": lead.endpoints_estimate},
-         {"actor_id": "website", "actor_type": "visitor"}, {}, {"reason": "demo request"})
+         {"actor_id": "website", "actor_type": "visitor"}, {}, {"reason": "VYBE Check follow-up request" if payload.source == "vybe-check" else "demo request"})
+    if payload.source == "vybe-check":
+        unsub = f"{sales.PUBLIC}/v1/leads/unsubscribe/{lead.unsubscribe_token}"
+        for to, subject, body, reply_to in (
+            (email, "We received your VYBE Check results", "Thanks for taking the iTechSmart VYBE Check. A person from iTechSmart will reply within "
+             f"one business day.\n\niTechSmart Inc.\n\n--\nUnsubscribe: {unsub}", sales.owner_email()),
+            (sales.owner_email(), "New VYBE Check lead", f"{payload.name}\n{email}\n{payload.company}\n\n{payload.message}", email),
+        ):
+            try:
+                if to:
+                    sales._send(to, subject, body, reply_to=reply_to)
+            except Exception:  # noqa: BLE001 - the lead is saved either way
+                pass
+        return {"ok": True}
     try:
         sales._send(email, "Thanks for your interest in ProofOS", f"Hi {lead.name.split()[0]},\n\nThanks for asking about ProofOS. "
                     "A person from iTechSmart will reply within one business day. Meanwhile you can start free (up to 25 endpoints) at "
