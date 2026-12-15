@@ -14,6 +14,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -53,7 +54,7 @@ def sha256(path: pathlib.Path) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--container", default="infra-postgres-1")
+    ap.add_argument("--container", default=os.getenv("PROOFOS_PG_CONTAINER", "infra-postgres-1"))
     ap.add_argument("--api", default="http://localhost:8000", help="used to record the ledger's signing public key")
     ap.add_argument("--out", default=str(ROOT / "backups"))
     ap.add_argument("--encrypt-key", default="", help="Fernet key file; writes <backup>.tar.enc")

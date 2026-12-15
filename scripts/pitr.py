@@ -17,6 +17,7 @@ import datetime as dt
 import gzip
 import hashlib
 import json
+import os
 import pathlib
 import re
 import secrets
@@ -31,7 +32,7 @@ BACKUPS = ROOT / "backups"
 WAL_DIR = BACKUPS / "wal-archive"
 BASE_DIR = BACKUPS / "base"
 SHIPPED = BACKUPS / "wal-shipped.json"
-CONTAINER = "infra-postgres-1"
+CONTAINER = os.getenv("PROOFOS_PG_CONTAINER", "infra-postgres-1")
 IMAGE = "postgres:15-alpine"
 WAL_NAME = re.compile(r"^[0-9A-F]{24}(\.partial|\.[0-9A-F]{8}\.backup)?$|^[0-9A-F]{8}\.history$")
 

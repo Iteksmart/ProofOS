@@ -1,0 +1,12 @@
+[Unit]
+Description=ProofOS WAL shipping
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# root: Postgres (uid 70) owns the WAL files and only root can read and prune them
+EnvironmentFile=-/etc/proofos/backup.env
+ExecStart=/usr/bin/env bash /opt/proofos/infra/linux/wal-ship.sh
+TimeoutStartSec=6h
