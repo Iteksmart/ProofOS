@@ -4,9 +4,12 @@ Pricing (per managed endpoint per month, USD):
   Community     free, self-hosted, up to 25 endpoints, Essentials features
   Essentials    $3.00   agent, monitoring, patching, scripts, app catalogue, tickets
   Professional  $5.00   + PSA (customers, billing, portal, changes, time), staged rollouts,
-                          remote terminal and desktop, posture and privileged access
-  Assured       $7.50   + logs/metrics/traces and dashboards, compliance reports and audits,
-                          independent timestamps, single sign-on, priority support
+                          remote terminal and desktop, posture and privileged access,
+                          single sign-on (SAML), basic compliance audits and reports
+  Assured       $7.50   + logs/metrics/traces and dashboards, independent timestamps (RFC 3161),
+                          priority support
+Changed 15 Dec 2026: single sign-on and basic compliance reports moved from Assured to Professional.
+Nobody loses a feature: workspaces keep what they had, and Assured keeps timestamps and telemetry.
 Paid plans have a $99 monthly minimum. Volume discounts: 10% from 500 endpoints, 20% from
 2,000, 30% from 10,000. Annual billing is ten months' price for twelve. Renewal increases are
 capped at 5% a year.
@@ -27,7 +30,7 @@ PLANS = {
     "professional": {"name": "Professional", "price": 5.0, "endpoint_limit": None, "hosting": "Cloud or self-hosted",
                      "summary": "Run the whole service: PSA, staged rollouts, remote access and security."},
     "assured": {"name": "Assured", "price": 7.5, "endpoint_limit": None, "hosting": "Cloud or self-hosted",
-                "summary": "Prove everything: telemetry, compliance evidence, SSO and priority support."},
+                "summary": "Prove everything: telemetry, independent timestamps and priority support."},
 }
 # feature -> the lowest plan that includes it
 FEATURES = {
@@ -43,8 +46,9 @@ FEATURES = {
     "integrations": ("professional", "ServiceNow, Jira, Slack, Teams, PagerDuty, Terraform, Ansible, AWS, Azure and Google Cloud connectors"),
     "security": ("professional", "Device posture, secure workspaces and just-in-time access"),
     "telemetry": ("assured", "Logs, metrics, traces and custom dashboards"),
-    "compliance": ("assured", "Compliance audits, reports and independent timestamps"),
-    "sso": ("assured", "Single sign-on (SAML)"),
+    "compliance": ("professional", "Compliance audits and reports"),
+    "sso": ("professional", "Single sign-on (SAML)"),
+    "timestamps": ("assured", "Independent RFC 3161 timestamps of the proof chain"),
 }
 MONTHLY_MINIMUM = 99.0
 RENEWAL_CAP_PERCENT = 5

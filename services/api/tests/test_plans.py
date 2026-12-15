@@ -26,6 +26,24 @@ def test_quotes():
     assert cat["renewal_cap_percent"] == 5 and cat["monthly_minimum"] == 99.0
     keys = {p["key"]: {f["key"] for f in p["features"]} for p in cat["plans"]}
     assert "telemetry" not in keys["professional"] and "telemetry" in keys["assured"] and "psa" not in keys["essentials"]
+    # 15 Dec 2026: basic SSO and compliance reports are Professional; timestamps and telemetry stay Assured.
+    assert {"sso", "compliance"} <= keys["professional"] and not {"sso", "compliance"} & keys["essentials"]
+    assert "timestamps" not in keys["professional"] and "timestamps" in keys["assured"]
+
+
+def test_sso_and_compliance_on_professional_timestamps_on_assured(auth_client):
+    c, org_id, _ = auth_client
+    cfg = {"provider": "okta", "entity_id": "https://idp.example.test/x", "metadata_url": "https://idp.example.test/meta"}
+    _set_plan(org_id, "essentials")
+    assert c.post(f"/v1/sso/config?org_id={org_id}", json=cfg).status_code == 402
+    assert c.get(f"/v1/audits?org_id={org_id}").status_code == 402
+    _set_plan(org_id, "professional")
+    assert c.post(f"/v1/sso/config?org_id={org_id}", json=cfg).status_code == 200
+    assert c.get(f"/v1/audits?org_id={org_id}").status_code == 200 and c.get(f"/v1/reports?org_id={org_id}").status_code != 402
+    locked = c.get(f"/v1/anchors?org_id={org_id}")
+    assert locked.status_code == 402 and "Assured" in locked.json()["detail"] and c.get("/v1/telemetry/services").status_code == 402
+    _set_plan(org_id, "assured")
+    assert c.get(f"/v1/anchors?org_id={org_id}").status_code == 200
 
 
 def test_gates_and_limits(auth_client, monkeypatch):
@@ -72,3 +90,21 @@ def test_public_routes_are_not_gated(auth_client):
     _set_plan(org_id, "community")
     # The customer portal authenticates with its own token, not a staff bearer token.
     assert c.get("/v1/portal/me", headers={"X-Portal-Token": "nope", "Authorization": ""}).status_code == 401
+
+
+def test_free_trial_shows_sso_and_compliance_but_not_timestamps(auth_client):
+    import datetime as dt
+
+    from app.core.db import SessionLocal
+    from app.models.models import Org
+
+    c, org_id, _ = auth_client
+    _set_plan(org_id, "community")
+    before = c.get("/v1/plans/current").json()["features"]
+    assert not before["sso"] and not before["compliance"]
+    with SessionLocal() as db:
+        db.get(Org, org_id).trial_ends_at = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3)
+        db.commit()
+    during = c.get("/v1/plans/current").json()
+    assert during["features"]["sso"] and during["features"]["compliance"] and not during["features"]["timestamps"]
+    assert during["trial"]["active"]
