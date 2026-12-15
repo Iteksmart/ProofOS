@@ -1060,9 +1060,9 @@ export default function App() {
         <form className="signup-card" onSubmit={finishGoogleSignup}>
           <p className="ops-eyebrow">Welcome to ProofOS</p>
           <h2 id="gs-title">Create your workspace</h2>
-          <p className="ops-muted">You signed in with Google as <strong>{googleSignup.email}</strong>. Name your workspace (usually your company or team) and you are in. You can invite your team afterwards.</p>
+          <p className="ops-muted">You signed in with Google as <strong>{googleSignup.email}</strong>. {signupKind === "home" ? "Name your household and you are in." : "Name your workspace (usually your company or team) and you are in. You can invite your team afterwards."}</p>
           <fieldset className="kind-choice"><legend>Who is it for?</legend>{[["business", "Business", "An IT company or internal IT team"], ["home", "Home", "Your household and family devices"]].map(([value, title, hint]) => <label key={value} className={signupKind === value ? "on" : ""}><input type="radio" name="workspace-kind" value={value} checked={signupKind === value} onChange={() => setSignupKind(value)} /><span><strong>{title}</strong><small>{hint}</small></span></label>)}</fieldset>
-          <label className="field"><span>Workspace name</span><input className="field-input" autoFocus required minLength={2} maxLength={120} value={googleSignup.name} placeholder="Acme IT"
+          <label className="field"><span>{signupKind === "home" ? "Household name" : "Workspace name"}</span><input className="field-input" autoFocus required minLength={2} maxLength={120} value={googleSignup.name} placeholder={signupKind === "home" ? "The Smith family" : "Acme IT"}
             onChange={(e) => setGoogleSignup({ ...googleSignup, name: e.target.value })} /></label>
           {err && <p role="alert" className="text-rose-300 text-sm">{err}</p>}
           <button className="ops-button primary" disabled={authBusy}>{authBusy ? "Creating workspace…" : "Create workspace"}</button>
@@ -1099,15 +1099,15 @@ export default function App() {
           </a>
           <details className="mt-5 border-t border-slate-800 pt-4">
             <summary className="list-none cursor-pointer rounded-xl border border-slate-700 bg-slate-800/70 hover:bg-slate-800 px-4 py-3.5 flex items-center justify-between gap-3 transition-colors">
-              <span><span className="block text-sm font-semibold text-slate-100">New to ProofOS?</span><span className="block text-xs text-slate-400 mt-1">Create a company workspace and administrator account</span></span>
+              <span><span className="block text-sm font-semibold text-slate-100">New to ProofOS?</span><span className="block text-xs text-slate-400 mt-1">{signupKind === "home" ? "Set up your household and your sign-in" : "Create a company workspace and administrator account"}</span></span>
               <span className="shrink-0 rounded-lg bg-violet-600 hover:bg-violet-500 px-3 py-2 text-xs font-semibold text-white">Create workspace</span>
             </summary>
             <div className="mt-3">
               <fieldset className="kind-choice"><legend>Who is it for?</legend>{[["business", "Business", "An IT company or internal IT team"], ["home", "Home", "Your household and family devices"]].map(([value, title, hint]) => <label key={value} className={signupKind === value ? "on" : ""}><input type="radio" name="workspace-kind" value={value} checked={signupKind === value} onChange={() => setSignupKind(value)} /><span><strong>{title}</strong><small>{hint}</small></span></label>)}</fieldset>
-              <Field label="Workspace name"><input className={inputCls} value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="Your company name" minLength={2} maxLength={255} /></Field>
-              <Field label="Administrator email"><input type="email" autoComplete="email" className={inputCls} value={workspaceAdmin.email} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, email: e.target.value })} placeholder="you@company.com" required /></Field>
-              <Field label="Administrator password"><PasswordInput type="password" autoComplete="new-password" minLength={12} className={inputCls} value={workspaceAdmin.password} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, password: e.target.value })} placeholder="At least 12 characters" required /></Field>
-              <p className="text-xs text-slate-400 mt-2">Creates an isolated workspace with the administrator login you choose. Existing workspaces cannot be claimed through setup.</p>
+              <Field label={signupKind === "home" ? "Household name" : "Workspace name"}><input className={inputCls} value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder={signupKind === "home" ? "The Smith family" : "Your company name"} minLength={2} maxLength={255} /></Field>
+              <Field label={signupKind === "home" ? "Your email" : "Administrator email"}><input type="email" autoComplete="email" className={inputCls} value={workspaceAdmin.email} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, email: e.target.value })} placeholder={signupKind === "home" ? "you@example.com" : "you@company.com"} required /></Field>
+              <Field label={signupKind === "home" ? "Choose a password" : "Administrator password"}><PasswordInput type="password" autoComplete="new-password" minLength={12} className={inputCls} value={workspaceAdmin.password} onChange={(e) => setWorkspaceAdmin({ ...workspaceAdmin, password: e.target.value })} placeholder="At least 12 characters" required /></Field>
+              <p className="text-xs text-slate-400 mt-2">{signupKind === "home" ? "Creates a private household space that only you can sign in to." : "Creates an isolated workspace with the administrator login you choose. Existing workspaces cannot be claimed through setup."}</p>
               <p className="text-xs text-slate-400 mt-2">By creating a workspace you agree to the <a className="underline underline-offset-4 text-violet-300" href="/terms.html" target="_blank" rel="noopener">Terms of service</a> and <a className="underline underline-offset-4 text-violet-300" href="/privacy.html" target="_blank" rel="noopener">Privacy policy</a>.</p>
               <button type="button" onClick={doBootstrap} disabled={authBusy} className="w-full mt-3 bg-violet-600 hover:bg-violet-500 disabled:opacity-60 py-2.5 rounded-lg font-semibold">{authBusy ? "Creating workspace…" : "Create workspace and sign in"}</button>
             </div>
@@ -1123,7 +1123,9 @@ export default function App() {
               </form>
             </section>
           </div>}
-          <p className="auth-value-link"><a href="/value.html">See what ProofOS is worth to your business →</a> · Free for up to 25 endpoints</p>
+          {signupKind === "home"
+            ? <p className="auth-value-link">ProofOS Home is free for up to 25 devices</p>
+            : <p className="auth-value-link"><a href="/value.html">See what ProofOS is worth to your business →</a> · Free for up to 25 endpoints</p>}
         </div>
         <p className="auth-legal-links"><a href="/terms.html">Terms</a><a href="/privacy.html">Privacy</a><a href="/refunds.html">Refunds</a><a href="/dpa.html">DPA</a></p>
       </div>
