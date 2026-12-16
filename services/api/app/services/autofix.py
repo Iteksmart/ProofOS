@@ -97,8 +97,10 @@ def _stopped_service(message: str) -> str | None:
 
 def choose(alert: Alert, device: Device, options: list[str]) -> tuple[str | None, str]:
     """Nemotron picks one key from `options`, or none. Without Nemotron nothing is chosen."""
-    from app.services import llm
+    from app.services import ai_guard, llm
 
+    if ai_guard.suspicious([alert.message, device.hostname, device.os]):
+        return None, ai_guard.HELD
     client = llm.get_llm_client(alert.org_id)
     if client is None:
         return None, "Nemotron is not reachable"

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.proof import emit
 from app.models.models import Device, SecurityEvent, SecurityIncident
+from app.services import ai_guard
 
 log = logging.getLogger("proofos.secai")
 ACTIONS = {"kill_process", "block_ip", "disable_account", "isolate"}
@@ -48,7 +49,7 @@ def evidence(db: Session, inc: SecurityIncident, dev: Device | None) -> str:
                       "details": {k: clean(v) if not isinstance(v, (int, float, bool)) else v for k, v in list(d.items())[:12]}})
     head = {"endpoint": clean(dev.hostname if dev else "?", 80), "os": clean(dev.os if dev else "", 80), "type": dev.device_type if dev else "",
             "rules_fired": [r["rule"] for r in json.loads(inc.rules)], "rule_confidence": inc.confidence}
-    return "<evidence>\n" + json.dumps({"incident": head, "events": items}, ensure_ascii=True) + "\n</evidence>"
+    return "<evidence>\n" + ai_guard.fenced_json({"incident": head, "events": items}) + "\n</evidence>"
 
 
 def parse(text: str) -> dict | None:

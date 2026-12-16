@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.models.models import (Alert, Article, AutoFix, BackupAssignment, BackupPolicy, BackupRun, ChangeRequest, Device,
                                NetworkDevice, ProofRecord, Rollout, ScriptRun, Ticket, TicketComment)
 from app.services import command_vault as vault
+from app.services import ai_guard
 
 PERSONA = (
     "You are Vybe, the IT assistant inside ProofOS, helping an IT team or MSP with troubleshooting, outages, "
@@ -225,11 +226,15 @@ def prepare(db: Session, org_id: int, question: str, history: list[dict], contex
     return {"facts": f, "vault": hits, "msgs": msgs, "client": llm.get_llm_client(org_id)}
 
 
-def finish(org_id: int, text: str, hits: list[dict]) -> dict:
+def finish(org_id: int, text: str, hits: list[dict], facts: dict | None = None) -> dict:
     from app.core.db import SessionLocal
 
     with SessionLocal() as db:
         answer, actions = parse_actions(db, org_id, text)
+    answer = ai_guard.safe_answer(answer)
+    if ai_guard.suspicious(facts or {}):
+        actions = [a for a in actions if a["type"] != "command"]
+        answer += ai_guard.NO_COMMANDS
     return {"answer": answer, "engine": "nemotron", "vault": hits, "actions": actions,
             "cited": sorted(set(re.findall(r"\[(?:alert|ticket|kb) \d+\]", answer)))}
 
@@ -257,7 +262,7 @@ def ask(db: Session, org_id: int, question: str, history: list[dict], context: d
     if not text:
         return {"answer": "The AI model did not produce a usable answer. Try asking again, perhaps more specifically.", "engine": "error",
                 "facts": f, "vault": hits, "actions": []}
-    return finish(org_id, text, hits)
+    return finish(org_id, text, hits, f)
 
 
 MARK = "FINAL ANSWER:"
@@ -316,7 +321,7 @@ def stream(org_id: int, pre: dict):
         yield {"type": "done", "answer": "The AI model did not produce a usable answer. Try asking again, perhaps more specifically.",
                "engine": "error", "facts": f, "vault": hits, "actions": []}
         return
-    yield {"type": "done", **finish(org_id, text, hits)}
+    yield {"type": "done", **finish(org_id, text, hits, f)}
 
 
 # ------------------------------------------------------------ knowledge from tickets, with proof
