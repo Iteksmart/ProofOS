@@ -89,8 +89,31 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
 .demo-form button { justify-self: start; cursor: pointer; font: 600 15px var(--body) }
 @media (max-width: 900px) { .demo-grid { grid-template-columns: 1fr } }
 @media (max-width: 560px) { .demo-form .demo-row { grid-template-columns: 1fr } }
+.tour { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; margin-top: 24px }
+.tour-steps { display: grid; gap: 8px; align-content: start }
+.tour-steps button { display: flex; gap: 12px; align-items: baseline; text-align: left; font: 500 15px/1.35 var(--body); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer }
+.tour-steps button b { font: 500 12px var(--mono) }
+.tour-steps button:hover { color: var(--ink) }
+.tour-steps button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink) }
+.tour-screen { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; display: flex; flex-direction: column }
+.tour-bar { display: flex; justify-content: space-between; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font: 12px var(--mono); color: var(--muted) }
+.tour-panel { padding: 22px; flex: 1; min-height: 300px }
+.tour-panel[hidden] { display: none }
+.tour-panel p.say { color: var(--muted); margin: 0 0 18px; max-width: 58ch }
+.tour-box { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--bg); font-size: 14px; overflow-wrap: anywhere }
+.tour-box + .tour-box { margin-top: 10px }
+.tour-box code, .tour-box.mono { font: 13px/1.7 var(--mono) }
+.tour-box code { display: block; margin-top: 8px }
+.tour-box .k { color: var(--muted) }
+.tour-box .ok { color: var(--accent); font-weight: 500 }
+.tour-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line) }
+.tour-nav button { font: 600 14px var(--body); padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer }
+.tour-nav button.primary { background: var(--accent); color: var(--bg) }
+.tour-nav button:disabled { opacity: .35; cursor: default }
+@media (max-width: 900px) { table.compare { display: block; overflow-x: auto } .tour { grid-template-columns: minmax(0, 1fr) } .tour-panel { min-height: 0; padding: 18px } .tour-steps { grid-template-columns: repeat(5, 1fr) } .tour-steps button { justify-content: center; padding: 10px 0 } .tour-steps button span { display: none } }
 </style>
 <link rel="stylesheet" href="/site.css">
+<script src="/tour.js" defer></script>
 <script src="/site.js" defer></script>
 <script src="/demo.js" defer></script>
 </head>
@@ -102,7 +125,7 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
       <span class="eyebrow">For IT teams and MSPs</span>
       <h1>Run your IT from one place, and prove what was done</h1>
       <p class="lede">Patch and monitor your computers and servers, fix them remotely, answer tickets and bill for the work. When an auditor, an insurer or a client asks who did what and who approved it, you show them a signed record that fails its check if anyone has altered it.</p>
-      <div class="actions"><a class="cta" href="/app">Start free: up to 25 endpoints</a><a class="cta secondary" href="/value.html">Calculate your savings</a></div>
+      <div class="actions"><a class="cta" href="/app">Start free: up to 25 endpoints</a><a class="cta secondary" href="#tour">See how it works</a></div>
       <p class="fine">No card needed for Community. Paid plans from $3 per endpoint per month, $99 monthly minimum. Looking after your family's computers? <a href="/family">ProofOS Home is free</a>.</p>
     </div>
     <div class="record" aria-label="Example proof record">
@@ -116,6 +139,26 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
       <div class="ok">✓ chain verified</div>
     </div>
   </div>
+
+  <section id="tour">
+    <span class="eyebrow">Product tour</span>
+    <h2>See one problem get fixed, start to finish</h2>
+    <p class="lede">Five clicks, about a minute. No signup.</p>
+    <div class="tour">
+      <div class="tour-steps" role="tablist" aria-label="Tour steps"><button type="button" role="tab" id="tour-tab-1" aria-controls="tour-panel-1" aria-selected="true"><b>1</b><span>A problem shows up</span></button><button type="button" role="tab" id="tour-tab-2" aria-controls="tour-panel-2" aria-selected="false"><b>2</b><span>You see the fix first</span></button><button type="button" role="tab" id="tour-tab-3" aria-controls="tour-panel-3" aria-selected="false"><b>3</b><span>A person approves it</span></button><button type="button" role="tab" id="tour-tab-4" aria-controls="tour-panel-4" aria-selected="false"><b>4</b><span>It runs and is checked</span></button><button type="button" role="tab" id="tour-tab-5" aria-controls="tour-panel-5" aria-selected="false"><b>5</b><span>You can prove it</span></button></div>
+      <div class="tour-screen">
+        <div class="tour-bar"><span>ProofOS</span><span>Example with sample data</span></div>
+        <div class="tour-panel" role="tabpanel" id="tour-panel-1" aria-labelledby="tour-tab-1"><h3>A problem shows up</h3><p class="say">A laptop in Finance is running out of disk space. ProofOS sees it before the person using it calls you.</p><div class="tour-box"><strong>Alert: disk 96% full</strong><br><span class="k">FIN-LAPTOP-07 · Contoso Accounting · 2:06 AM</span></div><div class="tour-box"><strong>Evidence</strong><br>C: has 9.1 GB free of 238 GB. Temporary files are using 31 GB.</div></div>
+        <div class="tour-panel" role="tabpanel" id="tour-panel-2" aria-labelledby="tour-tab-2" hidden><h3>You see the fix first</h3><p class="say">The AI suggests what to do and shows the exact command. Nothing has run yet.</p><div class="tour-box"><strong>Suggested: delete temporary files older than 7 days</strong><code style="white-space:pre-wrap">Get-ChildItem $env:TEMP -Recurse -File |
+  Where-Object LastWriteTime -lt (Get-Date).AddDays(-7) |
+  Remove-Item</code></div><div class="tour-box"><span class="k">This client is set to</span> <strong>Ask first</strong></div></div>
+        <div class="tour-panel" role="tabpanel" id="tour-panel-3" aria-labelledby="tour-tab-3" hidden><h3>A person approves it</h3><p class="say">You read it and say yes or no. For routine fixes you trust, you can let ProofOS go ahead, client by client.</p><div class="tour-box"><strong>Approval needed</strong><br>Delete old temporary files on FIN-LAPTOP-07</div><div class="tour-box"><span class="ok">✓ Approved by m.chen</span><br><span class="k">2:11 AM</span></div></div>
+        <div class="tour-panel" role="tabpanel" id="tour-panel-4" aria-labelledby="tour-tab-4" hidden><h3>It runs and is checked</h3><p class="say">The agent does the work and reports back. If it had failed, you would see the reason here.</p><div class="tour-box"><strong>Finished in 48 seconds</strong><br>27.4 GB freed. Disk is now 84% full.</div><div class="tour-box"><span class="ok">✓ Alert cleared</span><br><span class="k">Nobody drove out. Nobody was interrupted.</span></div></div>
+        <div class="tour-panel" role="tabpanel" id="tour-panel-5" aria-labelledby="tour-tab-5" hidden><h3>You can prove it</h3><p class="say">The whole thing is now one signed record. Hand it to the client, the auditor or your insurer, and they can check it has not been changed.</p><div class="tour-box mono"><span class="k">what&nbsp;&nbsp;</span> Deleted temp files older than 7 days<br><span class="k">who&nbsp;&nbsp;&nbsp;</span> ProofOS agent (approved by m.chen)<br><span class="k">where&nbsp;</span> FIN-LAPTOP-07<br><span class="k">when&nbsp;&nbsp;</span> 02:12:04 UTC<br><span class="k">why&nbsp;&nbsp;&nbsp;</span> Alert: disk 96% full<br><span class="ok">✓ signature valid · chain verified</span></div><div class="actions" style="margin-top:18px"><a class="cta small" href="/app">Start free</a><a class="cta secondary small" href="#demo">Book a demo</a></div></div>
+        <div class="tour-nav"><button type="button" data-tour="back" disabled>Back</button><button type="button" class="primary" data-tour="next">Next</button></div>
+      </div>
+    </div>
+  </section>
 
   <section id="what">
     <span class="eyebrow">What ProofOS is</span>
