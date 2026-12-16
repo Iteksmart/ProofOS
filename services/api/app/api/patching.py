@@ -160,6 +160,15 @@ def get_compliance(db: Session = Depends(get_db), user=Depends(get_current_user)
     return patching.compliance(db, user.org_id)
 
 
+@router.get("/insights")
+def get_insights(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    from app.services import patch_insights
+
+    now = dt.datetime.now(dt.timezone.utc)
+    return {"failures": patch_insights.failures(db, user.org_id, now), "catalog": patch_insights.catalog(db, user.org_id),
+            "agents": patch_insights.agents(db, user.org_id, now)}
+
+
 @router.get("/success")
 def get_success(db: Session = Depends(get_db), user=Depends(get_current_user)):
     from app.services.patch_stats import success_rates

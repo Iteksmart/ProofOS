@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.proof import emit
 from app.models.models import Device, DeviceInventory, Patch, Rollout, Script, ScriptRun
-from app.services import app_catalog, kill_switch, patching
+from app.services import app_catalog, kill_switch, patch_insights, patching
 from app.services.execution import queue_command
 
 FINISHED = {"completed", "cancelled", "expired"}
@@ -181,7 +181,8 @@ def advance(db: Session, r: Rollout, actor: dict, force: bool = False) -> str:
         return "waiting"
     if status["failure_rate"] > r.failure_threshold and not force:
         r.status, r.note = "paused", f"Ring {status['ring']}: {status['failed']} of {status['succeeded'] + status['failed']} failed ({status['failure_rate']}%), above the {r.failure_threshold}% limit."
-        emit(db, "rollout.paused", {"rollout_id": r.id, **status}, actor, {"org_id": r.org_id}, {"reason": "failure threshold exceeded"})
+        why = [{"device_id": f["device_id"], "run_id": f["run_id"], "reason": f["code"]} for f in patch_insights.ring_failures(db, r, r.current_ring)[:100]]
+        emit(db, "rollout.paused", {"rollout_id": r.id, **status, "failures": why}, actor, {"org_id": r.org_id}, {"reason": "failure threshold exceeded"})
         db.commit()
         return "paused"
     soak_ends = _aware(r.ring_started_at) + dt.timedelta(minutes=r.soak_minutes)
@@ -254,4 +255,5 @@ def out(db: Session, r: Rollout) -> dict:
             "soak_ends_at": soak_ends, "rings": [{**s, "device_ids": ring} for s, ring in zip(statuses, rings)],
             "created_at": _aware(r.created_at), "completed_at": _aware(r.completed_at), "rollback_of": r.rollback_of,
             "rolled_back_by": next((x.id for x in db.query(Rollout.id).filter(Rollout.rollback_of == r.id).limit(1)), None),
+            "failures": patch_insights.ring_failures(db, r, r.current_ring)[:50] if r.status == "paused" else [],
             "can_roll_back": r.action != "rollback" and r.status in ROLLBACK_STATUSES}

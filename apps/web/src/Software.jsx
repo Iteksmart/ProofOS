@@ -83,6 +83,7 @@ function RolloutCard({ api, r, canWrite, onChange }) {
         </span>
       </div>
       {r.note && <p className="ops-note">{r.note}</p>}
+      {r.failures?.length > 0 && <ul className="contact-list" aria-label="Why it paused">{r.failures.map((f) => <li key={f.run_id}><strong>{f.hostname}: {f.reason}</strong><small>{f.what_to_do}</small></li>)}</ul>}
       <ol className="ring-list">{r.rings.map((ring, i) => {
         const done = ring.succeeded + ring.failed;
         const state = i + 1 < r.current_ring || r.status === "completed" ? "done" : i + 1 === r.current_ring && r.status !== "draft" ? "active" : "waiting";

@@ -51,6 +51,8 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
   const [error, setError] = useState("");
   const [confirmAction, setConfirmAction] = useState(null);
   const [success, setSuccess] = useState([]);
+  const [insights, setInsights] = useState(null);
+  useEffect(() => { api("/v1/patching/insights").then(setInsights).catch(() => {}); }, [patches]);
   useEffect(() => { api("/v1/patching/success").then((r) => setSuccess(Array.isArray(r) ? r : [])).catch(() => {}); }, [patches]);
 
   async function load() {
@@ -91,6 +93,24 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
         {success.length ? <table className="ops-table"><thead><tr><th>Client</th><th>Installed</th><th>Failed</th><th>Waiting</th><th>Success</th></tr></thead>
           <tbody>{success.map((r) => <tr key={r.customer}><td>{r.customer}</td><td>{r.installed}</td><td>{r.failed}</td><td>{r.pending}</td><td>{r.success_percent == null ? "No data" : `${r.success_percent}%`}</td></tr>)}</tbody></table> : <p className="ops-muted">No data yet. Rates appear after patches are found and installed on your endpoints.</p>}
       </section>
+      {insights && <>
+        <section className="card ops-report-card" aria-label="Why installs failed">
+          <h2>Why installs failed</h2>
+          <p>{insights.failures.failed ? `${insights.failures.failed} of ${insights.failures.runs} patch jobs failed in the last ${insights.failures.days} days.` : insights.failures.runs ? `No failures in ${insights.failures.runs} patch jobs over the last ${insights.failures.days} days.` : "No patch jobs have finished yet."}</p>
+          {insights.failures.reasons.length > 0 && <table className="ops-table"><thead><tr><th>Reason</th><th>Times</th><th>Endpoints</th><th>What to do</th></tr></thead>
+            <tbody>{insights.failures.reasons.map((f) => <tr key={f.code}><td><strong>{f.reason}</strong></td><td>{f.count}</td><td>{f.endpoints.join(", ")}</td><td><small>{f.what_to_do}</small></td></tr>)}</tbody></table>}
+        </section>
+        <section className="card ops-report-card" aria-label="Agent check-ins">
+          <h2>Agent check-ins</h2>
+          <p>{insights.agents.installed ? `${insights.agents.checked_in_24h} of ${insights.agents.installed} agents checked in during the last 24 hours. Versions: ${insights.agents.versions.map((v) => `${v.version} (${v.count})`).join(", ")}.` : "No agents installed yet."}</p>
+          {insights.agents.silent.length > 0 && <p className="ops-note">Not heard from in over a day: {insights.agents.silent.map((d) => d.hostname).join(", ")}. Patches cannot reach these until they check in.</p>}
+        </section>
+        {insights.catalog.length > 0 && <details className="card ops-report-card">
+          <summary>Results by update ({insights.catalog.length})</summary>
+          <table className="ops-table"><thead><tr><th>Update</th><th>Installed</th><th>Failed</th><th>Waiting</th><th>Success</th></tr></thead>
+            <tbody>{insights.catalog.map((u) => <tr key={u.name}><td>{u.name}</td><td>{u.installed}</td><td>{u.failed}</td><td>{u.waiting}</td><td>{u.success_percent == null ? "Not tried yet" : `${u.success_percent}%`}</td></tr>)}</tbody></table>
+        </details>}
+      </>}
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
       {activeScans.length > 0 && <p className="ops-note" role="status">{activeScans.map((d) => `${d.hostname} · scan #${d.scan_run_id} ${d.scan_state}`).join(". ")}. Results refresh automatically.</p>}
       {previousScans.length > 0 && <p className="ops-note">Fresh scan required after a boot or enrollment change for {previousScans.map((d) => d.hostname).join(", ")}. Previous findings and installation records are shown for reference.</p>}
