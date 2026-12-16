@@ -39,6 +39,10 @@ form.addEventListener('change',()=>{
   document.getElementById('bar').style.width=(done/QUESTIONS.length*100)+'%';
   document.getElementById('progressText').textContent=`${done} of ${QUESTIONS.length} questions answered`;
   btn.disabled = done!==QUESTIONS.length;
+  const left=QUESTIONS.length-done;
+  document.getElementById('helperText').textContent = left
+    ? `${left} more ${left===1?'question':'questions'} to answer before you can see your results. Question 10 is optional.`
+    : 'All set. Question 10 is optional.';
 });
 function score(q, label){
   const base = CHOICES.find(c=>c.label===label).good;

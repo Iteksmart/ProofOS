@@ -84,7 +84,7 @@ tr.group td { background: var(--accent-soft); font: 600 12px var(--mono); letter
 
   <section class="totals" aria-label="Totals">
     <div class="total main"><p class="eyebrow">Estimated value per year</p><strong id="t-value">—</strong><span id="t-value-sub"></span></div>
-    <div class="total"><p class="eyebrow">ProofOS cost per year</p><strong id="t-cost">—</strong><span id="t-cost-sub"></span></div>
+    <div class="total"><p class="eyebrow">ProofOS cost per year</p><strong id="t-cost">—</strong><span id="t-cost-sub"></span><span id="t-cost-year" style="display:block;margin-top:4px"></span></div>
     <div class="total"><p class="eyebrow">Return</p><strong id="t-roi">—</strong><span>Value for every $1 spent</span></div>
     <div class="total"><p class="eyebrow">Technician hours freed</p><strong id="t-hours">—</strong><span id="t-hours-sub">Per year</span></div>
   </section>
@@ -117,11 +117,19 @@ tr.group td { background: var(--accent-soft); font: 600 12px var(--mono); letter
     <h2>How these numbers are worked out</h2>
     <p>Time value = hours saved × technician cost. Tool value = what comparable products list publicly today. Risk value = how likely an incident is in a year × what it costs × how much ProofOS reduces it, and is shown separately so you can leave it out.</p>
     <p>Market reference points used for the defaults: per-endpoint RMM pricing of roughly $1.50 to $3.75 per endpoint per month (<a href="https://www.channelinsider.com/channel-business/helpdesk-itsm-and-other-tools/atera-ninjaone-msp-rmm-comparison/">Channel Insider</a>, <a href="https://www.flamingo.run/blog/ninjaone-vs-atera">Flamingo</a>); per-technician RMM/PSA plans of about $129 to $209 per month (<a href="https://heliosmsp.io/guides/ninjaone-vs-atera">Helios</a>); infrastructure monitoring at about $15 per host per month and APM at about $31 (<a href="https://last9.io/blog/datadog-pricing-all-your-questions-answered/">Last9</a>); small-business downtime commonly estimated at $1,000 to $10,000 per hour (<a href="https://www.xurrent.com/blog/cost-of-downtime">Xurrent</a>, <a href="https://www.atlassian.com/incident-management/kpis/cost-of-downtime">Atlassian</a>).</p>
+    <h3 style="color:var(--ink);margin:6px 0 0">What we assume</h3>
+    <ul style="margin:0;padding-left:20px;display:grid;gap:4px">
+      <li>Cost is list price before tax: endpoints × plan price, less the volume discount (10% from 500 endpoints, 20% from 2,000, 30% from 10,000), with a $99 monthly minimum. Paying yearly costs 10 months.</li>
+      <li>Community (free, up to 25 endpoints) is not in the plan list because it costs $0.</li>
+      <li>Ticket-based lines assume 0.4 tickets per endpoint per month.</li>
+      <li>Tool savings count only if you would cancel that tool. Set them aside if you would keep it.</li>
+      <li>Outage and incident savings are left out until you tick the box, because they depend on things that may never happen.</li>
+    </ul>
     <p>The minutes saved per task are our assumptions. If you try the free plan, time a few of these jobs yourself and trust your number over ours.</p>
   </section>
 </div>
 
-<script src="/value.js?v=20261216" defer></script>
+<script src="/value.js?v=20261216b" defer></script>
 
 <div id="site-foot"></div>
 </body>

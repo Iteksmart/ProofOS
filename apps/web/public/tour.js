@@ -23,5 +23,15 @@
   });
   back.addEventListener("click", () => show(Math.max(0, at - 1)));
   next.addEventListener("click", () => show((at + 1) % tabs.length));
+  const copy = root.querySelector('[data-tour="copy"]');
+  copy?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(copy.parentElement.querySelector("code").textContent);
+      copy.textContent = "Copied";
+    } catch (e) {
+      copy.textContent = "Select the text to copy it";
+    }
+    setTimeout(() => { copy.textContent = "Copy command"; }, 2000);
+  });
   show(0);
 })();

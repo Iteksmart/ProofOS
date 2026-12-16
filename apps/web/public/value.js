@@ -87,6 +87,7 @@ function render() {
   $("t-cost-sub").textContent = minApplies
     ? `$99 monthly minimum × 12 (${i.endpoints} endpoints × $${i.price.toFixed(2)} would be $${monthly.toFixed(2)} a month)`
     : `${i.endpoints} endpoints × $${i.price.toFixed(2)} × 12${discount ? `, less ${discount * 100}% volume discount` : ""}`;
+  $("t-cost-year").textContent = `Paid yearly: ${money((cost / 12) * 10)} (two months free)`;
   $("t-value-sub").textContent = i.risk ? "Time saved, tools replaced, outages and incidents avoided" : "Time saved and tools replaced";
   $("t-roi").textContent = cost > 0 ? `${(total / cost).toFixed(1)}×` : "—";
   $("t-hours").textContent = hrs(hours);

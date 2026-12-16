@@ -105,6 +105,7 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
 .tour-box code, .tour-box.mono { font: 13px/1.7 var(--mono) }
 .tour-box code { display: block; margin-top: 8px }
 .tour-box .k { color: var(--muted) }
+.tour-copy { margin-top: 10px; font: 500 13px var(--body); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--accent); cursor: pointer }
 .tour-box .ok { color: var(--accent); font-weight: 500 }
 .tour-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line) }
 .tour-nav button { font: 600 14px var(--body); padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer }
@@ -151,7 +152,7 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
         <div class="tour-panel" role="tabpanel" id="tour-panel-1" aria-labelledby="tour-tab-1"><h3>A problem shows up</h3><p class="say">A laptop in Finance is running out of disk space. ProofOS sees it before the person using it calls you.</p><div class="tour-box"><strong>Alert: disk 96% full</strong><br><span class="k">FIN-LAPTOP-07 · Contoso Accounting · 2:06 AM</span></div><div class="tour-box"><strong>Evidence</strong><br>C: has 9.1 GB free of 238 GB. Temporary files are using 31 GB.</div></div>
         <div class="tour-panel" role="tabpanel" id="tour-panel-2" aria-labelledby="tour-tab-2" hidden><h3>You see the fix first</h3><p class="say">The AI suggests what to do and shows the exact command. Nothing has run yet.</p><div class="tour-box"><strong>Suggested: delete temporary files older than 7 days</strong><code style="white-space:pre-wrap">Get-ChildItem $env:TEMP -Recurse -File |
   Where-Object LastWriteTime -lt (Get-Date).AddDays(-7) |
-  Remove-Item</code></div><div class="tour-box"><span class="k">This client is set to</span> <strong>Ask first</strong></div></div>
+  Remove-Item</code><button type="button" class="tour-copy" data-tour="copy">Copy command</button></div><div class="tour-box"><span class="k">This client is set to</span> <strong>Ask first</strong></div></div>
         <div class="tour-panel" role="tabpanel" id="tour-panel-3" aria-labelledby="tour-tab-3" hidden><h3>A person approves it</h3><p class="say">You read it and say yes or no. For routine fixes you trust, you can let ProofOS go ahead, client by client.</p><div class="tour-box"><strong>Approval needed</strong><br>Delete old temporary files on FIN-LAPTOP-07</div><div class="tour-box"><span class="ok">✓ Approved by m.chen</span><br><span class="k">2:11 AM</span></div></div>
         <div class="tour-panel" role="tabpanel" id="tour-panel-4" aria-labelledby="tour-tab-4" hidden><h3>It runs and is checked</h3><p class="say">The agent does the work and reports back. If it had failed, you would see the reason here.</p><div class="tour-box"><strong>Finished in 48 seconds</strong><br>27.4 GB freed. Disk is now 84% full.</div><div class="tour-box"><span class="ok">✓ Alert cleared</span><br><span class="k">Nobody drove out. Nobody was interrupted.</span></div></div>
         <div class="tour-panel" role="tabpanel" id="tour-panel-5" aria-labelledby="tour-tab-5" hidden><h3>You can prove it</h3><p class="say">The whole thing is now one signed record. Hand it to the client, the auditor or your insurer, and they can check it has not been changed.</p><div class="tour-box mono"><span class="k">what&nbsp;&nbsp;</span> Deleted temp files older than 7 days<br><span class="k">who&nbsp;&nbsp;&nbsp;</span> ProofOS agent (approved by m.chen)<br><span class="k">where&nbsp;</span> FIN-LAPTOP-07<br><span class="k">when&nbsp;&nbsp;</span> 02:12:04 UTC<br><span class="k">why&nbsp;&nbsp;&nbsp;</span> Alert: disk 96% full<br><span class="ok">✓ signature valid · chain verified</span></div><div class="actions" style="margin-top:18px"><a class="cta small" href="/app">Start free</a><a class="cta secondary small" href="#demo">Book a demo</a></div></div>
@@ -205,15 +206,15 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
     <p class="lede">Per managed endpoint per month, in US dollars. No per-technician fees: add your whole team.</p>
     <div class="plans">
       <div class="plan"><span class="tag">Free</span><h3>Community</h3><div class="price">$0</div><small class="fine">up to 25 endpoints</small>
-        <ul><li>Everything in Essentials</li><li>Self-hosted or on our cloud</li><li>Community support</li></ul>
+        <ul><li>Every Essentials feature, for up to 25 endpoints</li><li>No card and no monthly minimum</li><li>Self-hosted or on our cloud</li><li>Community support</li></ul>
         <a class="cta secondary" href="/app">Start free</a></div>
-      <div class="plan"><span class="tag">&nbsp;</span><h3>Essentials</h3><div class="price">$3<small> /endpoint/mo</small></div><small class="fine">Keep everything monitored and patched</small>
+      <div class="plan"><span class="tag">&nbsp;</span><h3>Essentials</h3><div class="price">$3<small> /endpoint/mo</small></div><small class="fine" style="margin:0 0 6px">or $30 /endpoint/year paid yearly<br>$99/month minimum ($990/year)</small><small class="fine">Keep everything monitored and patched</small>
         <ul><li>Agent, inventory and scripts</li><li>Monitoring and alerts</li><li>Windows, macOS and Linux patching</li><li>App catalogue</li><li>Tickets and knowledge base</li><li>Signed proof of every action</li></ul>
         <a class="cta secondary" href="/app">Choose Essentials</a></div>
-      <div class="plan pick"><span class="tag">Recommended for MSPs</span><h3>Professional</h3><div class="price">$5<small> /endpoint/mo</small></div><small class="fine">Run the whole service</small>
+      <div class="plan pick"><span class="tag">Recommended for MSPs</span><h3>Professional</h3><div class="price">$5<small> /endpoint/mo</small></div><small class="fine" style="margin:0 0 6px">or $50 /endpoint/year paid yearly<br>$99/month minimum ($990/year)</small><small class="fine">Run the whole service</small>
         <ul><li>Everything in Essentials</li><li>Customers, contracts, billing, time and portal</li><li>Staged rollouts</li><li>Recorded remote terminal and desktop</li><li>Posture and just-in-time access</li><li>All connectors</li><li>Single sign-on (SAML)</li><li>Compliance audits and reports</li></ul>
         <a class="cta" href="/app">Choose Professional</a></div>
-      <div class="plan"><span class="tag">&nbsp;</span><h3>Assured</h3><div class="price">$7.50<small> /endpoint/mo</small></div><small class="fine">For audited and regulated work</small>
+      <div class="plan"><span class="tag">&nbsp;</span><h3>Assured</h3><div class="price">$7.50<small> /endpoint/mo</small></div><small class="fine" style="margin:0 0 6px">or $75 /endpoint/year paid yearly<br>$99/month minimum ($990/year)</small><small class="fine">For audited and regulated work</small>
         <ul><li>Everything in Professional</li><li>Logs, metrics, traces and dashboards</li><li>Independent timestamps (RFC 3161)</li><li>Priority support</li></ul>
         <a class="cta secondary" href="/app">Choose Assured</a></div>
       <div class="plan home-plan"><div><span class="tag">For families</span><h3>ProofOS Home</h3><small class="fine">Free for up to 25 devices, no card. A safety score for your household, a scam checker, a help button for relatives and a family vault.</small></div>
@@ -260,7 +261,7 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--m
         </div>
         <label>What would you like to see? <span class="fine">(optional)</span><textarea name="message" rows="3" maxlength="4000"></textarea></label>
         <label class="hp" aria-hidden="true">Fax<input name="fax" tabindex="-1" autocomplete="off"></label>
-        <label class="check"><input name="consent" type="checkbox" required> I agree that iTechSmart may contact me about ProofOS. I can unsubscribe at any time. See the <a href="/privacy.html">privacy policy</a>.</label>
+        <label class="check"><input name="consent" type="checkbox" required><span>I agree that iTechSmart may contact me about ProofOS. I can unsubscribe at any time. See the <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>.</span></label>
         <button class="cta" type="submit">Request a demo</button>
         <p id="demo-status" role="status" class="fine"></p>
       </form>
