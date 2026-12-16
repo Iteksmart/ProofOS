@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Estimate the yearly value of ProofOS for your business, feature by feature.">
+<meta name="description" content="Work out what ProofOS costs and what it saves you in a year, with the sums shown.">
 <title>ProofOS Value Calculator</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -41,6 +41,7 @@ h2 { font: 600 20px/1.25 var(--display); margin: 0 0 4px; }
 .inputs { display: grid; gap: 12px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); }
 @media (max-width: 900px) { .inputs { position: static; } }
 label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+select { font: 500 14px var(--body); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; min-width: 0; }
 input[type=number] { font: 500 15px var(--mono); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: 100%; }
 input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .note { font-size: 12.5px; color: var(--muted); }
@@ -75,15 +76,15 @@ tr.group td { background: var(--accent-soft); font: 600 12px var(--mono); letter
 
 <div class="wrap">
   <header>
-    <p class="eyebrow">ProofOS · return on investment</p>
-    <h1>What ProofOS is worth to your business</h1>
+    <p class="eyebrow">Value calculator</p>
+    <h1>What ProofOS costs, and what it saves you</h1>
     <div class="cta-bar" style="margin:14px 0 4px"><a class="cta" href="/app">Start free: up to 25 endpoints</a><a class="cta secondary" href="/app">Sign in</a></div>
-    <p class="lede">Each feature below is valued from your own numbers. Change the assumptions on the left and every line recalculates. Figures are estimates for planning, not a guarantee; the working is shown on every line so you can check it.</p>
+    <p class="lede">Put in your own numbers and pick a plan. Only features in that plan are counted, and every line shows its sum so you can disagree with it. These are estimates, not measured results or a guarantee.</p>
   </header>
 
   <section class="totals" aria-label="Totals">
-    <div class="total main"><p class="eyebrow">Estimated value per year</p><strong id="t-value">—</strong><span id="t-value-sub">Time saved, tools replaced and risk reduced</span></div>
-    <div class="total"><p class="eyebrow">ProofOS cost per year</p><strong id="t-cost">—</strong><span id="t-cost-sub">At the price on the left</span></div>
+    <div class="total main"><p class="eyebrow">Estimated value per year</p><strong id="t-value">—</strong><span id="t-value-sub"></span></div>
+    <div class="total"><p class="eyebrow">ProofOS cost per year</p><strong id="t-cost">—</strong><span id="t-cost-sub"></span></div>
     <div class="total"><p class="eyebrow">Return</p><strong id="t-roi">—</strong><span>Value for every $1 spent</span></div>
     <div class="total"><p class="eyebrow">Technician hours freed</p><strong id="t-hours">—</strong><span id="t-hours-sub">Per year</span></div>
   </section>
@@ -97,8 +98,8 @@ tr.group td { background: var(--accent-soft); font: 600 12px var(--mono); letter
       <label for="techcost">Technician cost per hour (fully loaded, $)<input id="techcost" type="number" min="1" value="55"></label>
       <label for="billrate">Your billable rate per hour, if you bill clients ($)<input id="billrate" type="number" min="0" value="125"></label>
       <label for="downtime">Cost of one hour of downtime ($)<input id="downtime" type="number" min="0" value="5000"></label>
-      <label for="price">ProofOS price per endpoint per month ($)<input id="price" type="number" min="0" step="0.25" value="4"></label>
-      <div class="toggle"><input type="checkbox" id="includeRisk" checked><label for="includeRisk" style="display:inline">Include risk reduction (expected loss avoided)</label></div>
+      <label for="price">Plan<select id="price"><option value="3">Essentials, $3 per endpoint a month</option><option value="5" selected>Professional, $5 per endpoint a month</option><option value="7.5">Assured, $7.50 per endpoint a month</option></select></label>
+      <div class="toggle"><input type="checkbox" id="includeRisk"><label for="includeRisk" style="display:inline">Also count outages and incidents avoided (a rougher estimate)</label></div>
       <p class="note">Defaults are an example 250-endpoint business. Downtime for small firms is commonly put between $1,000 and $10,000 an hour; use your own figure if you have one.</p>
     </form>
 
@@ -116,11 +117,11 @@ tr.group td { background: var(--accent-soft); font: 600 12px var(--mono); letter
     <h2>How these numbers are worked out</h2>
     <p>Time value = hours saved × technician cost. Tool value = what comparable products list publicly today. Risk value = how likely an incident is in a year × what it costs × how much ProofOS reduces it, and is shown separately so you can leave it out.</p>
     <p>Market reference points used for the defaults: per-endpoint RMM pricing of roughly $1.50 to $3.75 per endpoint per month (<a href="https://www.channelinsider.com/channel-business/helpdesk-itsm-and-other-tools/atera-ninjaone-msp-rmm-comparison/">Channel Insider</a>, <a href="https://www.flamingo.run/blog/ninjaone-vs-atera">Flamingo</a>); per-technician RMM/PSA plans of about $129 to $209 per month (<a href="https://heliosmsp.io/guides/ninjaone-vs-atera">Helios</a>); infrastructure monitoring at about $15 per host per month and APM at about $31 (<a href="https://last9.io/blog/datadog-pricing-all-your-questions-answered/">Last9</a>); small-business downtime commonly estimated at $1,000 to $10,000 per hour (<a href="https://www.xurrent.com/blog/cost-of-downtime">Xurrent</a>, <a href="https://www.atlassian.com/incident-management/kpis/cost-of-downtime">Atlassian</a>).</p>
-    <p>Every action ProofOS takes is signed and recorded, so after rollout you can replace these estimates with measured figures from your own workspace.</p>
+    <p>The minutes saved per task are our assumptions. If you try the free plan, time a few of these jobs yourself and trust your number over ours.</p>
   </section>
 </div>
 
-<script src="/value.js?v=20261202" defer></script>
+<script src="/value.js?v=20261216" defer></script>
 
 <div id="site-foot"></div>
 </body>

@@ -27,7 +27,7 @@ const LINES = [
     (i) => { const h = (i.endpoints * 0.4) * 12 * (5 / 60); return [h * i.techcost, `${Math.round(i.endpoints * 0.4)} tickets/month × 5 min saved each × 12`, h]; }],
   ["Run the service desk", "Tickets with response targets", "Every request with an owner, endpoint, customer and SLA; customer replies and internal notes kept apart.", "tools",
     (i) => [i.techs * 50 * 12, `${i.techs} techs × ~$50/month for a separate help-desk product`, 0]],
-  ["Run the service desk", "Time tracking and signed invoices", "Billable time flows into monthly invoices that are signed so they cannot be altered; exports to QuickBooks and Xero.", "time",
+  ["Run the service desk", "Time tracking and signed invoices", "Billable time goes onto monthly invoices, so less of it is forgotten. Export files for QuickBooks and Xero.", "time",
     (i) => { const leaked = i.techs * 1500 * 0.03; return [i.billrate > 0 ? leaked * i.billrate : 0, `${i.techs} techs × 1,500 billable h/year × 3% previously unbilled × ${money(i.billrate)}/h`, 0]; }],
   ["Run the service desk", "Customer portal", "Clients see their tickets and invoices and reply themselves, so fewer \"any update?\" calls.", "time",
     (i) => { const h = (i.endpoints * 0.4) * 12 * 0.2 * (6 / 60); return [h * i.techcost, `20% of tickets × 6 min status call avoided × 12`, h]; }],
@@ -37,12 +37,25 @@ const LINES = [
     (i) => [0.05 * 120000 * 0.25, `5% yearly chance of a credential-led incident × $120,000 impact × 25% reduction`, 0]],
   ["Stay secure", "Device posture and vulnerabilities", "Checks encryption, firewall and antivirus on every endpoint and matches installed software against known vulnerabilities.", "risk",
     (i) => [0.04 * 120000 * 0.2 * Math.min(1, i.endpoints / 250), `4% yearly breach chance × $120,000 × 20% reduction (scaled to fleet size)`, 0]],
-  ["Prove it", "Signed, tamper-evident record of every action", "Who did what, when and who approved it, independently timestamped. Answers audits, client disputes and insurance questions with evidence.", "time",
+  ["Prove it", "Signed, tamper-evident record of every action", "Who did what, when and who approved it. Answers audits, client disputes and insurance questions with evidence.", "time",
     (i) => { const h = 60; return [h * i.techcost, `60 h/year of audit and evidence gathering avoided`, h]; }],
   ["Prove it", "Compliance reports and audits", "Scored security, compliance and governance audits with a shareable report.", "tools",
     (i) => [1200, `Replaces a basic compliance-reporting tool (~$100/month)`, 0]],
 ];
 
+// Lowest per-endpoint price whose plan includes the line; anything not listed is in Essentials.
+const NEEDS = {
+  "Bad updates stopped at the pilot ring": 5,
+  "Logs, metrics, traces and dashboards": 7.5,
+  "Remote terminal and desktop": 5,
+  "Time tracking and signed invoices": 5,
+  "Customer portal": 5,
+  "Change management": 5,
+  "Privileged access and vault": 5,
+  "Device posture and vulnerabilities": 5,
+  "AI ticket assistant": 5,
+  "Compliance reports and audits": 5,
+};
 const $ = (id) => document.getElementById(id);
 function inputs() {
   const n = (id) => Math.max(0, Number($(id).value) || 0);
@@ -51,7 +64,7 @@ function inputs() {
 }
 function render() {
   const i = inputs();
-  const rows = LINES.map(([group, name, what, kind, fn]) => { const [value, how, hours] = fn(i); return { group, name, what, kind, value: kind === "risk" && !i.risk ? 0 : value, how, hours }; });
+  const rows = LINES.filter(([, name]) => (NEEDS[name] || 0) <= i.price).map(([group, name, what, kind, fn]) => { const [value, how, hours] = fn(i); return { group, name, what, kind, value: kind === "risk" && !i.risk ? 0 : value, how, hours }; });
   const max = Math.max(...rows.map((r) => r.value), 1);
   let html = "", group = "";
   for (const r of rows) {
@@ -64,7 +77,8 @@ function render() {
   const total = rows.reduce((s, r) => s + r.value, 0);
   // Paid plans have a $99 monthly minimum (see Pricing); the free Community tier has none.
   const MONTHLY_MINIMUM = 99;
-  const monthly = i.endpoints * i.price;
+  const discount = i.endpoints >= 10000 ? 0.3 : i.endpoints >= 2000 ? 0.2 : i.endpoints >= 500 ? 0.1 : 0;
+  const monthly = i.endpoints * i.price * (1 - discount);
   const minApplies = i.price > 0 && monthly < MONTHLY_MINIMUM;
   const cost = (minApplies ? MONTHLY_MINIMUM : monthly) * 12;
   const hours = rows.reduce((s, r) => s + r.hours, 0);
@@ -72,7 +86,8 @@ function render() {
   $("t-cost").textContent = money(cost);
   $("t-cost-sub").textContent = minApplies
     ? `$99 monthly minimum × 12 (${i.endpoints} endpoints × $${i.price.toFixed(2)} would be $${monthly.toFixed(2)} a month)`
-    : `${i.endpoints} endpoints × $${i.price.toFixed(2)} × 12`;
+    : `${i.endpoints} endpoints × $${i.price.toFixed(2)} × 12${discount ? `, less ${discount * 100}% volume discount` : ""}`;
+  $("t-value-sub").textContent = i.risk ? "Time saved, tools replaced, outages and incidents avoided" : "Time saved and tools replaced";
   $("t-roi").textContent = cost > 0 ? `${(total / cost).toFixed(1)}×` : "—";
   $("t-hours").textContent = hrs(hours);
   $("t-hours-sub").textContent = `About ${Math.round(hours / Math.max(1, i.techs) / 47)} h per technician per week`;
@@ -80,8 +95,8 @@ function render() {
 }
 try {
   const saved = JSON.parse(localStorage.getItem("proofos-value") || "null");
-  if (saved) for (const k of ["endpoints", "servers", "techs", "techcost", "billrate", "downtime", "price"]) if (saved[k] != null) $(k).value = saved[k];
-  if (saved && saved.risk === false) $("includeRisk").checked = false;
+  if (saved) for (const k of ["endpoints", "servers", "techs", "techcost", "billrate", "downtime", "price"]) if (saved[k] != null && (k !== "price" || [3, 5, 7.5].includes(saved[k]))) $(k).value = saved[k];
+  if (saved) $("includeRisk").checked = saved.risk === true;
 } catch (e) { /* storage unavailable */ }
 $("assumptions").addEventListener("input", render);
 $("assumptions").addEventListener("submit", (e) => e.preventDefault());
