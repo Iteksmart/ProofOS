@@ -97,7 +97,7 @@ export function RemoteTerminal({ api, apiBase, authToken, device, canWrite }) {
           {r.status === "ended" && <button className="ops-link" onClick={() => showRecording(r.id)}>View recording</button>}</li>)}</ul></div>}
       {replay && <div className="card terminal-replay" aria-label="Session recording">
         <div className="ops-toolbar"><strong>Recording · session #{replay.session_id}</strong>
-          <Status tone={replay.recording_complete ? "good" : "warn"}>{replay.recording_complete ? "complete, hash matches" : "truncated"}</Status>
+          <Status tone={replay.deleted ? "neutral" : replay.recording_complete ? "good" : "warn"}>{replay.deleted ? "deleted after your retention period; the signed hash is kept" : replay.recording_complete ? "complete, hash matches" : "truncated"}</Status>
           <button className="ops-link" onClick={() => setReplay(null)}>Close</button></div>
         <small className="ops-muted">SHA-256 {replay.transcript_sha256.slice(0, 24)}… · {replay.bytes_in} bytes typed · {replay.bytes_out} bytes output</small>
         <pre>{replay.events.map((e) => (e.d === "in" ? `⟩ ${JSON.stringify(e.data)}\n` : e.data)).join("")}</pre>

@@ -1,7 +1,32 @@
+import { askConfirm } from "./ConfirmDialog.jsx";
 import PasswordInput from "./PasswordInput.jsx";
 import React, { useEffect, useState } from "react";
 
-export function MfaCard({ api, isAdmin, onEnabled }) {
+export function RecordingRetention({ api }) {
+  const [days, setDays] = useState(null);
+  const [note, setNote] = useState("");
+  useEffect(() => { api("/v1/remote-recordings/retention").then((r) => setDays(r.days)).catch((e) => setNote(e.message)); }, []);
+  async function choose(next) {
+    setNote("");
+    if (next && (!days || next < days) && !await askConfirm(`Terminal recordings older than ${next} days will be permanently deleted, including ones you already have, starting within a few minutes. The signed record that each session happened is kept.`)) return;
+    try { setDays((await api("/v1/remote-recordings/retention", { method: "PUT", body: JSON.stringify({ days: next }) })).days); setNote("Saved."); } catch (e) { setNote(e.message); }
+  }
+  if (days === null) return null;
+  return (
+    <section className="card ops-section" aria-label="Recording retention">
+      <h2 className="ops-section-title">Terminal recordings</h2>
+      <label>Keep recordings<select value={days} onChange={(e) => choose(Number(e.target.value))}>
+        <option value={0}>Until I delete the workspace</option>
+        {[30, 90, 180, 365, 730].map((d) => <option key={d} value={d}>For {d} days</option>)}</select></label>
+      <p className="ops-muted">Applies to remote terminal sessions. Desktop sessions are recorded by MeshCentral and follow its own settings.</p>
+      {note && <p role="status" className="ops-muted">{note}</p>}
+    </section>
+  );
+}
+
+export function MfaCard({ api, isAdmin, roster, onEnabled }) {
+  const [people, setPeople] = useState([]);
+  useEffect(() => { if (roster) api("/v1/auth/mfa/coverage").then(setPeople).catch(() => {}); }, [roster]);
   const [status, setStatus] = useState(null);
   const [setup, setSetup] = useState(null);
   const [codes, setCodes] = useState(null);
@@ -33,6 +58,7 @@ export function MfaCard({ api, isAdmin, onEnabled }) {
           <button className="ops-button primary">Turn on</button>
         </form>
       )}
+      {people.length > 0 && <p className="ops-muted" data-testid="mfa-coverage">{people.filter((p) => p.enabled).length} of {people.length} {people.length === 1 ? "person has" : "people have"} it on.{people.some((p) => !p.enabled) && ` Not yet: ${people.filter((p) => !p.enabled).map((p) => p.email).join(", ")}`}</p>}
       {isAdmin && status.enabled && <label><input type="checkbox" checked={status.required} onChange={(e) => act(() => post("/v1/auth/mfa/require", { required: e.target.checked }))} /> Require it for everyone in this workspace who signs in with a password</label>}
       {status.enabled && !status.required && (
         <form onSubmit={(e) => { e.preventDefault(); act(async () => { await post("/v1/auth/mfa/disable", form); setCodes(null); }); }}>

@@ -55,8 +55,16 @@ export function ConnectorsPanel({ api, apiBase, canWrite }) {
   const [directory, setDirectory] = useState(null);
   useEffect(() => { let org = ""; try { org = localStorage.getItem("proofos_org") || ""; } catch { /* private mode */ }
     if (org) api(`/v1/devices?org_id=${org}`).then(setDevices).catch(() => setDevices([])); }, []);
+  const [ticketed, setTicketed] = useState({});
+  async function ticketFor(f) {
+    const id = directory.connector_id;
+    try {
+      const r = await api(`/v1/connectors/${id}/active-directory/ticket`, { method: "POST", body: JSON.stringify({ title: f.title }) });
+      setTicketed((t) => ({ ...t, [f.title]: r.created ? `Ticket #${r.ticket_id} created` : `Already ticket #${r.ticket_id}` }));
+    } catch (e) { setTicketed((t) => ({ ...t, [f.title]: e.message })); }
+  }
   async function viewDirectory(c) {
-    try { setDirectory({ name: c.name, ...(await api(`/v1/connectors/${c.id}/active-directory`)) }); } catch (err) { setNote(err.message); }
+    try { setDirectory({ name: c.name, connector_id: c.id, ...(await api(`/v1/connectors/${c.id}/active-directory`)) }); } catch (err) { setNote(err.message); }
   }
   async function load() { try { setRows(await api("/v1/connectors")); } catch (e) { setNote(e.message); } }
   useEffect(() => { load(); }, []);
@@ -118,10 +126,11 @@ ${base}${c.endpoints.webhook}`);
         <div className="ops-toolbar"><h3 className="ops-section-title">Active Directory · {directory.summary?.domain || directory.name}</h3><button className="ops-button" onClick={() => setDirectory(null)}>Close</button></div>
         {!directory.collected ? <p className="ops-muted">{directory.pending ? "Collection is running on the domain controller. Check back in a minute." : directory.error ? `The last collection failed: ${directory.error}` : "Nothing collected yet. Choose Collect now."}</p> : <>
           <p className="ops-muted">{directory.summary.enabled_computers} enabled computers · {directory.summary.enabled_users} enabled users · {directory.summary.privileged_accounts} privileged accounts · {directory.summary.linked_gpos} of {directory.summary.gpos} GPOs linked · collected {relative(directory.summary.collected)}{directory.imported ? ` · ${directory.imported.created} new endpoints imported` : ""}</p>
-          {directory.findings.length ? <DataTable columns={["Severity", "Finding", "What to do"]}>{directory.findings.map((f) => <tr key={f.title}>
+          {directory.findings.length ? <DataTable columns={["Severity", "Finding", "What to do", ""]}>{directory.findings.map((f) => <tr key={f.title}>
             <td><Status tone={f.severity === "critical" ? "bad" : f.severity === "warning" ? "warn" : "neutral"}>{f.severity}</Status></td>
             <td><strong>{f.title}</strong>{f.items.length > 0 && <small>{f.items.slice(0, 12).join(", ")}{f.items.length > 12 ? ` and ${f.items.length - 12} more` : ""}</small>}</td>
-            <td><small>{f.detail}</small></td></tr>)}</DataTable> : <p className="ops-muted">No findings. The directory looks healthy.</p>}
+            <td><small>{f.detail}</small></td>
+            <td>{canWrite && <button className="ops-link" onClick={() => ticketFor(f)}>{ticketed[f.title] || "Create ticket"}</button>}</td></tr>)}</DataTable> : <p className="ops-muted">No findings. The directory looks healthy.</p>}
           <details><summary>Group Policy objects ({directory.summary.gpos})</summary><DataTable columns={["GPO", "Status", "Linked", "Modified"]}>
             {directory.summary.gpo_list.map((g) => <tr key={g.name}><td>{g.name}</td><td>{g.status}</td><td>{g.linked ? "yes" : "no"}</td><td><small>{when(g.modified)}</small></td></tr>)}</DataTable></details>
         </>}

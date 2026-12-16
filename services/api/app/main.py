@@ -240,6 +240,9 @@ async def _monitor_loop() -> None:
                 from app.services import home_jobs
 
                 home_jobs.sweep(db)  # households: new devices on the Wi-Fi and the weekly email
+                from app.services import retention
+
+                retention.sweep(db)  # old terminal recordings, and signed records of access that expired
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
                 log.warning("rollout sweep failed: %s", exc)
@@ -439,6 +442,21 @@ def agent_card():
     }
 
 
+def _ws_mfa_ok(claims: dict) -> bool:
+    if claims.get("auth_method", "password") != "password":
+        return True
+    from app.core.db import SessionLocal
+    from app.models.models import Org, User
+
+    sub_ = str(claims["sub"])
+    with SessionLocal() as db:
+        user = db.get(User, int(sub_)) if sub_.isdigit() else db.query(User).filter(User.email == sub_).first()
+        if user is None or user.totp_enabled:
+            return True
+        org = db.get(Org, user.org_id)
+        return not (org and org.require_mfa)
+
+
 @app.websocket("/v1/ws/events")
 async def ws_events(ws: WebSocket):
     token = ws.query_params.get("token", "")
@@ -448,6 +466,8 @@ async def ws_events(ws: WebSocket):
         org_id = claims.get("org_id")
         if not isinstance(org_id, int) or org_id < 1 or not claims.get("sub"):
             raise ValueError("missing user or organization claim")
+        if claims.get("purpose") or not await asyncio.to_thread(_ws_mfa_ok, claims):
+            raise ValueError("not an accepted sign-in")
     except Exception:
         await ws.close(code=1008)
         return

@@ -353,6 +353,15 @@ def mfa_status(request: Request, db: Session = Depends(get_db), user=Depends(get
     return {"enabled": bool(user.totp_enabled), "required": bool(org.require_mfa), "must_enrol": must, "recovery_codes_left": len(json.loads(user.totp_recovery or "[]"))}
 
 
+@router.get("/mfa/coverage")
+def mfa_coverage(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Who in the workspace has multi-factor sign-in on, for the people who decide whether to require it."""
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    rows = db.query(User.email, User.totp_enabled).filter(User.org_id == user.org_id).order_by(User.email).all()
+    return [{"email": email, "enabled": bool(on)} for email, on in rows]
+
+
 class MfaRequireIn(BaseModel):
     required: bool
 

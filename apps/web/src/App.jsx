@@ -37,7 +37,7 @@ import { PowerPage } from "./Power";
 import { DefencePage } from "./Defence";
 import { MigratePage } from "./Migrate";
 import { PlaybooksPage } from "./Playbooks";
-import { MfaCard, MfaGate } from "./Mfa";
+import { MfaCard, MfaGate, RecordingRetention } from "./Mfa";
 import { Icon } from "./icons";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
 
@@ -1992,7 +1992,8 @@ export default function App() {
           killSwitch={killSwitch} setKillSwitch={setKillSwitch} runAction={runAction} load={load} newUser={newUser} setNewUser={setNewUser}
           passwordForm={passwordForm} setPasswordForm={setPasswordForm} changePassword={changePassword} passwordNotice={passwordNotice}
           pushToken={pushToken} setPushToken={setPushToken} pushTokens={pushTokens} pushResult={pushResult} setPushResult={setPushResult} loadPush={loadPush} />}
-        {view === "admin" && <MfaCard api={api} isAdmin={claims.role === "admin"} />}
+        {view === "admin" && <MfaCard api={api} isAdmin={claims.role === "admin"} roster={["admin", "manager"].includes(claims.role)} />}
+        {view === "admin" && !isHome && claims.role === "admin" && <RecordingRetention api={api} />}
         {view === "audit" && (
           <>
             <div className="card form-row flex flex-wrap gap-2 items-end">

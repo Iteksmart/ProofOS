@@ -15,12 +15,13 @@ import json
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import decode_token, get_current_user
-from app.models.models import Device, RemoteSession, User
+from app.models.models import Device, Org, RemoteSession, User
 from app.services import agent_jobs, push_bridge
 from app.services.privileged import grant_is_live, terminal_approval
 
@@ -94,10 +95,14 @@ async def from_agent(device_id: int, msg: dict) -> None:
 def _authorize(token: str, session_token: str, device_id: int):
     with SessionLocal() as db:
         claims = decode_token(token)
+        if claims.get("purpose"):
+            raise PermissionError("not a sign-in token")
         user = db.query(User).filter(User.id == int(claims.get("sub", 0))).first() if str(claims.get("sub", "")).isdigit() \
             else db.query(User).filter(User.email == claims.get("sub")).first()
         if not user or user.role not in STAFF:
             raise PermissionError("staff role required")
+        if not user.totp_enabled and claims.get("auth_method", "password") == "password" and db.get(Org, user.org_id).require_mfa:
+            raise PermissionError("multi-factor sign-in required")
         s = db.query(RemoteSession).filter(RemoteSession.token == session_token).first()
         if not s or s.device_id != device_id or s.kind != "console" or s.status != "active" or s.org_id != user.org_id:
             raise PermissionError("no active console session for this device")
@@ -213,6 +218,32 @@ async def terminal_socket(ws: WebSocket, device_id: int):
         pass
 
 
+class RetentionIn(BaseModel):
+    days: int
+
+
+RETENTION_CHOICES = (0, 30, 90, 180, 365, 730)
+
+
+@router.get("/v1/remote-recordings/retention")
+def get_retention(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return {"days": db.get(Org, user.org_id).recording_retention_days}
+
+
+@router.put("/v1/remote-recordings/retention")
+def set_retention(payload: RetentionIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role != "admin":  # a shorter period deletes evidence
+        raise HTTPException(status_code=403, detail="only an admin can change how long recordings are kept")
+    if payload.days not in RETENTION_CHOICES:
+        raise HTTPException(status_code=422, detail="choose 30, 90, 180, 365 or 730 days, or 0 to keep recordings")
+    org = db.get(Org, user.org_id)
+    before, org.recording_retention_days = org.recording_retention_days, payload.days
+    db.commit()
+    emit(db, "remote.recording.retention", {"days": payload.days, "previous_days": before},
+         {"actor_id": user.email, "actor_type": "user"}, {"org_id": org.id}, {"reason": "recording retention policy"})
+    return {"days": payload.days}
+
+
 @router.get("/v1/remote/{sid}/recording")
 def recording(sid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     """The recorded transcript of an ended terminal session, with its integrity hash and receipt check."""
@@ -227,4 +258,5 @@ def recording(sid: int, db: Session = Depends(get_db), user=Depends(get_current_
     return {"session_id": s.id, "device_id": s.device_id, "status": s.status, "started_at": s.created_at, "ended_at": s.ended_at,
             "bytes_in": s.bytes_in, "bytes_out": s.bytes_out, "transcript_sha256": s.transcript_sha256,
             "recording_complete": hashlib.sha256((s.transcript or "").encode()).hexdigest() == s.transcript_sha256,
+            "deleted": not s.transcript and bool(s.bytes_in or s.bytes_out),
             "events": events}

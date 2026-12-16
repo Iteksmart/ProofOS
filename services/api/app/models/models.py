@@ -30,6 +30,7 @@ class Org(Base):
     enroll_key_created_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     require_mfa: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    recording_retention_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = keep terminal recordings
     escalate_after_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = off
     escalate_email: Mapped[str] = mapped_column(String(255), default="", server_default="")
     escalate_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

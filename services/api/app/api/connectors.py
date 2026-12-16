@@ -349,6 +349,42 @@ def active_directory_view(connector_id: int, db: Session = Depends(get_db), user
             "imported": imported}
 
 
+class FindingTicketIn(BaseModel):
+    title: str
+
+
+@router.post("/{connector_id}/active-directory/ticket")
+def active_directory_ticket(connector_id: int, payload: FindingTicketIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Open a ticket for one current finding. The text comes from the collection, not from the caller."""
+    from app.api.tickets import TICKET_STAFF, _severity, _sla_due
+    from app.models.models import Ticket
+    from app.services.security_ai import latest_ad_snapshot
+
+    if user.role not in TICKET_STAFF:
+        raise HTTPException(status_code=403, detail="ticket staff only")
+    c = _own(db, user, connector_id)
+    if c.kind != "active_directory":
+        raise HTTPException(status_code=404, detail="not an Active Directory connector")
+    snap = latest_ad_snapshot(db, c)
+    finding = next((f for f in active_directory.findings(snap or {}) if f["title"] == payload.title), None) if snap else None
+    if finding is None:
+        raise HTTPException(status_code=404, detail="that finding is not in the latest collection")
+    title = f"Active Directory: {finding['title']}"[:500]
+    existing = db.query(Ticket.id).filter(Ticket.org_id == user.org_id, Ticket.title == title, Ticket.status.in_(["open", "in_progress", "pending"])).first()
+    if existing:
+        return {"ticket_id": existing[0], "created": False}
+    body = finding["detail"] + ("\n\nAffected:\n" + "\n".join(str(i) for i in finding["items"]) if finding["items"] else "")
+    priority = {"critical": "high", "warning": "normal"}.get(finding["severity"], "low")
+    config = json.loads(c.config or "{}") if isinstance(c.config, str) else (c.config or {})
+    t = Ticket(org_id=user.org_id, title=title, body=body, priority=priority, severity=_severity(priority, title, body),
+               category="general", device_id=config.get("dc_device_id"), due_at=_sla_due(priority))
+    db.add(t)
+    db.commit()
+    emit(db, "ticket.created", {"title": t.title, "id": t.id, "priority": t.priority}, actor_of(user),
+         {"org_id": t.org_id, "ticket_id": t.id}, {"reason": "Active Directory finding"})
+    return {"ticket_id": t.id, "created": True}
+
+
 @router.post("/{connector_id}/connectwise/webhook")
 async def connectwise_webhook(connector_id: int, request: Request, db: Session = Depends(get_db)):
     """ConnectWise callbacks cannot set headers, so the inbound token travels as ?token=. The body only names the ticket."""
