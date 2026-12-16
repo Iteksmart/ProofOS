@@ -23,8 +23,8 @@ from sqlalchemy.orm import Session
 
 ORDER = ["community", "essentials", "professional", "assured"]
 PLANS = {
-    "community": {"name": "Community", "price": 0.0, "endpoint_limit": 25, "hosting": "Self-hosted",
-                  "summary": "Free for small teams and evaluation. Run it yourself."},
+    "community": {"name": "Community", "price": 0.0, "endpoint_limit": 25, "hosting": "Cloud or self-hosted",
+                  "summary": "Free for small teams and evaluation. On our cloud or your own servers."},
     "essentials": {"name": "Essentials", "price": 3.0, "endpoint_limit": None, "hosting": "Cloud or self-hosted",
                    "summary": "Keep every endpoint monitored, patched and up to date."},
     "professional": {"name": "Professional", "price": 5.0, "endpoint_limit": None, "hosting": "Cloud or self-hosted",
