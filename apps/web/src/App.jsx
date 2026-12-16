@@ -4,6 +4,7 @@ import { askConfirm } from "./ConfirmDialog.jsx";
 import EscalationPanel from "./Escalation.jsx";
 import HomeDashboard from "./HomeDashboard.jsx";
 import HomeExtras from "./HomeExtras.jsx";
+import HomeSafety from "./HomeSafety.jsx";
 import OnCallPanel from "./OnCall.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
@@ -1366,6 +1367,7 @@ export default function App() {
         {(view === "dash" || view === "devices") && devicePhase === "ready" && <UsageBanner api={api} devices={devices} />}
         {view === "dash" && !isHome && canWrite && <SetupGuide key={orgId} api={api} orgId={orgId} features={plan?.features} devices={devices} customers={customers} tickets={tickets} users={users} onNavigate={setView} dataPhase={setupPhase} onRetry={retrySetup} />}
         {view === "dash" && isHome && <HomeDashboard api={api} canWrite={canWrite} apiBase={API} onChanged={() => setHomeVersion((n) => n + 1)} />}
+        {view === "dash" && isHome && <HomeSafety key={`safety-${homeVersion}`} api={api} />}
         {view === "dash" && isHome && <HomeExtras key={homeVersion} api={api} apiBase={API} canWrite={canWrite} />}
         {view === "dash" && !isHome && (
           <>

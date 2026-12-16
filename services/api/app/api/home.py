@@ -12,11 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
-from app.core.security import actor_of, get_current_user
+from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
 from app.core.proof import emit
 from app.models.models import Alert, Device, EstateItem, Org
 from app.schemas.schemas import DeviceCreate
-from app.services import estate, home, lifecycle, plans, vault
+from app.services import estate, home, home_safety, lifecycle, plans, vault
 
 router = APIRouter()
 
@@ -267,3 +267,24 @@ def ask_for_help(payload: HelpIn, db: Session = Depends(get_db)):
     except Exception as exc:  # noqa: BLE001 - the alert is already raised
         logging.getLogger("proofos.home").warning("help email failed: %s", type(exc).__name__)
     return {"sent": True}
+
+
+# ------------------------------------------------------------------------------- Home Safety Check
+scam_limiter = SlidingWindowLimiter(max_calls=20, window_seconds=3600.0)
+
+
+@router.get("/safety")
+def safety(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return home_safety.check(db, user.org_id)
+
+
+class ScamIn(BaseModel):
+    text: str = Field(min_length=5, max_length=8000)
+
+
+@router.post("/scam-check")
+def scam_check(payload: ScamIn, user=Depends(get_current_user)):
+    """A second opinion on a pasted text or email. The message is not stored or written to the proof record."""
+    if not scam_limiter.allow(f"org:{user.org_id}"):
+        raise HTTPException(status_code=429, detail="that's a lot of messages in one hour; try again a bit later")
+    return home_safety.scam_check(payload.text, user.org_id)
