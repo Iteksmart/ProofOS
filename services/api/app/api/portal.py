@@ -235,5 +235,10 @@ def decide_quote(quote_id: int, payload: PortalQuoteDecision, link: PortalLink =
     q.status = "accepted" if payload.accept else "declined"
     q.decided_at, q.decided_by = dt.datetime.now(dt.timezone.utc), link.contact_email
     db.commit()
-    emit(db, f"billing.quote.{q.status}", {"quote_id": q.id, "total": q.total}, _actor(link), {"org_id": link.org_id}, {"reason": "customer decision in portal"})
+    from app.api.billing import _lines_digest
+
+    record = emit(db, f"billing.quote.{q.status}", {"quote_id": q.id, "title": q.title, "total": q.total, "decided_by": link.contact_email,
+        "lines_sha256": _lines_digest(json.loads(q.lines or "[]"))}, _actor(link), {"org_id": link.org_id}, {"reason": "customer decision in portal"})
+    q.proof_id = record.id
+    db.commit()
     return {"id": q.id, "status": q.status}

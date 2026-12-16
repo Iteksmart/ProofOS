@@ -1046,6 +1046,17 @@ class Quote(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decided_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    proof_id: Mapped[str] = mapped_column(String(32), default="", server_default="")  # signed record of the client's decision
+
+
+class CannedReply(Base):
+    """A saved answer a technician can drop into a ticket and edit before posting."""
+
+    __tablename__ = "canned_replies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
 
 
 class EstateItem(Base):

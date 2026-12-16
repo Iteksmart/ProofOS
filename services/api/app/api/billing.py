@@ -217,7 +217,7 @@ def accounting_export(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Export issued invoices in QuickBooks Online or Xero importable CSV format."""
+    """Issued invoices as CSV with QuickBooks Online or Xero import columns. Every line multiplies out to the signed amount."""
     _reader(user)
     if period is not None:
         _bounds(period)
@@ -225,7 +225,10 @@ def accounting_export(
     q = db.query(Invoice).filter(Invoice.org_id == user.org_id)
     if period:
         q = q.filter(Invoice.period == period)
-    rows = q.order_by(Invoice.period.desc(), Invoice.id.desc()).limit(500).all()
+    rows = q.order_by(Invoice.period.desc(), Invoice.id.desc()).all()
+    changed = [f"#{inv.id}" for inv in rows if not _invoice_out(db, inv, "")["verified"]]
+    if changed:
+        raise HTTPException(status_code=409, detail=f"Not exported: invoice {', '.join(changed[:20])} no longer matches its signed record. Check it first.")
     buf = io.StringIO(newline="")
     writer = csv.writer(buf)
     if format == "xero":
@@ -233,22 +236,22 @@ def accounting_export(
         for inv in rows:
             cust = names.get(inv.customer_id, f"Customer #{inv.customer_id}")
             inv_date = inv.created_at.date().isoformat() if inv.created_at else f"{inv.period}-01"
-            for line in json.loads(inv.lines or "[]"):
+            for line in map(_export_line, json.loads(inv.lines or "[]")):
                 writer.writerow([
                     safe_cell(cust), f"PO-{inv.id}", inv_date, inv_date,
-                    safe_cell(line.get("description", "Managed Services")),
-                    line.get("quantity", 1), line.get("unit_price", 0), "200", "Tax Exempt",
+                    safe_cell(line["description"]),
+                    line["quantity"], line["unit_price"], "200", "Tax Exempt",
                 ])
     else:
         writer.writerow(["*InvoiceNo", "*Customer", "*InvoiceDate", "*DueDate", "Item(Product/Service)", "ItemDescription", "ItemQuantity", "ItemRate", "*ItemAmount"])
         for inv in rows:
             cust = names.get(inv.customer_id, f"Customer #{inv.customer_id}")
             inv_date = inv.created_at.date().isoformat() if inv.created_at else f"{inv.period}-01"
-            for line in json.loads(inv.lines or "[]"):
+            for line in map(_export_line, json.loads(inv.lines or "[]")):
                 writer.writerow([
                     f"PO-{inv.id}", safe_cell(cust), inv_date, inv_date, "Managed IT Services",
-                    safe_cell(line.get("description", "Managed Services")),
-                    line.get("quantity", 1), line.get("unit_price", 0), line.get("amount", 0),
+                    safe_cell(line["description"]),
+                    line["quantity"], line["unit_price"], line["amount"],
                 ])
     return Response(
         "\ufeff" + buf.getvalue(),
@@ -258,6 +261,35 @@ def accounting_export(
             "Cache-Control": "no-store",
         },
     )
+
+
+def _export_line(line: dict) -> dict:
+    """Accounting tools recompute quantity x price. Quantities are stored rounded, so a part-hour or pro-rated line
+    can be off: those go out as one unit at the signed amount, with the working in the description."""
+    description = line.get("description") or "Managed Services"
+    quantity, price, amount = line.get("quantity", 1), line.get("unit_price", 0), line.get("amount", 0)
+    if _money(quantity * price) == _money(amount):
+        return {"description": description, "quantity": quantity, "unit_price": price, "amount": amount}
+    return {"description": f"{description} (about {quantity:g} x {price:.2f})", "quantity": 1, "unit_price": amount, "amount": amount}
+
+
+@router.get("/export/payments")
+def payments_export(period: str | None = None, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Payments recorded against invoices, for reconciling in QuickBooks or Xero. With a period: payments recorded in that month."""
+    _reader(user)
+    q = db.query(Invoice).filter(Invoice.org_id == user.org_id, Invoice.paid_at.is_not(None))
+    if period is not None:
+        start, end = _bounds(period)
+        q = q.filter(Invoice.paid_at >= start, Invoice.paid_at < end)
+    names = {c.id: c.name for c in db.query(Customer).filter(Customer.org_id == user.org_id).all()}
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf)
+    writer.writerow(["PaymentDate", "InvoiceNumber", "Customer", "Amount", "InvoicePeriod", "Reference"])
+    for inv in q.order_by(Invoice.paid_at, Invoice.id).all():
+        writer.writerow([inv.paid_at.date().isoformat(), f"PO-{inv.id}", safe_cell(names.get(inv.customer_id, f"Customer #{inv.customer_id}")),
+                         f"{inv.total:.2f}", inv.period, safe_cell(inv.paid_note)])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="proofos-payments{f"-{period}" if period else ""}.csv"', "Cache-Control": "no-store"})
 
 
 def _writer(user) -> None:
@@ -363,6 +395,51 @@ def withdraw_quote(quote_id: int, db: Session = Depends(get_db), user=Depends(ge
     db.commit()
     emit(db, "billing.quote.withdrawn", {"quote_id": q.id}, actor_of(user), {"org_id": user.org_id}, {"reason": "quote withdrawn"})
     return quote_out(q)
+
+
+@router.get("/quotes/{quote_id}/receipt")
+def quote_receipt(quote_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """A plain-text receipt of the client's decision, checked against its signed record."""
+    _reader(user)
+    q = db.query(Quote).filter(Quote.id == quote_id, Quote.org_id == user.org_id).first()
+    if not q:
+        raise HTTPException(status_code=404, detail="quote not found in organization")
+    if q.status not in {"accepted", "declined"}:
+        raise HTTPException(status_code=409, detail="the client has not accepted or declined this quote yet")
+    record = db.get(ProofRecord, q.proof_id) if q.proof_id else None
+    if not record:
+        raise HTTPException(status_code=409, detail="this quote was decided before receipts were added")
+    payload = (decode_canonical(record) or {}).get("payload", {})
+    lines = json.loads(q.lines or "[]")
+    ok = (verify(record)["verified"] and payload.get("lines_sha256") == _lines_digest(lines) and payload.get("total") == q.total
+          and payload.get("title") == q.title and payload.get("decided_by") == q.decided_by)
+    if not ok:
+        raise HTTPException(status_code=409, detail="this quote no longer matches the signed record of the client's decision")
+    customer = db.get(Customer, q.customer_id)
+    text = [f"Quote #{q.id}: {q.title}", f"Customer: {customer.name if customer else '?'}", ""]
+    text += [f"  {line['description']}  {line['quantity']:g} x {line['unit_price']:.2f} = {line['amount']:.2f}" for line in lines]
+    text += ["", f"Total: {q.total:.2f}", f"{q.status.capitalize()} by {q.decided_by}" + (f" on {q.decided_at:%Y-%m-%d %H:%M} UTC" if q.decided_at else ""),
+             "", f"Signed proof record: {record.id}", "Checked: items, total and decision match the signed record."]
+    return Response("\n".join(text) + "\n", media_type="text/plain; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="proofos-quote-{q.id}-receipt.txt"', "Cache-Control": "no-store"})
+
+
+@router.get("/automation/dry-run")
+def automation_dry_run(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """What automatic invoicing would issue for last month. Reads only: nothing is issued, signed or emailed."""
+    _reader(user)
+    first = dt.datetime.now(dt.timezone.utc).replace(day=1)
+    period = (first - dt.timedelta(days=1)).strftime("%Y-%m")
+    start, end = _bounds(period)
+    minutes = _billable_minutes(db, user.org_id, start, end)
+    issued = {i.customer_id for i in db.query(Invoice).filter(Invoice.org_id == user.org_id, Invoice.period == period).all()}
+    rows = []
+    for c in db.query(Customer).filter(Customer.org_id == user.org_id).order_by(Customer.name).all():
+        result = compute(db, user.org_id, c, minutes.get(c.id, 0), start, end)
+        outcome = "already_issued" if c.id in issued else "would_issue" if result["lines"] and result["total"] > 0 else "nothing_to_bill"
+        rows.append({"customer_id": c.id, "customer": c.name, "outcome": outcome, "total": result["total"], "lines": result["lines"]})
+    due = [r for r in rows if r["outcome"] == "would_issue"]
+    return {"period": period, "customers": rows, "would_issue": len(due), "total": _money(sum(r["total"] for r in due))}
 
 
 class AutomationIn(BaseModel):

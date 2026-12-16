@@ -62,6 +62,25 @@ export function TicketsPage(props) {
   const categories = formOptions?.categories || [selTicket?.category || "general"];
   const responseHours = formOptions?.sla_hours?.[newTicket.priority];
   const ticketCustomers = formOptions?.customers || [];
+  const [myEmail, setMyEmail] = useState("");
+  const [canned, setCanned] = useState([]);
+  useEffect(() => {
+    api("/v1/auth/me").then((me) => setMyEmail(me?.email || "")).catch(() => {});
+    if (staff) api("/v1/tickets/canned-replies").then(setCanned).catch(() => {});
+  }, [api, orgId, staff]);
+  const saveReply = () => runAction(async () => {
+    const body = commentText.trim();
+    await api("/v1/tickets/canned-replies", { method: "POST", body: JSON.stringify({ title: body.split("\n")[0].slice(0, 60), body }) });
+    setCanned(await api("/v1/tickets/canned-replies"));
+  }, "Reply saved for next time.");
+  const removeReply = async (r) => {
+    if (!await askConfirm(`Remove the saved reply "${r.title}"?`)) return;
+    runAction(async () => {
+      await api(`/v1/tickets/canned-replies/${r.id}`, { method: "DELETE" });
+      setCanned(await api("/v1/tickets/canned-replies"));
+    }, "Saved reply removed.");
+  };
+  const isMine = (t) => ACTIVE.includes(t.status) && !!myEmail && String(t.assignee || "").toLowerCase() === myEmail.toLowerCase();
   const host = (id) => devices.find((d) => d.id === id)?.hostname;
 
   const now = Date.now();
@@ -77,7 +96,8 @@ export function TicketsPage(props) {
   const shown = tickets.filter((t) => {
     if (filter === "active" && !ACTIVE.includes(t.status)) return false;
     if (filter === "breached" && !isBreached(t)) return false;
-    if (filter === "mine" && (!t.assignee || !String(t.assignee).toLowerCase().includes(String(claims?.email || claims?.sub || "").toLowerCase()))) return false;
+    if (filter === "mine" && !isMine(t)) return false;
+    if (filter === "unassigned" && (!ACTIVE.includes(t.status) || t.assignee)) return false;
     if (filter === "done" && ACTIVE.includes(t.status)) return false;
     const q = search.trim().toLowerCase();
     return !q || [t.title, t.body, t.requester_email, t.assignee, `#${t.id}`].some((v) => String(v || "").toLowerCase().includes(q));
@@ -182,13 +202,19 @@ export function TicketsPage(props) {
               Reply to customer (shown in their portal{selTicket.requester_email ? ` · requested by ${selTicket.requester_email}` : ""})</label>
             <button className="ops-button primary" onClick={addComment} disabled={!commentText.trim()}>Post</button>
           </div>
+          <div className="inline-fields">
+            {canned.length > 0 && <label>Saved replies<select value="" onChange={(e) => { const r = canned.find((x) => x.id === Number(e.target.value)); if (r) setCommentText(commentText.trim() ? `${commentText}\n${r.body}` : r.body); }}>
+              <option value="">Insert…</option>{canned.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>}
+            {commentText.trim() && !canned.some((r) => r.body === commentText.trim()) && <button type="button" className="ops-link" onClick={saveReply}>Save as a reply</button>}
+            {canned.filter((r) => r.body === commentText.trim()).slice(0, 1).map((r) => <button key={r.id} type="button" className="ops-link" onClick={() => removeReply(r)}>Remove this saved reply</button>)}
+          </div>
           <small className="ops-muted">{commentPublic ? "The customer sees this reply." : "Only your team sees this note."} Ctrl+Enter posts.</small>
         </div>}
       </section>}
 
       <div className="ops-toolbar">
         <div className="segmented" role="group" aria-label="Ticket filter">
-          {[["active", `Active (${counts.active})`], ["breached", `Past SLA (${counts.breached})`], ["done", "Resolved and closed"], ["all", "All"]].map(([k, l]) =>
+          {[["active", `Active (${counts.active})`], ["mine", `Mine (${tickets.filter(isMine).length})`], ["unassigned", `Unassigned (${counts.unassigned})`], ["breached", `Past SLA (${counts.breached})`], ["done", "Resolved and closed"], ["all", "All"]].map(([k, l]) =>
             <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>)}
         </div>
         <input aria-label="Search tickets" placeholder="Search title, requester, owner or #id" value={search} onChange={(e) => setSearch(e.target.value)} />

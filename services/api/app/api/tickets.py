@@ -4,12 +4,13 @@ from datetime import datetime, timedelta, timezone
 from typing import get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Customer, Device, Ticket, TicketComment, User
+from app.models.models import CannedReply, Customer, Device, Ticket, TicketComment, User
 from app.schemas.schemas import TicketCategory, TicketCommentCreate, TicketCreate, TicketOut, TicketUpdate
 from app.services.plans import includes, org_plan
 
@@ -101,6 +102,47 @@ def ticket_form_options(db: Session = Depends(get_db), user=Depends(get_current_
         "categories": list(get_args(TicketCategory)),
         "sla_hours": SLA_HOURS,
     }
+
+
+class CannedReplyIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=5000)
+
+
+def _staff(user) -> None:
+    if user.role not in TICKET_STAFF:
+        raise HTTPException(status_code=403, detail="ticket staff only")
+
+
+@router.get("/canned-replies")
+def list_canned(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _staff(user)
+    rows = db.query(CannedReply).filter(CannedReply.org_id == user.org_id).order_by(CannedReply.title, CannedReply.id).limit(200).all()
+    return [{"id": r.id, "title": r.title, "body": r.body} for r in rows]
+
+
+@router.post("/canned-replies", status_code=201)
+def add_canned(payload: CannedReplyIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _staff(user)
+    if db.query(CannedReply).filter(CannedReply.org_id == user.org_id).count() >= 200:
+        raise HTTPException(status_code=422, detail="You have 200 saved replies. Remove one first.")
+    row = CannedReply(org_id=user.org_id, title=payload.title, body=payload.body)
+    db.add(row)
+    db.commit()
+    return {"id": row.id, "title": row.title, "body": row.body}
+
+
+@router.delete("/canned-replies/{reply_id}")
+def delete_canned(reply_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _staff(user)
+    row = db.query(CannedReply).filter(CannedReply.id == reply_id, CannedReply.org_id == user.org_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="saved reply not found")
+    db.delete(row)
+    db.commit()
+    return {"removed": True}
 
 
 @router.get("/{tid}", response_model=TicketOut)

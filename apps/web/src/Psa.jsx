@@ -122,10 +122,11 @@ export function BillingPage({ api, apiBase, canWrite }) {
   }
   async function downloadAccounting(format) {
     try {
-      const r = await fetch(`${apiBase}/v1/billing/export/accounting?format=${format}&period=${period}`, { headers: { Authorization: `Bearer ${localStorage.getItem("proofos_token") || ""}` } });
-      if (!r.ok) throw new Error(`Export failed (${r.status})`);
+      const path = format === "payments" ? `payments?period=${period}` : `accounting?format=${format}&period=${period}`;
+      const r = await fetch(`${apiBase}/v1/billing/export/${path}`, { headers: { Authorization: `Bearer ${localStorage.getItem("proofos_token") || ""}` } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Export failed (${r.status})`);
       const url = URL.createObjectURL(await r.blob());
-      const a = document.createElement("a"); a.href = url; a.download = `proofos-accounting-${format}-${period}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const a = document.createElement("a"); a.href = url; a.download = format === "payments" ? `proofos-payments-${period}.csv` : `proofos-accounting-${format}-${period}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setError(e.message); }
   }
   return (
@@ -134,6 +135,7 @@ export function BillingPage({ api, apiBase, canWrite }) {
         <input type="month" aria-label="Billing period" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} />
         <button className="ops-button" onClick={() => downloadAccounting("quickbooks")}>↓ QuickBooks CSV</button>
         <button className="ops-button" onClick={() => downloadAccounting("xero")}>↓ Xero CSV</button>
+        <button className="ops-button" onClick={() => downloadAccounting("payments")}>↓ Payments CSV</button>
       </PageHead>
       {error && <p role="alert">{error}</p>}{notice && <p className="ops-note" role="status">{notice}</p>}
       {data && <>
@@ -154,7 +156,7 @@ export function BillingPage({ api, apiBase, canWrite }) {
       {invoices.length ? <DataTable columns={["Invoice", "Customer", "Period", "Total", "Payment", "Integrity", ""]}>
         {invoices.map((i) => <tr key={i.id}><td><strong>#{i.id}</strong><small>{new Date(i.created_at).toLocaleDateString()}</small></td><td>{i.customer}</td><td>{i.period}</td><td><strong>{money(i.total)}</strong></td><td>{i.paid_at ? <Status tone="good">Paid</Status> : <Status>Unpaid</Status>}{i.paid_note && <small>{i.paid_note}</small>}{canWrite && <button className="ops-link" onClick={async () => { if (!await askConfirm(i.paid_at ? `Mark invoice #${i.id} as unpaid?` : `Mark invoice #${i.id} (${money(i.total)}) as paid? This only records it; no money is moved.`)) return; setError(""); try { await api(`/v1/billing/invoices/${i.id}/paid`, { method: "POST", body: JSON.stringify({ paid: !i.paid_at }) }); load(); } catch (e) { setError(e.message); } }}>{i.paid_at ? "Mark unpaid" : "Mark paid"}</button>}</td><td><Status tone={i.verified ? "good" : "bad"}>{i.verified ? "Matches signed record" : "Altered after issue"}</Status></td><td><button className="ops-link" onClick={() => download(i.id, `proofos-invoice-${i.id}-${i.period}.csv`)}>Download CSV</button></td></tr>)}
       </DataTable> : <p className="ops-muted">No invoices issued yet.</p>}
-      <Quotes api={api} canWrite={canWrite} />
+      <Quotes api={api} apiBase={apiBase} canWrite={canWrite} />
       <PaymentSettings api={api} />
       <Automation api={api} />
     </div>

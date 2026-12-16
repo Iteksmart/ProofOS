@@ -6,7 +6,7 @@ const money = (v) => new Intl.NumberFormat(undefined, { style: "currency", curre
 const BLANK = { description: "", quantity: 1, unit_price: "" };
 const TONE = { accepted: "good", declined: "bad" };
 
-export function Quotes({ api, canWrite }) {
+export function Quotes({ api, apiBase, canWrite }) {
   const [quotes, setQuotes] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [form, setForm] = useState({ customer_id: "", title: "", lines: [BLANK] });
@@ -15,6 +15,15 @@ export function Quotes({ api, canWrite }) {
   useEffect(() => { load(); }, []);
   const setLine = (i, patch) => setForm({ ...form, lines: form.lines.map((l, n) => n === i ? { ...l, ...patch } : l) });
   const total = form.lines.reduce((n, l) => n + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0), 0);
+  async function receipt(id) {
+    setError("");
+    try {
+      const r = await fetch(`${apiBase}/v1/billing/quotes/${id}/receipt`, { headers: { Authorization: `Bearer ${localStorage.getItem("proofos_token") || ""}` } });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Download failed (${r.status})`);
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a"); a.href = url; a.download = `proofos-quote-${id}-receipt.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (x) { setError(x.message); }
+  }
   async function send(e) {
     e.preventDefault(); setError("");
     const name = customers.find((c) => c.id === Number(form.customer_id))?.name;
@@ -34,7 +43,7 @@ export function Quotes({ api, canWrite }) {
       {quotes.length ? <DataTable columns={["Quote", "Customer", "Total", "Status", ""]}>
         {quotes.map((q) => <tr key={q.id}><td><strong>{q.title}</strong><small>#{q.id}</small></td><td>{q.customer}</td><td>{money(q.total)}</td>
           <td><Status tone={TONE[q.status]}>{q.status === "sent" ? "Waiting for client" : q.status}</Status>{q.decided_by && <small>{q.decided_by}</small>}</td>
-          <td>{canWrite && q.status === "sent" && <button className="ops-link" onClick={async () => { if (!await askConfirm(`Withdraw quote "${q.title}"?`)) return; try { await api(`/v1/billing/quotes/${q.id}/withdraw`, { method: "POST" }); await load(); } catch (x) { setError(x.message); } }}>Withdraw</button>}</td></tr>)}
+          <td>{TONE[q.status] && <button className="ops-link" onClick={() => receipt(q.id)}>Receipt</button>}{canWrite && q.status === "sent" && <button className="ops-link" onClick={async () => { if (!await askConfirm(`Withdraw quote "${q.title}"?`)) return; try { await api(`/v1/billing/quotes/${q.id}/withdraw`, { method: "POST" }); await load(); } catch (x) { setError(x.message); } }}>Withdraw</button>}</td></tr>)}
       </DataTable> : <p className="ops-muted">No quotes yet.</p>}
       {canWrite && <form className="quote-form" aria-label="New quote" onSubmit={send}>
         <div className="inline-fields">
@@ -78,6 +87,11 @@ export function PaymentSettings({ api }) {
 export function Automation({ api }) {
   const [form, setForm] = useState(null);
   const [note, setNote] = useState("");
+  const [preview, setPreview] = useState(null);
+  async function dryRun() {
+    setNote("");
+    try { setPreview(await api("/v1/billing/automation/dry-run")); } catch (x) { setNote(x.message); }
+  }
   useEffect(() => { api("/v1/billing/automation").then(setForm).catch((e) => setNote(e.message)); }, []);
   async function save(e) {
     e.preventDefault(); setNote("");
@@ -95,6 +109,11 @@ export function Automation({ api }) {
         <div className="inline-fields"><label>Remind about unpaid invoices after (days, 0 = never)<input type="number" min="0" max="365" value={form.reminder_after_days} onChange={(e) => setForm({ ...form, reminder_after_days: e.target.value })} /></label>
           <button className="ops-button primary" type="submit">Save</button></div>
       </form>}
+      <p><button type="button" className="ops-button" onClick={dryRun}>Preview last month's invoices</button></p>
+      {preview && <div role="status" aria-label="Invoice preview">
+        <p><strong>{preview.would_issue ? `${preview.would_issue} invoice${preview.would_issue === 1 ? "" : "s"} for ${preview.period}, ${money(preview.total)} in total.` : `Nothing to invoice for ${preview.period}.`}</strong> This is a preview: nothing was issued or sent.</p>
+        {preview.customers.length > 0 && <ul className="contact-list">{preview.customers.map((c) => <li key={c.customer_id}><strong>{c.customer}</strong><small>{{ would_issue: money(c.total), already_issued: "Already invoiced", nothing_to_bill: "Nothing to bill" }[c.outcome]}</small></li>)}</ul>}
+      </div>}
       {note && <p role="status" className="ops-muted">{note}</p>}
     </details>
   );
