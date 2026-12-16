@@ -109,6 +109,10 @@ def auto_eligible(db: Session, inc: SecurityIncident, r: SecurityResponse, polic
     dev = db.get(Device, inc.device_id)
     if dev is None or protected(db, dev):
         return False, "servers, collectors and network devices always need a person"
+    from app.services import ai_autonomy
+
+    if ai_autonomy.for_device(db, dev) != "default":
+        return False, "this client is set to ask first or AI off"
     rules = json.loads(inc.rules)
     if inc.confidence < AUTO_MIN_CONFIDENCE or len(rules) < AUTO_MIN_RULES:
         return False, "the rules are not confident enough"

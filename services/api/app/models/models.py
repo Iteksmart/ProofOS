@@ -967,6 +967,7 @@ class Customer(Base):
 
     __tablename__ = "customers"
     __table_args__ = (UniqueConstraint("org_id", "name", name="uq_customer_org_name"),)
+    ai_autonomy: Mapped[str] = mapped_column(String(10), default="default", server_default="default")  # default | ask | off
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
     name: Mapped[str] = mapped_column(String(255))

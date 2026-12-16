@@ -264,6 +264,27 @@ def delete_oncall(shift_id: int, db: Session = Depends(get_db), user=Depends(get
     return {"removed": True}
 
 
+@router.get("/alerts/{alert_id}/evidence")
+def alert_evidence(alert_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """What is on record behind one alert: the endpoint, anything the AI did about it, and the tickets and runs."""
+    from app.models.models import Alert as A, AutoFix, Device as D, ScriptRun as R
+
+    a = db.query(A).filter(A.id == alert_id, A.org_id == user.org_id).first()
+    if a is None:
+        raise HTTPException(status_code=404, detail="alert not found")
+    d = db.query(D).filter(D.id == a.device_id, D.org_id == user.org_id).first() if a.device_id else None
+    fixes = db.query(AutoFix).filter(AutoFix.org_id == user.org_id, AutoFix.alert_id == a.id).order_by(AutoFix.id).all()
+    out = []
+    for f in fixes:
+        run = db.query(R).filter(R.id == f.run_id, R.org_id == user.org_id).first() if f.run_id else None
+        out.append({"id": f.id, "playbook": f.playbook, "status": f.status, "reason": f.reason, "ticket_id": f.ticket_id, "approval_id": f.approval_id,
+                    "run": {"id": run.id, "status": run.status, "exit_code": run.exit_code} if run else None})
+    return {"id": a.id, "kind": a.kind, "severity": a.severity, "message": a.message, "occurrences": a.occurrences,
+            "first_seen": a.created_at, "last_seen": a.last_seen_at or a.created_at,
+            "endpoint": {"id": d.id, "hostname": d.hostname, "os": d.os, "last_seen": d.last_seen, "cpu": d.cpu, "mem": d.mem, "disk": d.disk} if d else None,
+            "ai_actions": out}
+
+
 @router.post("/alerts/{alert_id}/unack")
 def unack_alert(alert_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     a = db.query(Alert).filter(Alert.id == alert_id).with_for_update().first()

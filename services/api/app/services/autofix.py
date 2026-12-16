@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.proof import emit
 from app.models.models import (Alert, Approval, AutoFix, AutoFixSetting, BackupAssignment, BackupRun, Device, ScriptRun,
                                StorageSample, Ticket, TicketComment)
-from app.services import kill_switch, storage
+from app.services import ai_autonomy, kill_switch, storage
 from app.services.execution import queue_command
 
 log = logging.getLogger("proofos.autofix")
@@ -195,6 +195,11 @@ def _recently_fixed_here(db: Session, alert: Alert, options: list[str]) -> bool:
 def start(db: Session, alert: Alert, s: AutoFixSetting) -> AutoFix | None:
     device = db.get(Device, alert.device_id) if alert.device_id else None
     options = candidates(alert, device, json.loads(s.playbooks or "[]"))
+    level = ai_autonomy.for_device(db, device)
+    if level == "off":
+        return None
+    if level == "ask":
+        options = [k for k in options if k != "backup_retry"]  # a retry is not a command a person can read and approve
     if not options:
         return None
     now = _now()
@@ -221,7 +226,7 @@ def start(db: Session, alert: Alert, s: AutoFixSetting) -> AutoFix | None:
         db.add(fix)
         db.commit()
         return fix
-    mode = PLAYBOOKS[key][2]
+    mode = "approval" if level == "ask" else PLAYBOOKS[key][2]
     ticket = _ticket(db, alert, device, key, reason)
     fix = AutoFix(org_id=alert.org_id, alert_id=alert.id, device_id=device.id, playbook=key, mode=mode, reason=reason, ticket_id=ticket.id)
     db.add(fix)
@@ -281,6 +286,10 @@ def follow(db: Session, fix: AutoFix) -> None:
             return
         if ap.status == "denied":
             _close(db, fix, "declined", f"Not applied: {ap.decided_by or 'a person'} declined the change.", close_ticket=True)
+        elif fix.playbook != "firewall_block" and fix.run_id:  # approved because the client is on "ask": still measure the result
+            fix.mode, fix.status = "auto", "running"
+            detail["approved_at"] = _aware(ap.decided_at).isoformat() if ap.decided_at else _now().isoformat()
+            fix.detail = json.dumps(detail)
         else:
             _close(db, fix, "fixed", f"Approved by {ap.decided_by or 'a person'}; the change was sent to the endpoint and recorded.", close_ticket=True)
         db.commit()
@@ -303,7 +312,8 @@ def follow(db: Session, fix: AutoFix) -> None:
     if run is None:
         return
     if run.status not in ("completed", "failed", "cancelled", "expired"):
-        if _now() - _aware(fix.created_at) > RUN_TIMEOUT:
+        began = dt.datetime.fromisoformat(detail["approved_at"]) if detail.get("approved_at") else _aware(fix.created_at)
+        if _now() - began > RUN_TIMEOUT:
             _close(db, fix, "failed", "The endpoint did not run the fix within 30 minutes.", close_ticket=False)
             db.commit()
         return
@@ -366,6 +376,31 @@ def sweep(db: Session) -> dict:
             db.rollback()
             log.exception("auto-fix for alert %s failed", alert.id)
     return out
+
+
+def undo(db: Session, fix: AutoFix, actor: dict) -> ScriptRun:
+    """Remove the firewall rule an approved fix added. Only that change has an exact reverse."""
+    detail = json.loads(fix.detail or "{}")
+    if fix.playbook != "firewall_block" or fix.status != "fixed":
+        raise ValueError("only an applied firewall block can be undone")
+    if detail.get("undo_run_id"):
+        raise ValueError("this fix has already been undone")
+    alert, device = db.get(Alert, fix.alert_id), db.get(Device, fix.device_id)
+    svc = _exposed_service(alert.message) if alert else None
+    if not svc or device is None:
+        raise ValueError("the original alert or endpoint no longer exists")
+    port = EXPOSED[svc]
+    if storage.is_windows(device.os):
+        body = storage.PS + f"Remove-NetFirewallRule -DisplayName 'ProofOS: block {svc.upper()} (approved auto-fix)' -ErrorAction Stop; 'UNBLOCKED|{port}'"
+    else:
+        body = f"iptables -D INPUT -p tcp --dport {port} -j DROP && echo 'UNBLOCKED|{port}'"
+    run = queue_command(db, fix.org_id, device.id, body, actor)
+    detail["undo_run_id"] = run.id
+    fix.detail = json.dumps(detail)
+    note(db, fix.ticket_id, fix.org_id, f"Undo requested by {actor.get('actor_id', 'a person')}: removing the block on port {port} (run #{run.id}).")
+    emit(db, "autofix.undo", {"autofix_id": fix.id, "run_id": run.id}, actor, {"org_id": fix.org_id, "device_id": device.id}, {"reason": "undo firewall block"})
+    db.commit()
+    return run
 
 
 def overview(db: Session, org_id: int) -> dict:

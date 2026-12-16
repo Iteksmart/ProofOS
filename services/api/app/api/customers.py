@@ -80,7 +80,7 @@ def get_customer(customer_id: int, db: Session = Depends(get_db), user=Depends(g
     devices = db.query(Device).filter(Device.org_id == user.org_id, Device.customer_id == c.id).order_by(Device.hostname).all()
     tickets = db.query(Ticket).filter(Ticket.org_id == user.org_id, Ticket.customer_id == c.id).order_by(Ticket.id.desc()).limit(50).all()
     contacts = db.query(Contact).filter(Contact.customer_id == c.id, Contact.org_id == user.org_id).order_by(Contact.name).all()
-    return {"id": c.id, "name": c.name, "domain": c.domain, "phone": c.phone, "notes": c.notes,
+    return {"id": c.id, "name": c.name, "domain": c.domain, "phone": c.phone, "notes": c.notes, "ai_autonomy": c.ai_autonomy,
         "contract": _contract_out(active_contract(db, c.id)),
         "contacts": [{"id": x.id, "name": x.name, "email": x.email, "phone": x.phone, "role": x.role} for x in contacts],
         "devices": [{"id": d.id, "hostname": d.hostname, "os": d.os, "status": d.status, "device_type": d.device_type, "site_id": d.site_id} for d in devices],
@@ -118,6 +118,20 @@ def delete_customer(customer_id: int, db: Session = Depends(get_db), user=Depend
     db.delete(c)
     emit(db, "customer.deleted", {"customer_id": customer_id, "name": name}, actor_of(user), {"org_id": user.org_id}, {"reason": "remove customer"})
     return {"ok": True}
+
+
+class AutonomyIn(BaseModel):
+    level: Literal["default", "ask", "off"]
+
+
+@router.put("/{customer_id}/ai-autonomy")
+def set_ai_autonomy(customer_id: int, payload: AutonomyIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="admins only")
+    c = _load(db, user, customer_id)
+    previous, c.ai_autonomy = c.ai_autonomy, payload.level
+    emit(db, "customer.ai_autonomy", {"customer_id": c.id, "from": previous, "to": payload.level}, actor_of(user), {"org_id": user.org_id}, {"reason": "client AI autonomy changed"})
+    return {"ai_autonomy": c.ai_autonomy}
 
 
 class ContactIn(BaseModel):

@@ -51,6 +51,13 @@ def execute_approval(db: Session, approval: Approval) -> dict:
     who = {"actor_id": approval.decided_by or "approver", "actor_type": "user"}
     if approval.kind in {"command", "upgrade"}:
         run = queue_command(db, approval.org_id, payload.get("device_id"), payload.get("body", ""), who, approval_id=approval.id)
+        if payload.get("autofix_id"):
+            from app.models.models import AutoFix
+
+            fix = db.get(AutoFix, payload["autofix_id"])
+            if fix is not None and fix.org_id == approval.org_id and fix.approval_id == approval.id:
+                fix.run_id = run.id
+                db.commit()
         return {"run_id": run.id}
     if approval.kind == "script":
         device_id = payload.get("device_id")

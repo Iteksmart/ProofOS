@@ -1,3 +1,4 @@
+import { ApprovalDetails } from "./AiControls";
 import PasswordInput from "./PasswordInput.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
@@ -290,6 +291,7 @@ export function AdminPage(props) {
                 {admin && a.status === "pending" && <>
                   <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/approvals/${a.id}/approve`, { method: "POST", body: "{}" }); load(); }, `Approval #${a.id} approved.`)}>Approve</button>
                   <button className="ops-button" onClick={() => runAction(async () => { await api(`/v1/approvals/${a.id}/deny`, { method: "POST", body: "{}" }); load(); }, `Approval #${a.id} denied.`)}>Deny</button></>}
+                <ApprovalDetails api={api} id={a.id} />
               </span></li>)}</ul>}
         </section>
 

@@ -40,7 +40,9 @@ export function AutoFixPage({ api, isAdmin, go }) {
         <DataTable columns={["When", "Endpoint", "Fix", "Result", "Ticket"]}>{data.fixes.map((f) => <tr key={f.id}>
           <td><small>{relative(f.created_at)}</small></td><td>{f.hostname}</td>
           <td>{f.label}<small>{f.reason}</small></td>
-          <td><Status tone={TONE[f.status]}>{WORD[f.status] || f.status}</Status>{f.detail.freed_bytes > 0 && <small>freed {size(f.detail.freed_bytes)}</small>}</td>
+          <td><Status tone={TONE[f.status]}>{WORD[f.status] || f.status}</Status>{f.detail.freed_bytes > 0 && <small>freed {size(f.detail.freed_bytes)}</small>}
+            {f.playbook === "firewall_block" && f.status === "fixed" && (f.detail.undo_run_id ? <small>undo sent (run #{f.detail.undo_run_id})</small>
+              : <button className="ops-link" onClick={async () => { if (!window.confirm(`Remove the firewall block on ${f.hostname}? The port will be reachable again.`)) return; setError(""); try { await api(`/v1/autofix/${f.id}/undo`, { method: "POST", body: "{}" }); load(); } catch (e) { setError(e.message); } }}>Undo</button>)}</td>
           <td>{f.ticket_id ? <button className="ops-link" onClick={() => go && go("tickets", f.ticket_id)}>#{f.ticket_id}</button> : "—"}</td></tr>)}</DataTable></section>
         : <Empty title="Nothing fixed yet">{data.enabled ? "Fixes appear here when a matching alert opens." : "Turn auto-fix on to let Nemotron act on matching alerts."}</Empty>}
     </div>

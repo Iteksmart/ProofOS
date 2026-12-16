@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
+from app.models.models import AutoFix
 from app.services import autofix
 
 router = APIRouter()
@@ -23,6 +24,20 @@ def overview(db: Session = Depends(get_db), user=Depends(get_current_user)):
 @router.get("/report")
 def report(days: int = 30, db: Session = Depends(get_db), user=Depends(get_current_user)):
     return autofix.report(db, user.org_id, max(1, min(days, 365)))
+
+
+@router.post("/{fix_id}/undo")
+def undo(fix_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="admin/manager only")
+    fix = db.query(AutoFix).filter(AutoFix.id == fix_id, AutoFix.org_id == user.org_id).with_for_update().first()
+    if fix is None:
+        raise HTTPException(status_code=404, detail="fix not found in organization")
+    try:
+        run = autofix.undo(db, fix, actor_of(user))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"run_id": run.id}
 
 
 class SettingsIn(BaseModel):

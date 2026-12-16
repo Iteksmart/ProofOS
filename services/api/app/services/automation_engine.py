@@ -117,9 +117,15 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
             device_id = context.get("device_id")
             device = db.query(Device).filter(Device.id == device_id, Device.org_id == org_id).first() if device_id else None
             script = db.query(Script).filter(Script.id == a.remediation_script_id, Script.org_id == org_id).first() if a.remediation_script_id else None
+            from app.services import ai_autonomy
+
+            level = ai_autonomy.for_device(db, device)
+            mode = "semi" if level == "ask" and a.autonomy == "auto" else a.autonomy
             if not (device and script):
                 result = "remediation skipped: missing script_id or device_id"
-            elif a.autonomy == "manual":
+            elif level == "off":
+                result = "remediation skipped: AI and automation are off for this client"
+            elif mode == "manual":
                 db.add(
                     Ticket(
                         org_id=org_id,
@@ -130,7 +136,7 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
                     )
                 )
                 result = f"escalated to human (ticket created)"
-            elif a.autonomy == "auto":
+            elif mode == "auto":
                 db.add(ScriptRun(org_id=org_id, device_id=device_id, script_id=a.remediation_script_id, status="pending"))
                 db.add(RemediationOutcome(org_id=org_id, action=a.name, script_id=a.remediation_script_id, device_id=device_id, success=None, note="auto-executed"))
                 result = f"auto-executed script #{a.remediation_script_id} on device {device_id}"

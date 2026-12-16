@@ -32,6 +32,7 @@ import { BackupsPage, StoragePage } from "./StorageBackups";
 import { AutoFixPage } from "./AutoFix";
 import { VybeDock, VybePage } from "./Vybe";
 import { MobileAlerts, MobileApprovals, MobileBar } from "./Mobile";
+import { AlertEvidence } from "./AiControls";
 import { ContinuumPage } from "./Continuum";
 import { PowerPage } from "./Power";
 import { DefencePage } from "./Defence";
@@ -1757,7 +1758,7 @@ export default function App() {
                   {alerts.filter((a) => !a.acked).slice(0, 50).map((a) => (
                     <tr key={a.id}>
                       <td><HealthPill status={a.severity} /></td>
-                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}{a.escalated_at ? " · escalated" : ""} · first seen {fmtWhen(a.created_at)}</small></td>
+                      <td>{a.message}<small>{a.kind}{a.occurrences > 1 ? ` · ${a.occurrences} times` : ""}{a.escalated_at ? " · escalated" : ""} · first seen {fmtWhen(a.created_at)}</small><AlertEvidence api={api} id={a.id} /></td>
                       <td>{devices.find((d) => d.id === a.device_id)?.hostname || "—"}</td>
                       <td><small title={fmtWhen(a.last_seen_at || a.created_at)}>{relative(a.last_seen_at || a.created_at)}</small></td>
                       <td><button className="ops-link" disabled={ackingAlerts.has(a.id)} onClick={() => acknowledgeAlert(a.id)}>{ackingAlerts.has(a.id) ? "Acknowledging…" : "Acknowledge"}</button></td>
