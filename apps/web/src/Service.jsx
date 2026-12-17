@@ -1,3 +1,4 @@
+import { FileChecksums } from "./Controls";
 import { ApprovalDetails } from "./AiControls";
 import PasswordInput from "./PasswordInput.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
@@ -35,13 +36,28 @@ function StatusPicker({ ticket, staff, onSave }) {
 
 function TicketRemote({ api, ticket, device, onEnded }) {
   const [session, setSession] = useState(null);
+  const [needs, setNeeds] = useState("");
+  const [reason, setReason] = useState("");
+  const [notice, setNotice] = useState("");
+  async function requestAccess(e) {
+    e.preventDefault();
+    setError(""); setNotice("");
+    try {
+      await api("/v1/access", { method: "POST", body: JSON.stringify({ capability: needs, target_id: device.id, ticket_id: ticket.id, reason, minutes: 30 }) });
+      setNeeds(""); setReason("");
+      setNotice("Request sent. Once another admin or manager approves it on the Access page, press the button again.");
+    } catch (err) { setError(err.message); }
+  }
   const [summary, setSummary] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function open(kind) {
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNotice(""); setNeeds("");
     try { setSession(await api(`/v1/remote/devices/${device.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind, provider: "meshcentral", ticket_id: ticket.id }) })); }
-    catch (e) { setError(e.message); }
+    catch (e) {
+      if (/approved by a second/.test(e.message)) setNeeds(kind === "files" ? "files" : "desktop");
+      else setError(e.message);
+    }
     finally { setBusy(false); }
   }
   async function end() {
@@ -59,9 +75,17 @@ function TicketRemote({ api, ticket, device, onEnded }) {
       <button className="ops-button" disabled={busy} onClick={() => open("files")}>Transfer files</button>
     </div> : <div style={{ display: "grid", gap: 10 }}>
       {session.connect_url && <div><a className="ops-button primary" href={session.connect_url} target="_blank" rel="noopener noreferrer">{session.kind === "files" ? "Open files" : "Open the screen"}</a></div>}
+      {session.note && <p className="ops-muted">{session.note}</p>}
+      {session.kind === "files" && <FileChecksums api={api} sessionId={session.session_id} />}
       <textarea className="field-input" rows={2} maxLength={4000} aria-label="What was done" placeholder="What did you do? This goes on the ticket as an internal note." value={summary} onChange={(e) => setSummary(e.target.value)} />
       <div><button className="ops-button" disabled={busy} onClick={end}>End session and add to ticket</button></div>
     </div>}
+    {needs && <form onSubmit={requestAccess} style={{ display: "grid", gap: 8, marginTop: 10 }}>
+      <p>{needs === "files" ? "Transferring files" : "Opening the screen"} needs approval from another admin or manager.</p>
+      <label className="field"><span>Why do you need it?</span><input className="field-input" required minLength={10} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <div><button className="ops-button primary" type="submit">Request 30 minutes for this ticket</button></div>
+    </form>}
+    {notice && <p className="ops-muted" role="status">{notice}</p>}
     {error && <p className="ops-muted" role="alert">{error}</p>}
   </section>;
 }

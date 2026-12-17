@@ -281,6 +281,9 @@ class RemoteSession(Base):
     ticket_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     opened_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
     approval: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    grant_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    checksums: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
 
 
 class Patch(Base):
@@ -900,6 +903,7 @@ class AccessGrant(Base):
     capability: Mapped[str] = mapped_column(String(30))
     target_id: Mapped[int] = mapped_column(Integer)
     command: Mapped[str] = mapped_column(Text, default="")
+    ticket_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # desktop/files: usable only from this ticket
     reason: Mapped[str] = mapped_column(String(1000))
     minutes: Mapped[int] = mapped_column(Integer, default=15)
     status: Mapped[str] = mapped_column(String(20), default="pending")

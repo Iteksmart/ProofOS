@@ -242,6 +242,9 @@ async def _monitor_loop() -> None:
                 home_jobs.sweep(db)  # households: new devices on the Wi-Fi and the weekly email
                 from app.services import retention
 
+                from app.services import remote_support
+
+                remote_support.close_stale(db)  # before retention: links whose time or approval ran out
                 retention.sweep(db)  # old terminal recordings, and signed records of access that expired
             except Exception as exc:  # noqa: BLE001
                 db.rollback()

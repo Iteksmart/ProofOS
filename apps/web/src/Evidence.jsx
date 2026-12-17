@@ -331,7 +331,7 @@ export function AccessPage({ api, orgId, devices, users, claims }) {
 
       <form className="card ops-connect-form access-form" onSubmit={(e) => { e.preventDefault(); act(async () => { await api("/v1/access", { method: "POST", body: JSON.stringify({ capability: form.capability, target_id: Number(form.target_id), command: form.capability === "device_command" ? form.command : "", reason: form.reason, minutes: Number(form.minutes) }) }); setForm({ ...form, target_id: "", command: "", reason: "" }); }, "Request submitted. It grants nothing until a different admin or manager approves it."); }}>
         <div><h2>Request access</h2><p>{privileged ? "Admins and managers already hold these capabilities; a request is useful for a recorded, time-boxed exception." : "State exactly what you need and why. The approver sees this text."}</p></div>
-        <label>Capability<select value={form.capability} onChange={(e) => setForm({ ...form, capability: e.target.value, target_id: "" })}><option value="device_command">Run one command on an endpoint</option><option value="vault_reveal">Reveal one vault secret</option><option value="terminal">Open a terminal on an endpoint</option></select></label>
+        <label>Capability<select value={form.capability} onChange={(e) => setForm({ ...form, capability: e.target.value, target_id: "" })}><option value="device_command">Run one command on an endpoint</option><option value="vault_reveal">Reveal one vault secret</option><option value="terminal">Open a terminal on an endpoint</option><option value="desktop">See and control an endpoint's screen</option><option value="files">Transfer files to or from an endpoint</option></select></label>
         <label>{form.capability !== "vault_reveal" ? "Endpoint" : "Secret"}<select required value={form.target_id} onChange={(e) => setForm({ ...form, target_id: e.target.value })}><option value="">Choose…</option>{targets.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
         {form.capability === "device_command" && <label className="wide">Exact command<input required maxLength={10000} value={form.command} onChange={(e) => setForm({ ...form, command: e.target.value })} placeholder="e.g. systemctl status nginx" /></label>}
         <label className="wide">Reason<input required minLength={10} maxLength={1000} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Ticket or incident, and what you need to confirm" /></label>
@@ -343,7 +343,7 @@ export function AccessPage({ api, orgId, devices, users, claims }) {
       {grants.length ? <DataTable columns={["Request", "Scope", "Reason", "Status", "Decision"]}>
         {grants.map((g) => <tr key={g.id}>
           <td><strong>#{g.id} · {who(g.requester_id)}</strong><small>{g.minutes} minute window</small></td>
-          <td><strong>{{ device_command: "Command", terminal: "Terminal", vault_reveal: "Vault reveal" }[g.capability] || g.capability} · {targetName(g)}</strong>{g.command && <small><code>{g.command}</code></small>}</td>
+          <td><strong>{{ device_command: "Command", terminal: "Terminal", desktop: "Screen", files: "File transfer", vault_reveal: "Vault reveal" }[g.capability] || g.capability} · {targetName(g)}</strong>{g.ticket_id && <small>Ticket #{g.ticket_id} only</small>}{g.command && <small><code>{g.command}</code></small>}</td>
           <td>{g.reason}</td>
           <td><Status tone={live(g) ? "good" : g.status === "pending" ? "warn" : g.status === "denied" || g.status === "revoked" ? "bad" : "neutral"}>{g.status}</Status>{live(g) && <small>{remaining(g.expires_at)}</small>}{g.approver_id && g.status !== "pending" && <small>by {who(g.approver_id)}</small>}</td>
           <td>{privileged && g.status === "pending" && <span className="ops-head-actions">
@@ -353,7 +353,7 @@ export function AccessPage({ api, orgId, devices, users, claims }) {
             {!privileged && g.status === "pending" && <span className="ops-muted">Waiting for approval</span>}</td>
         </tr>)}
       </DataTable> : <Empty title="No access requests yet">Requests, approvals, uses, and revocations all appear here and in the proof ledger.</Empty>}
-      <div className="ops-note">A grant covers one capability on one target. For commands, only the exact approved text can run. Expiry is checked every time the grant is used.</div>
+      <div className="ops-note">A grant covers one capability on one target: terminal, screen and file transfer are approved separately. For commands, only the exact approved text can run. When a grant expires or is revoked, any session opened with it is disconnected.</div>
     </div>
   );
 }

@@ -429,6 +429,32 @@ export function Diagnostics({ api, device, canWrite }) {
 /* Embedded remote desktop (MeshCentral)                               */
 /* ------------------------------------------------------------------ */
 
+export function FileChecksums({ api, sessionId }) {
+  const [rows, setRows] = useState([]);
+  const [path, setPath] = useState("");
+  const [error, setError] = useState("");
+  const waiting = rows.some((r) => r.status === "waiting");
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => { api(`/v1/remote/${sessionId}/checksums`).then(setRows).catch(() => {}); }, 4000);
+    return () => clearInterval(timer);
+  }, [api, sessionId, waiting]);
+  async function add(e) {
+    e.preventDefault();
+    setError("");
+    try { setRows(await api(`/v1/remote/${sessionId}/checksums`, { method: "POST", body: JSON.stringify({ path }) })); setPath(""); }
+    catch (err) { setError(err.message); }
+  }
+  return <div aria-label="File checksums" style={{ display: "grid", gap: 8 }}>
+    <form className="inline-fields" onSubmit={add}>
+      <label>Record a checksum for a file you moved<input value={path} required maxLength={500} placeholder="Full path on the computer, e.g. C:\Temp\setup.msi" onChange={(e) => setPath(e.target.value)} /></label>
+      <button className="ops-button" type="submit">Get SHA-256</button>
+    </form>
+    {rows.map((r, n) => <p key={n} className="ops-muted" style={{ overflowWrap: "anywhere" }}>{r.path}: {r.status === "done" ? <code>{r.sha256}</code> : r.status === "failed" ? "the computer could not read this file" : "waiting for the computer…"}</p>)}
+    {error && <p className="ops-muted" role="alert">{error}</p>}
+  </div>;
+}
+
 export function RemoteDesktop({ api, device, canWrite, isAdmin }) {
   const [session, setSession] = useState(null);
   const [node, setNode] = useState(device.remote_node_id || "");
@@ -454,6 +480,7 @@ export function RemoteDesktop({ api, device, canWrite, isAdmin }) {
       </div>
       {note && <p className="ops-muted" role="status">{note}</p>}
       {session?.note && <p className="ops-muted">{session.note}</p>}
+      {session?.new_tab && session.kind === "files" && <FileChecksums api={api} sessionId={session.session_id} />}
       {session?.connect_url && session.new_tab && <p><a className="ops-button primary" href={session.connect_url} target="_blank" rel="noopener noreferrer">{session.kind === "files" ? "Open files" : "Open the screen"}</a></p>}
       {session?.connect_url && !session.new_tab && <iframe title={`Remote desktop of ${device.hostname}`} src={session.connect_url} className={`remote-desktop ${big ? "large" : ""}`} allow="clipboard-read; clipboard-write; fullscreen" referrerPolicy="no-referrer" />}
       {isAdmin && <form className="inline-fields" onSubmit={async (e) => { e.preventDefault(); try { await api(`/v1/remote/devices/${device.id}/node`, { method: "PUT", body: JSON.stringify({ remote_node_id: node.trim() }) }); setNote("MeshCentral node linked."); } catch (err) { setNote(err.message); } }}>

@@ -7,14 +7,15 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import AccessGrant, Device, Secret
+from app.models.models import AccessGrant, Device, Secret, Ticket
 from app.services.privileged import utc
 
 router = APIRouter()
 
 
 class GrantIn(BaseModel):
-    capability: Literal["device_command", "vault_reveal", "terminal"]
+    capability: Literal["device_command", "vault_reveal", "terminal", "desktop", "files"]
+    ticket_id: int | None = Field(default=None, gt=0)
     target_id: int = Field(gt=0)
     command: str = Field(default="", max_length=10000)
     reason: str = Field(min_length=10, max_length=1000)
@@ -26,7 +27,7 @@ def out(row):
     if status == "approved" and (not row.expires_at or utc(row.expires_at) <= datetime.now(timezone.utc)):
         status = "expired"
     return {"id": row.id, "requester_id": row.requester_id, "approver_id": row.approver_id,
-        "capability": row.capability, "target_id": row.target_id, "command": row.command,
+        "capability": row.capability, "target_id": row.target_id, "ticket_id": row.ticket_id, "command": row.command,
         "reason": row.reason, "minutes": row.minutes, "status": status, "expires_at": utc(row.expires_at)}
 
 
@@ -47,6 +48,14 @@ def request_grant(payload: GrantIn, db: Session = Depends(get_db), user=Depends(
         raise HTTPException(status_code=422, detail="exact command required")
     if payload.capability != "device_command" and payload.command:
         raise HTTPException(status_code=422, detail="command is not applicable to this grant")
+    if payload.ticket_id is not None:
+        if payload.capability not in {"desktop", "files"}:
+            raise HTTPException(status_code=422, detail="only screen and file access can be tied to a ticket")
+        ticket = db.query(Ticket).filter(Ticket.id == payload.ticket_id, Ticket.org_id == user.org_id).first()
+        if not ticket:
+            raise HTTPException(status_code=404, detail="ticket not found in organization")
+        if ticket.device_id != payload.target_id:
+            raise HTTPException(status_code=409, detail="That ticket is about a different computer.")
     row = AccessGrant(org_id=user.org_id, requester_id=user.id, **payload.model_dump())
     db.add(row)
     db.flush()
@@ -73,4 +82,9 @@ def decide(grant_id: int, decision: Literal["approve", "deny", "revoke"], db: Se
         row.expires_at = datetime.now(timezone.utc) + timedelta(minutes=row.minutes)
     emit(db, f"privileged.grant.{row.status}", {"grant_id": row.id, "requester_id": row.requester_id,
         "expires_at": str(row.expires_at)}, actor_of(user), {"org_id": user.org_id}, {"reason": row.reason})
+    if decision == "revoke":
+        from app.services import remote_support
+
+        db.commit()  # the revocation stands even if MeshCentral is unreachable; the sweep retries the link
+        remote_support.close_stale(db, grant_id=row.id)  # cut off anyone connected now, not at the next sweep
     return out(row)

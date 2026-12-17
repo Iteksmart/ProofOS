@@ -65,11 +65,11 @@ def _call(command: dict, timeout: float = 10.0) -> dict:
     raise MeshError("MeshCentral did not answer in time")
 
 
-def create_link(node_id: str, kind: str, guest: str) -> tuple[str, str]:
-    """Return (public url, share id) for a link to one device that expires after MINUTES."""
+def create_link(node_id: str, kind: str, guest: str, seconds: int = MINUTES * 60) -> tuple[str, str]:
+    """Return (public url, share id) for a link to one device that expires after `seconds`."""
     now = int(time.time())
     reply = _call({"action": "createDeviceShareLink", "nodeid": node_id, "guestname": guest[:120], "p": PROTOCOLS[kind],
-                   "consent": 0, "start": now, "end": now + MINUTES * 60, "viewOnly": False})
+                   "consent": 0, "start": now, "end": now + seconds, "viewOnly": False})
     cookie = parse_qs(urlsplit(str(reply.get("url") or "")).query).get("c", [""])[0]
     share_id = str(reply.get("publicid") or "")
     if not cookie or not share_id:
