@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
-from app.models.models import Contact, Customer, Invoice, Org, PortalLink, Quote, Ticket, TicketComment
+from app.models.models import Alert, Contact, Customer, Device, Invoice, Org, PortalLink, Quote, Ticket, TicketComment
 from app.services import password_reset
 
 router = APIRouter()
@@ -35,6 +35,19 @@ class PortalTicketIn(BaseModel):
     title: str = Field(min_length=3, max_length=500)
     body: str = Field(default="", max_length=20000)
     priority: str = Field(default="normal", pattern="^(low|normal|high|urgent)$")
+    device_id: int | None = None
+    problem: str = Field(default="", pattern="^(|disk_space|service_stopped)$")
+
+
+def _context_note(db: Session, device: Device) -> str:
+    """What a technician would otherwise have to look up first. Internal: never shown in the portal."""
+    seen = _aware(device.last_seen).strftime("%Y-%m-%d %H:%M UTC") if device.last_seen else "never"
+    lines = [f"Computer: {device.hostname} ({device.os or 'unknown system'}), last checked in {seen}.",
+             f"Last reported use: disk {device.disk or 0:.0f}%, memory {device.mem or 0:.0f}%, CPU {device.cpu or 0:.0f}%.",
+             "Restart pending." if device.reboot_required else "No restart pending."]
+    alerts = db.query(Alert).filter(Alert.org_id == device.org_id, Alert.device_id == device.id, Alert.acked.is_(False)).order_by(Alert.id.desc()).limit(5).all()
+    lines += [f"Open alert: {a.message[:300]}" for a in alerts] or ["No open alerts for this computer."]
+    return "\n".join(lines)
 
 
 class PortalCommentIn(BaseModel):
@@ -175,7 +188,9 @@ def me(link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)
     invoices = db.query(Invoice).filter(Invoice.org_id == link.org_id, Invoice.customer_id == link.customer_id).order_by(Invoice.period.desc()).limit(36).all()
     org = db.get(Org, link.org_id)
     quotes = db.query(Quote).filter(Quote.org_id == link.org_id, Quote.customer_id == link.customer_id, Quote.status != "withdrawn").order_by(Quote.id.desc()).limit(36).all()
+    computers = db.query(Device).filter(Device.org_id == link.org_id, Device.customer_id == link.customer_id).order_by(Device.hostname).limit(500).all()
     return {"payment": {"link": org.payment_link, "instructions": org.payment_instructions},
+        "computers": [{"id": d.id, "hostname": d.hostname} for d in computers],
         "quotes": [{"id": q.id, "title": q.title, "total": q.total, "lines": json.loads(q.lines or "[]"), "status": q.status} for q in quotes],
         "customer": {"id": customer.id, "name": customer.name}, "contact_email": link.contact_email, "expires_at": _aware(link.expires_at),
         "tickets": [_ticket_out(t) for t in tickets],
@@ -194,10 +209,19 @@ def ticket(ticket_id: int, link: PortalLink = Depends(portal_session), db: Sessi
 def open_ticket(payload: PortalTicketIn, link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)):
     from app.api.tickets import _severity, _sla_due
 
+    device = None
+    if payload.device_id is not None:
+        device = db.query(Device).filter(Device.id == payload.device_id, Device.org_id == link.org_id, Device.customer_id == link.customer_id).first()
+        if not device:
+            raise HTTPException(status_code=404, detail="computer not found")
     t = Ticket(org_id=link.org_id, customer_id=link.customer_id, requester_email=link.contact_email, title=payload.title,
+        device_id=device.id if device else None, category=payload.problem if device and payload.problem else "general",
         body=payload.body, priority=payload.priority, severity=_severity(payload.priority, payload.title, payload.body),
         due_at=_sla_due(payload.priority))
     db.add(t)
+    db.flush()
+    if device is not None:
+        db.add(TicketComment(ticket_id=t.id, org_id=link.org_id, author="ProofOS", public=False, body=_context_note(db, device)))
     db.commit()
     emit(db, "ticket.created", {"title": t.title, "id": t.id, "priority": t.priority, "via": "portal"}, _actor(link),
         {"org_id": link.org_id, "ticket_id": t.id}, {"reason": "customer opened ticket in portal"})

@@ -138,7 +138,7 @@ class DeviceMetricOut(BaseModel):
 
 
 # --- Tickets ---
-TicketCategory = Literal["general", "hardware", "software", "network", "security", "other"]
+TicketCategory = Literal["general", "hardware", "software", "network", "security", "other", "disk_space", "service_stopped"]
 
 
 class TicketCreate(BaseModel):

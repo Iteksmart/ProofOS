@@ -56,5 +56,19 @@ def test_stopped_service_is_restarted_and_the_ticket_closes(auth_client, monkeyp
         run_id = db.get(AutoFix, fix["id"]).run_id
     _finish_run(run_id, "SERVICE|Running")
     _sweep()
+    waiting = c.get("/v1/autofix").json()["fixes"][0]
+    assert waiting["status"] == "verifying" and _ticket(c, waiting["ticket_id"])["status"] == "in_progress"
+    import datetime as dt
+    import json
+
+    from app.services import autofix
+
+    later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=4)
+    monkeypatch.setattr(autofix, "_now", lambda: later)
+    _sweep()
+    with SessionLocal() as db:
+        check_id = json.loads(db.get(AutoFix, fix["id"]).detail)["check_run_id"]
+    _finish_run(check_id, "CHECK|Running")
+    _sweep()
     done = c.get("/v1/autofix").json()["fixes"][0]
     assert done["status"] == "fixed" and _ticket(c, done["ticket_id"])["status"] == "closed"

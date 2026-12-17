@@ -1,5 +1,5 @@
 """Nemotron auto-fix: an alert opens, Nemotron picks a fix from a fixed list, ProofOS opens a ticket, runs it,
-checks the result by measuring again, writes everything into the ticket and closes it.
+runs a separate read-only check afterwards, writes everything into the ticket and closes it only if that check passes.
 
 Safety rules (they are in code, not in the model's hands):
 - Nemotron only chooses a playbook key from the list offered for that alert; it never writes commands.
@@ -31,6 +31,9 @@ DEVICE_GAP = dt.timedelta(hours=1)
 DAILY_CAP = 30
 LOOKBACK = dt.timedelta(hours=24)
 RUN_TIMEOUT = dt.timedelta(minutes=30)
+SERVICE_SETTLE = dt.timedelta(minutes=3)  # a service that crashes on start is usually down again by now
+# A ticket an end user opened in the portal is picked up by the fix for the problem they chose, and no other.
+TICKET_CATEGORY = {"disk_temp": "disk_space", "disk_recycle": "disk_space", "disk_update_cache": "disk_space", "service_restart": "service_stopped"}
 
 # key: (label, alert kinds, mode, description shown to Nemotron and in the console)
 PLAYBOOKS = {
@@ -154,7 +157,90 @@ def _command(key: str, device: Device, alert: Alert) -> str:
     raise ValueError(key)
 
 
+def _check_command(fix: AutoFix, device: Device, alert: Alert) -> tuple[str, int | None]:
+    """A read-only measurement, run separately from the fix. Returns (command, disk limit in percent or None)."""
+    win = storage.is_windows(device.os)
+    if fix.playbook == "service_restart":
+        name = _stopped_service(alert.message)
+        if win:
+            return storage.PS + f"'CHECK|' + (Get-Service -Name '{name}' -ErrorAction Stop).Status", None
+        return f"echo \"CHECK|$(systemctl is-active -- '{name}')\"", None
+    stated = re.search(r"\(limit (\d{1,3})%\)", alert.message or "")
+    limit = int(stated.group(1)) if stated else 90 if alert.kind == "threshold_disk" else 85
+    if win:
+        drive = re.search(r"(?<![A-Za-z])([A-Z]):", alert.message or "")
+        letter = drive.group(1) if drive else "C"
+        return (storage.PS + f"$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='{letter}:'\"; "
+                "if (-not $d -or -not $d.Size) { throw 'volume not found' }; "
+                "'CHECK|' + [math]::Round(100 * ($d.Size - $d.FreeSpace) / $d.Size)"), limit
+    return "df -P / | awk 'NR==2 {gsub(\"%\",\"\",$5); print \"CHECK|\" $5}'", limit
+
+
+def _verify(db: Session, fix: AutoFix, detail: dict, alert: Alert | None) -> None:
+    """Second stage: measure the result with its own command, and close the ticket only if the problem is gone."""
+    due = dt.datetime.fromisoformat(detail["check_after"])
+    if _now() < due:
+        return
+    device = db.get(Device, fix.device_id) if fix.device_id else None
+    if device is None or alert is None:
+        _close(db, fix, "failed", "The fix ran, but the computer or its alert no longer exists, so the result could not be checked.", close_ticket=False)
+        db.commit()
+        return
+    run = db.get(ScriptRun, detail["check_run_id"]) if detail.get("check_run_id") else None
+    if run is None:
+        body, limit = _check_command(fix, device, alert)
+        try:
+            run = queue_command(db, fix.org_id, device.id, body, WHO)
+        except Exception as exc:  # noqa: BLE001 - remote execution off, kill switch, ...
+            _close(db, fix, "failed", f"The fix ran, but the check afterwards could not start: {getattr(exc, 'detail', exc)}. A technician should confirm it.", close_ticket=False)
+            db.commit()
+            return
+        detail.update({"check_run_id": run.id, "check_limit": limit, "check_queued_at": _now().isoformat()})
+        fix.detail = json.dumps(detail)
+        note(db, fix.ticket_id, fix.org_id, f"Checking the result on {device.hostname} before closing this ticket (run #{run.id}).")
+        db.commit()
+        return
+    if run.status not in ("completed", "failed", "cancelled", "expired"):
+        if _now() - dt.datetime.fromisoformat(detail["check_queued_at"]) > RUN_TIMEOUT:
+            _close(db, fix, "failed", "The fix ran, but the computer did not answer the check within 30 minutes. A technician should confirm it.", close_ticket=False)
+            db.commit()
+        return
+    value = next((x.split("|", 1)[1].strip().lower() for x in (run.output or "").splitlines() if x.startswith("CHECK|")), "")
+    limit = detail.get("check_limit")
+    if run.exit_code != 0 or not value or (limit is not None and not value.isdigit()):
+        ok, found = False, f"the check did not return a result (exit code {run.exit_code}). Output:\n{(run.output or '')[-800:]}"
+    elif limit is None:
+        ok = value in ("running", "active")
+        found = f"the service is {value}"
+    else:
+        ok = int(value) < limit
+        found = f"the disk is {value}% full (it needs to be under {limit}%)"
+    detail.update({"check_passed": ok, "check_result": found})
+    fix.detail = json.dumps(detail)
+    if ok:
+        _close(db, fix, "fixed", f"Checked after the fix: {found}. Closing.", close_ticket=True)
+        t = db.get(Ticket, fix.ticket_id) if fix.ticket_id else None
+        if t is not None and t.requester_email:
+            what = "freed up space on your computer" if limit is not None else "restarted the service that had stopped"
+            db.add(TicketComment(ticket_id=t.id, org_id=fix.org_id, author="Support", public=True,
+                                 body=f"We {what} and checked that it worked. Reply here if you still see the problem."))
+    else:
+        _close(db, fix, "failed", f"Not closing this ticket. The fix ran, but when we checked afterwards {found}\n\n"
+               f"Tried: {PLAYBOOKS[fix.playbook][0]} (run #{fix.run_id}). Check: run #{run.id}. A technician needs to take it from here.", close_ticket=False)
+    db.commit()
+
+
 def _ticket(db: Session, alert: Alert, device: Device, key: str, reason: str) -> Ticket:
+    category = TICKET_CATEGORY.get(key)
+    if category:
+        theirs = (db.query(Ticket).filter(Ticket.org_id == alert.org_id, Ticket.device_id == device.id, Ticket.category == category,
+                                          Ticket.status == "open", Ticket.requester_email != "", Ticket.assignee == "")
+                  .order_by(Ticket.id.desc()).first())
+        if theirs is not None:
+            theirs.status, theirs.assignee = "in_progress", AUTHOR
+            note(db, theirs.id, alert.org_id, f"Monitoring confirms the problem: alert #{alert.id} ({alert.kind}) on {device.hostname}: "
+                 f"{alert.message[:400]}\nNemotron chose: {PLAYBOOKS[key][0]}.\nWhy: {reason}")
+            return theirs
     t = Ticket(org_id=alert.org_id, title=f"Auto-fix: {alert.message[:150]}",
                body=(f"Alert #{alert.id} ({alert.kind}, {alert.severity}) on {device.hostname}.\n\n"
                      f"Nemotron chose: {PLAYBOOKS[key][0]}.\nWhy: {reason}"),
@@ -280,6 +366,9 @@ def follow(db: Session, fix: AutoFix) -> None:
     """Check a running fix and finish it."""
     detail = json.loads(fix.detail or "{}")
     alert = db.get(Alert, fix.alert_id)
+    if fix.status == "verifying":
+        _verify(db, fix, detail, alert)
+        return
     if fix.mode == "approval":
         ap = db.get(Approval, fix.approval_id) if fix.approval_id else None
         if ap is None or ap.status == "pending":
@@ -321,10 +410,13 @@ def follow(db: Session, fix: AutoFix) -> None:
         state = next((x.split("|", 1)[1].strip().lower() for x in (run.output or "").splitlines() if x.startswith("SERVICE|")), "")
         ok = run.exit_code == 0 and state in ("running", "active")
         detail.update({"exit_code": run.exit_code, "service_state": state})
+        if ok:
+            detail["check_after"] = (_now() + SERVICE_SETTLE).isoformat()
+            fix.status = "verifying"
+            note(db, fix.ticket_id, fix.org_id, "The service was started. It will be checked again in 3 minutes before this ticket is closed.")
         fix.detail = json.dumps(detail)
-        _close(db, fix, "fixed" if ok else "failed",
-               "The service was started and is running." if ok else f"The service did not start (state: {state or 'unknown'}). Output:\n{(run.output or '')[-1500:]}",
-               close_ticket=ok)
+        if not ok:
+            _close(db, fix, "failed", f"The service did not start (state: {state or 'unknown'}). Output:\n{(run.output or '')[-1500:]}", close_ticket=False)
         db.commit()
         return
     freed = next((int(x.split("|")[1]) for x in (run.output or "").splitlines()
@@ -340,21 +432,19 @@ def follow(db: Session, fix: AutoFix) -> None:
         before = detail.get("free_before")
         after = None if before is None else before + freed
         detail["free_after"] = after
+        detail["check_after"] = _now().isoformat()
         fix.detail = json.dumps(detail)
-        still = alert is not None and not alert.acked
-        _close(db, fix, "fixed",
-               f"Done. Freed {_size(freed)} (free space {_size(before)} → {_size(after)})."
-               + (" The alert closes when the next inventory confirms the volume is below the threshold; if it does not, "
-                  "a new alert opens and a person takes over." if still else " The alert is cleared."), close_ticket=True)
+        fix.status = "verifying"
+        note(db, fix.ticket_id, fix.org_id, f"Freed {_size(freed)} (free space {_size(before)} → {_size(after)}). Freed space is not the same as enough space, so the disk is measured before this ticket is closed.")
     db.commit()
 
 
 def sweep(db: Session) -> dict:
     out = {"started": 0, "finished": 0}
-    for fix in db.query(AutoFix).filter(AutoFix.status.in_(("running", "awaiting_approval"))).all():
+    for fix in db.query(AutoFix).filter(AutoFix.status.in_(("running", "verifying", "awaiting_approval"))).all():
         try:
             follow(db, fix)
-            if fix.status not in ("running", "awaiting_approval"):
+            if fix.status not in ("running", "verifying", "awaiting_approval"):
                 out["finished"] += 1
         except Exception:  # noqa: BLE001
             db.rollback()

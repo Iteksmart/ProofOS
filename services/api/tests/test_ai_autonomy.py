@@ -70,6 +70,14 @@ def test_ask_means_nothing_runs_until_a_person_approves(auth_client, monkeypatch
         db.commit()
     _sweep()
     with SessionLocal() as db:
+        assert db.query(AutoFix).one().status == "verifying"  # ran, not yet proven
+    _sweep()
+    with SessionLocal() as db:
+        check = db.get(ScriptRun, json.loads(db.query(AutoFix).one().detail)["check_run_id"])
+        check.status, check.exit_code, check.output = "completed", 0, "CHECK|64"
+        db.commit()
+    _sweep()
+    with SessionLocal() as db:
         assert db.query(AutoFix).one().status == "fixed"
     receipt = c.get(f"/v1/approvals/{approval_id}/details").json()
     assert receipt["status"] == "approved" and receipt["decided_by"]

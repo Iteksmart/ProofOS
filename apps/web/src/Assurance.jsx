@@ -319,10 +319,12 @@ export function PortalApp({ apiBase }) {
         <section className="card ops-section" aria-label="Your tickets">
           <h2>Tickets</h2>
           {me.tickets.length ? <ul className="contact-list">{me.tickets.map((t) => <li key={t.id}><button className="ops-link" onClick={() => openTicket(t.id)}><strong>#{t.id} · {t.title}</strong></button><small>{t.priority} · opened {date(t.created_at)}</small><Status tone={["closed", "resolved"].includes(t.status) ? "good" : "warn"}>{t.status.replace("_", " ")}</Status></li>)}</ul> : <p className="ops-muted">No tickets yet.</p>}
-          <form className="ops-connect-form mt-3" onSubmit={async (e) => { e.preventDefault(); setError(""); try { const t = await call("/v1/portal/tickets", { method: "POST", body: JSON.stringify(form) }); setForm({ title: "", body: "", priority: "normal" }); await load(); openTicket(t.id); } catch (err) { setError(err.message); } }}>
+          <form className="ops-connect-form mt-3" onSubmit={async (e) => { e.preventDefault(); setError(""); try { const t = await call("/v1/portal/tickets", { method: "POST", body: JSON.stringify({ ...form, device_id: form.device_id ? Number(form.device_id) : null, problem: form.device_id ? form.problem : "" }) }); setForm({ title: "", body: "", priority: "normal", device_id: "", problem: "" }); await load(); openTicket(t.id); } catch (err) { setError(err.message); } }}>
             <h3>Open a ticket</h3>
             <label>Subject<input required minLength={3} maxLength={500} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
             <label>Details<textarea rows={4} maxLength={20000} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
+            {me.computers?.length > 0 && <label>Which computer? (optional)<select value={form.device_id || ""} onChange={(e) => setForm({ ...form, device_id: e.target.value })}><option value="">Not about one computer</option>{me.computers.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label>}
+            {form.device_id && <label>What's going on?<select value={form.problem || ""} onChange={(e) => setForm({ ...form, problem: e.target.value })}><option value="">Something else</option><option value="disk_space">It says it is running out of space</option><option value="service_stopped">A program or service has stopped</option></select></label>}
             <label>Urgency<select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>{["low", "normal", "high", "urgent"].map((p) => <option key={p} value={p}>{p}</option>)}</select></label>
             <button className="ops-button primary" type="submit">Submit ticket</button>
           </form>

@@ -86,6 +86,11 @@ def test_disk_full_fixed_ticket_opened_and_closed(auth_client, monkeypatch):
         assert body.startswith("#proofos:shell=powershell") and "AddDays(-7)" in body  # the reviewed command, not model text
         run_id = row.run_id
     _finish_run(run_id, "FREED|2147483648\n")
+    assert _sweep()["finished"] == 0
+    fix = c.get("/v1/autofix").json()["fixes"][0]
+    assert fix["status"] == "verifying" and _ticket(c, fix["ticket_id"])["status"] == "in_progress"  # freed space alone closes nothing
+    _sweep()
+    _finish_run(_check_run(fix["id"]), "CHECK|71\n")
     assert _sweep()["finished"] == 1
     fix = c.get("/v1/autofix").json()["fixes"][0]
     assert fix["status"] == "fixed" and fix["detail"]["freed_bytes"] == 2147483648
@@ -194,3 +199,123 @@ def test_repeat_escalation_is_recorded_once(auth_client, monkeypatch):
     with SessionLocal() as db:
         rows = db.query(AutoFix).filter(AutoFix.device_id == d["id"]).all()
     assert sorted(r.status for r in rows) == ["running", "skipped"]  # one fix, one "left for a person", not one per alert
+
+
+def _check_run(fix_id):
+    from app.core.db import SessionLocal
+    from app.models.models import AutoFix
+
+    with SessionLocal() as db:
+        return json.loads(db.get(AutoFix, fix_id).detail)["check_run_id"]
+
+
+def _to_verifying(c, org_id, monkeypatch, name, kind, message, key, output, os_name="Win 11"):
+    from app.services import llm
+
+    _enable(c, (key,))
+    d = _dev(c, org_id, name, os_name)
+    _alert(org_id, d["id"], kind, message)
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM('{"fix": "%s", "reason": "r"}' % key))
+    _sweep()
+    fix = c.get("/v1/autofix").json()["fixes"][0]
+    from app.core.db import SessionLocal
+    from app.models.models import AutoFix
+
+    with SessionLocal() as db:
+        run_id = db.get(AutoFix, fix["id"]).run_id
+    _finish_run(run_id, output)
+    _sweep()
+    return d, c.get("/v1/autofix").json()["fixes"][0]
+
+
+def test_disk_still_full_after_cleanup_is_handed_to_a_person(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    _, fix = _to_verifying(c, org_id, monkeypatch, "ws-full", "storage.full", "ws-full D:\\ is 97% full", "disk_temp", "FREED|209715200\n")
+    assert fix["status"] == "verifying"
+    _sweep()
+    from app.core.db import SessionLocal
+    from app.models.models import Script, ScriptRun
+
+    run_id = _check_run(fix["id"])
+    with SessionLocal() as db:
+        assert "DeviceID='D:'" in db.get(Script, db.get(ScriptRun, run_id).script_id).body  # measures the volume that alerted
+    _finish_run(run_id, "CHECK|96\n")
+    _sweep()
+    fix = c.get("/v1/autofix").json()["fixes"][0]
+    assert fix["status"] == "failed" and fix["detail"]["check_passed"] is False
+    assert _ticket(c, fix["ticket_id"])["status"] == "open"
+    notes = c.get(f"/v1/tickets/{fix['ticket_id']}/comments").json()
+    assert any("96% full" in n["body"] and "technician" in n["body"] for n in notes)
+
+
+def test_a_check_that_returns_nothing_does_not_close_the_ticket(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    _, fix = _to_verifying(c, org_id, monkeypatch, "srv-mute", "storage.full", "srv-mute / is 97% full", "disk_temp", "FREED|1048576\n", "Ubuntu 24.04")
+    _sweep()
+    _finish_run(_check_run(fix["id"]), "awk: command not found\n", code=127)
+    _sweep()
+    fix = c.get("/v1/autofix").json()["fixes"][0]
+    assert fix["status"] == "failed" and _ticket(c, fix["ticket_id"])["status"] == "open"
+
+
+def test_service_that_stops_again_is_not_closed(auth_client, monkeypatch):
+    import datetime as dt
+
+    from app.services import autofix
+
+    c, org_id, _ = auth_client
+    _, fix = _to_verifying(c, org_id, monkeypatch, "ws-svc", "monitor.service", "ws-svc: service Spooler is stopped", "service_restart", "SERVICE|Running\n")
+    assert fix["status"] == "verifying"
+    _sweep()
+    assert "check_run_id" not in c.get("/v1/autofix").json()["fixes"][0]["detail"]  # waits before checking
+    later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=4)
+    monkeypatch.setattr(autofix, "_now", lambda: later)
+    _sweep()
+    _finish_run(_check_run(fix["id"]), "CHECK|Stopped\n")
+    _sweep()
+    fix = c.get("/v1/autofix").json()["fixes"][0]
+    assert fix["status"] == "failed" and fix["detail"]["check_result"] == "the service is stopped"
+    assert _ticket(c, fix["ticket_id"])["status"] == "open"
+
+
+def test_end_user_ticket_is_picked_up_checked_and_answered(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    from app.core.db import SessionLocal
+    from app.models.models import Device
+    from app.services import llm
+
+    cust = c.post("/v1/customers", json={"org_id": org_id, "name": "Harbor Dental"}).json()
+    d = _dev(c, org_id, "front-desk")
+    other = _dev(c, org_id, "not-theirs")
+    with SessionLocal() as db:
+        db.get(Device, d["id"]).customer_id = cust["id"]
+        db.commit()
+    link = c.post("/v1/portal/links", json={"customer_id": cust["id"], "contact_email": "pat@e2e-test.dev"}).json()
+    h = {"X-Portal-Token": link["token"]}
+    assert c.get("/v1/portal/me", headers=h).json()["computers"] == [{"id": d["id"], "hostname": "front-desk"}]
+    bad = c.post("/v1/portal/tickets", headers=h, json={"title": "Out of space", "device_id": other["id"], "problem": "disk_space"})
+    assert bad.status_code == 404
+    unrelated = c.post("/v1/portal/tickets", headers=h, json={"title": "Printer is jammed", "device_id": d["id"]}).json()
+    theirs = c.post("/v1/portal/tickets", headers=h, json={"title": "Out of space", "device_id": d["id"], "problem": "disk_space"}).json()
+    notes = c.get(f"/v1/tickets/{theirs['id']}/comments").json()
+    assert "front-desk" in notes[0]["body"] and notes[0]["public"] is False
+
+    _enable(c, ("disk_temp",))
+    _alert(org_id, d["id"], "storage.full", "front-desk C:\\ is 96% full")
+    monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM('{"fix": "disk_temp", "reason": "r"}'))
+    _sweep()
+    fix = c.get("/v1/autofix").json()["fixes"][0]
+    assert fix["ticket_id"] == theirs["id"]  # their ticket, not a new one, and not the printer ticket
+    from app.models.models import AutoFix
+
+    with SessionLocal() as db:
+        run_id = db.get(AutoFix, fix["id"]).run_id
+    _finish_run(run_id, "FREED|21474836480\n")
+    _sweep()
+    _sweep()
+    _finish_run(_check_run(fix["id"]), "CHECK|62\n")
+    _sweep()
+    assert _ticket(c, theirs["id"])["status"] == "closed"
+    assert _ticket(c, unrelated["id"])["status"] == "open"
+    seen = c.get(f"/v1/portal/tickets/{theirs['id']}", headers=h).json()["comments"]
+    assert [x["body"] for x in seen] == ["We freed up space on your computer and checked that it worked. Reply here if you still see the problem."]
