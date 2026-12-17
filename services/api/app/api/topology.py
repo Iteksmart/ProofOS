@@ -1,7 +1,7 @@
 """Service topology: declared and trace-observed dependencies with impact analysis."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ class ServiceIn(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     device_id: int | None = Field(default=None, gt=0)
     description: str = Field(default="", max_length=2000)
+    people: int | None = Field(default=None, ge=0, le=1_000_000)  # left out = unchanged
 
 
 class DependencyIn(BaseModel):
@@ -50,7 +51,7 @@ def create_service(payload: ServiceIn, db: Session = Depends(get_db), user=Depen
         raise HTTPException(status_code=409, detail="a service with this name already exists")
     if payload.device_id and not db.query(Device).filter(Device.id == payload.device_id, Device.org_id == user.org_id).first():
         raise HTTPException(status_code=404, detail="device not found in organization")
-    node = ServiceNode(org_id=user.org_id, name=name, device_id=payload.device_id, description=payload.description)
+    node = ServiceNode(org_id=user.org_id, name=name, device_id=payload.device_id, description=payload.description, people=payload.people or 0)
     db.add(node)
     db.flush()
     node_id = node.id
@@ -67,9 +68,11 @@ def update_service(node_id: int, payload: ServiceIn, db: Session = Depends(get_d
         raise HTTPException(status_code=404, detail="device not found in organization")
     node.device_id = payload.device_id
     node.description = payload.description
+    if payload.people is not None:
+        node.people = payload.people
     emit(db, "topology.service.updated", {"service_id": node_id, "device_id": payload.device_id},
         actor_of(user), {"org_id": user.org_id}, {"reason": "link service to endpoint"})
-    return {"id": node_id, "device_id": payload.device_id, "description": payload.description}
+    return {"id": node_id, "device_id": payload.device_id, "description": payload.description, "people": node.people}
 
 
 @router.delete("/services/{node_id}")
@@ -120,6 +123,15 @@ def delete_dependency(edge_id: int, db: Session = Depends(get_db), user=Depends(
 def get_impact(node_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     _node(db, user, node_id)
     return topology.impact(db, user.org_id, node_id)
+
+
+@router.get("/device-impact")
+def get_device_impact(device_id: list[int] = Query(..., min_length=1, max_length=200), db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """What is affected if these computers are restarted or go down."""
+    devices = db.query(Device).filter(Device.org_id == user.org_id, Device.id.in_(set(device_id))).all()
+    if len(devices) != len(set(device_id)):
+        raise HTTPException(status_code=404, detail="device not found in organization")
+    return topology.device_impact(db, user.org_id, devices)
 
 
 @router.get("/probable-cause/{node_id}")

@@ -119,6 +119,10 @@ export function TopologyPage({ api, devices, canWrite, onOpenDevice }) {
             {node ? <>
               <div className="ops-toolbar"><h2>{node.name}</h2><Status tone={tone(node.health)}>{node.health}</Status></div>
               <p className="ops-muted">Why: {node.evidence.join("; ")}.</p>
+              {canWrite ? <form key={`${node.id}-${node.people}`} className="inline-fields" onSubmit={(e) => { e.preventDefault(); const people = Number(e.currentTarget.people.value || 0); act(() => api(`/v1/topology/services/${node.id}`, { method: "PATCH", body: JSON.stringify({ name: node.name, device_id: node.device_id, description: node.description, people }) })); }}>
+                <label>People who use this<input name="people" type="number" min="0" defaultValue={node.people || ""} placeholder="Not recorded" /></label>
+                <button className="ops-button" type="submit">Save</button>
+              </form> : node.people > 0 && <p className="ops-muted">{node.people} {node.people === 1 ? "person uses" : "people use"} this.</p>}
               {device && <button className="ops-link" onClick={() => onOpenDevice(device.id)}>Open endpoint {device.hostname} →</button>}
               <h3 className="ops-section-title mt-4">If this fails, these are affected</h3>
               {impact ? (impact.dependents.length ? <ul className="topo-list">{impact.dependents.map((d) => <li key={d.id}><button onClick={() => setSelected(d.id)}>{d.name}</button></li>)}</ul> : <p className="ops-muted">Nothing recorded depends on this service.</p>) : <p className="ops-muted">Calculating…</p>}

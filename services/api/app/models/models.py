@@ -780,6 +780,7 @@ class ServiceNode(Base):
     name: Mapped[str] = mapped_column(String(255))
     device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
+    people: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = not recorded
 
 
 class ServiceDependency(Base):

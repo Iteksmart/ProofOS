@@ -5,7 +5,7 @@ import datetime as dt
 
 from sqlalchemy.orm import Session
 
-from app.models.models import Alert, Device, ServiceDependency, ServiceNode, TelemetryEvent
+from app.models.models import Alert, Customer, Device, ServiceDependency, ServiceNode, TelemetryEvent
 
 HEALTH_WINDOW = dt.timedelta(minutes=15)
 _RANK = {"unknown": 0, "healthy": 1, "degraded": 2, "down": 3}
@@ -86,7 +86,7 @@ def graph(db: Session, org_id: int) -> dict:
     edges = db.query(ServiceDependency).filter(ServiceDependency.org_id == org_id).all()
     health = node_health(db, org_id, nodes)
     return {
-        "nodes": [{"id": n.id, "name": n.name, "device_id": n.device_id, "description": n.description,
+        "nodes": [{"id": n.id, "name": n.name, "device_id": n.device_id, "description": n.description, "people": n.people,
             "health": health[n.id]["state"], "evidence": health[n.id]["evidence"]} for n in nodes],
         "edges": [{"id": e.id, "source_id": e.source_id, "target_id": e.target_id, "origin": e.origin,
             "observed_at": e.observed_at} for e in edges],
@@ -160,3 +160,46 @@ def impact(db: Session, org_id: int, node_id: int) -> dict:
         "dependencies": [{"id": i, "name": names.get(i, "?")} for i in dependencies],
         "scope": "Derived from recorded dependency edges only; unobserved dependencies are not included.",
     }
+
+
+def device_impact(db: Session, org_id: int, devices: list[Device]) -> dict:
+    """What stops working if these computers go down: the services on them, and everything that depends on those."""
+    ids = {d.id for d in devices}
+    nodes = {n.id: n for n in db.query(ServiceNode).filter(ServiceNode.org_id == org_id).all()}
+    callers: dict[int, list[int]] = {}
+    for edge in db.query(ServiceDependency).filter(ServiceDependency.org_id == org_id).order_by(ServiceDependency.id):
+        callers.setdefault(edge.target_id, []).append(edge.source_id)
+    paths: dict[int, list[int]] = {n.id: [n.id] for n in sorted(nodes.values(), key=lambda n: n.name) if n.device_id in ids}
+    queue = list(paths)
+    while queue:
+        current = queue.pop(0)
+        for nxt in callers.get(current, []):
+            if nxt in nodes and nxt not in paths:
+                paths[nxt] = [nxt, *paths[current]]
+                queue.append(nxt)
+    linked = {nodes[i].device_id for i in paths if nodes[i].device_id} | ids
+    owners = {d.id: d for d in db.query(Device).filter(Device.org_id == org_id, Device.id.in_(linked)).all()} if linked else {}
+    clients = dict(db.query(Customer.id, Customer.name).filter(Customer.org_id == org_id).all())
+
+    def client_of(device_id: int | None) -> str:
+        device = owners.get(device_id)
+        return clients.get(device.customer_id, "") if device and device.customer_id else ""
+
+    services = []
+    for node_id, path in paths.items():
+        node = nodes[node_id]
+        services.append({"id": node_id, "name": node.name, "people": node.people, "client": client_of(node.device_id),
+                         "computer": owners[node.device_id].hostname if node.device_id in owners else "",
+                         "direct": len(path) == 1, "because": [nodes[i].name for i in path[1:]]})
+    services.sort(key=lambda s: (-s["people"], len(s["because"]), s["name"].lower()))
+    hostnames = sorted(d.hostname for d in devices)
+    what = hostnames[0] if len(hostnames) == 1 else f"these {len(hostnames)} computers"
+    goes = "goes" if len(hostnames) == 1 else "go"
+    if not services:
+        summary = f"Nothing on the service map depends on {what}. That may only mean it has not been mapped yet."
+    else:
+        top = services[0]
+        detail = top["name"] + (f" ({top['people']} {'person' if top['people'] == 1 else 'people'}" + (f" at {top['client']}" if top["client"] else "") + ")" if top["people"] else (f" at {top['client']}" if top["client"] else ""))
+        summary = f"If {what} {goes} down, {detail} is affected." if len(services) == 1 else f"If {what} {goes} down, {len(services)} services are affected, including {detail}."
+    return {"summary": summary, "services": services, "computers": hostnames,
+            "clients": sorted({s["client"] for s in services if s["client"]} | {client_of(i) for i in ids if client_of(i)})}

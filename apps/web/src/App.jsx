@@ -8,6 +8,7 @@ import HomeExtras from "./HomeExtras.jsx";
 import HomeSafety from "./HomeSafety.jsx";
 import OnCallPanel from "./OnCall.jsx";
 import IncidentsPanel from "./Incidents.jsx";
+import DeviceImpact from "./DeviceImpact.jsx";
 import { DispatchPage } from "./ServiceDesk.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
@@ -1619,6 +1620,7 @@ export default function App() {
                   <div><span className="text-slate-500">Status</span><div><HealthPill status={deviceStatus(selDevice)} /></div></div>
                   <div><span className="text-slate-500">Last seen</span><div className="text-xs"><LastSeen value={selDevice.last_seen} /></div></div>
                 </div>
+                {(devicePanelTab === "overview" || devicePanelTab === "operations") && <DeviceImpact api={api} deviceIds={[selDevice.id]} title={devicePanelTab === "operations" ? "Before you restart or change this computer" : "If this computer goes down"} />}
                 {(devicePanelTab === "overview" || devicePanelTab === "monitoring") && <TelemetryChart metrics={deviceMetrics} />}
                 {devicePanelTab === "monitoring" && <div className="mb-3">
                   <h3 className="text-xs text-slate-400 mb-1">Telemetry history (CPU/Disk/Mem %)</h3>

@@ -1,3 +1,4 @@
+import DeviceImpact from "./DeviceImpact.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
@@ -291,6 +292,7 @@ export function ChangesPage({ api, orgId, devices, tickets, claims }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(BLANK_CHANGE);
   const [outcome, setOutcome] = useState({});
+  const [affects, setAffects] = useState(null);
   const [error, setError] = useState("");
   const userId = Number(claims?.sub);
   const approver = ["admin", "manager"].includes(claims?.role);
@@ -315,6 +317,8 @@ export function ChangesPage({ api, orgId, devices, tickets, claims }) {
       {rows.length ? <DataTable columns={["Change", "Risk", "Window", "Status", "Next step"]}>
         {rows.map((c) => <tr key={c.id}>
           <td><strong>#{c.id} · {c.title}</strong><small>{c.device_ids.map(host).join(", ") || "no endpoints"}{c.ticket_id ? ` · ticket #${c.ticket_id}` : ""}</small>
+            {c.device_ids.length > 0 && <button type="button" className="ops-link" aria-expanded={affects === c.id} onClick={() => setAffects(affects === c.id ? null : c.id)}>{affects === c.id ? "Hide impact" : "What this affects"}</button>}
+            {affects === c.id && <DeviceImpact api={api} deviceIds={c.device_ids} title="If this change goes wrong" />}
             {c.conflicts?.length > 0 && <small className="text-warn">Conflicts with {c.conflicts.map((x) => `#${x.change_id}`).join(", ")}</small>}</td>
           <td><Status tone={c.risk === "high" ? "bad" : c.risk === "medium" ? "warn" : "neutral"}>{c.risk}</Status></td>
           <td><small>{c.window_start ? `${when(c.window_start)} → ${when(c.window_end)}` : "unscheduled"}</small></td>
@@ -340,6 +344,7 @@ export function ChangesPage({ api, orgId, devices, tickets, claims }) {
         <label>Rollback plan{form.risk === "high" ? " (required for high risk)" : ""}<textarea rows={2} value={form.rollback_plan} onChange={(e) => setForm({ ...form, rollback_plan: e.target.value })} /></label>
         <label>Linked ticket<select value={form.ticket_id} onChange={(e) => setForm({ ...form, ticket_id: e.target.value })}><option value="">None</option>{tickets.slice(0, 100).map((t) => <option key={t.id} value={t.id}>#{t.id} {t.title}</option>)}</select></label>
         <label>Endpoints<select multiple value={form.device_ids.map(String)} onChange={(e) => setForm({ ...form, device_ids: [...e.target.selectedOptions].map((o) => Number(o.value)) })}>{devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label>
+        {form.device_ids.length > 0 && <DeviceImpact api={api} deviceIds={form.device_ids} title="Before you plan this" />}
         <label>Window start<input type="datetime-local" value={form.window_start} onChange={(e) => setForm({ ...form, window_start: e.target.value })} /></label>
         <label>Window end<input type="datetime-local" value={form.window_end} onChange={(e) => setForm({ ...form, window_end: e.target.value })} /></label>
         <button className="ops-button primary" type="submit">Create change</button>
