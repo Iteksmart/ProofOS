@@ -1,29 +1,26 @@
 {
   "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshcentral-config-schema.json",
   "settings": {
-    "cert": "proofos.local",
-    "LANonly": true,
+    "cert": "remote.itechsmart.dev",
+    "WANonly": true,
     "port": 8086,
-    "redirport": 8080,
-    "agentPort": 44330,
-    "aliasPort": 44330,
-    "mpsPort": 44330,
+    "aliasPort": 443,
+    "agentAliasPort": 443,
+    "redirport": 0,
     "selfupdate": false
   },
   "domains": {
     "": {
       "title": "ProofOS Remote",
-      "title2": "Open-source remote control",
-      "newAccounts": true,
-      "allowFraming": true,
+      "title2": "",
+      "newAccounts": false,
+      "allowFraming": false,
+      "certUrl": "https://remote.itechsmart.dev",
+      "guestDeviceSharing": { "maxSessionTime": 30 },
       "sessionRecording": {
         "filepath": "/opt/meshcentral/meshcentral-recordings",
         "index": true,
-        "protocols": [
-          1,
-          2,
-          101
-        ]
+        "protocols": [1, 2, 5, 101]
       }
     }
   }
