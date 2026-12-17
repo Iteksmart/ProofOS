@@ -1,3 +1,4 @@
+import { LinkedDocs } from "./ClientDocs.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useMemo, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
@@ -119,6 +120,7 @@ export function TopologyPage({ api, devices, canWrite, onOpenDevice }) {
             {node ? <>
               <div className="ops-toolbar"><h2>{node.name}</h2><Status tone={tone(node.health)}>{node.health}</Status></div>
               <p className="ops-muted">Why: {node.evidence.join("; ")}.</p>
+              <LinkedDocs api={api} path={`/v1/client-docs/services/${node.id}`} title="Written down for this service" />
               {canWrite ? <form key={`${node.id}-${node.people}`} className="inline-fields" onSubmit={(e) => { e.preventDefault(); const people = Number(e.currentTarget.people.value || 0); act(() => api(`/v1/topology/services/${node.id}`, { method: "PATCH", body: JSON.stringify({ name: node.name, device_id: node.device_id, description: node.description, people }) })); }}>
                 <label>People who use this<input name="people" type="number" min="0" defaultValue={node.people || ""} placeholder="Not recorded" /></label>
                 <button className="ops-button" type="submit">Save</button>

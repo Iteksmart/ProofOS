@@ -6,12 +6,13 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import ClientDoc, Customer, Device, Ticket, User
+from app.models.models import ClientDoc, ClientDocLink, Customer, Device, ServiceNode, Ticket, User
 
 router = APIRouter()
 STAFF = {"admin", "manager", "engineer"}
@@ -48,6 +49,11 @@ class VerifyIn(BaseModel):
     version: int
 
 
+class LinksIn(BaseModel):
+    devices: list[int] = Field(default_factory=list, max_length=100)
+    services: list[int] = Field(default_factory=list, max_length=100)
+
+
 def _aware(t: dt.datetime | None) -> dt.datetime | None:
     return t if t is None or t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
@@ -78,13 +84,69 @@ def _people(db: Session, org_id: int) -> dict[int, str]:
     return dict(db.query(User.id, User.email).filter(User.org_id == org_id, User.role.in_(STAFF)).all())
 
 
-def _listing(db: Session, user, customer: Customer) -> dict:
+def _targets(db: Session, org_id: int, customer: Customer) -> dict:
+    """What a page for this client can be linked to: its computers, and the services on them or on none."""
+    devices = db.query(Device.id, Device.hostname).filter(Device.org_id == org_id, Device.customer_id == customer.id).order_by(Device.hostname).all()
+    ids = [i for i, _ in devices]
+    nodes = db.query(ServiceNode).filter(ServiceNode.org_id == org_id, or_(ServiceNode.device_id.in_(ids), ServiceNode.device_id.is_(None)) if ids else ServiceNode.device_id.is_(None)).order_by(ServiceNode.name).all()
+    return {"devices": [{"id": i, "name": h} for i, h in devices], "services": [{"id": n.id, "name": n.name} for n in nodes]}
+
+
+def _link_names(db: Session, org_id: int, doc_ids: list[int]) -> dict[int, dict]:
+    found: dict[int, dict] = {i: {"devices": [], "services": []} for i in doc_ids}
+    if not doc_ids:
+        return found
+    links = db.query(ClientDocLink).filter(ClientDocLink.org_id == org_id, ClientDocLink.doc_id.in_(doc_ids)).all()
+    hosts = dict(db.query(Device.id, Device.hostname).filter(Device.org_id == org_id, Device.id.in_({l.device_id for l in links if l.device_id})).all()) if links else {}
+    names = dict(db.query(ServiceNode.id, ServiceNode.name).filter(ServiceNode.org_id == org_id, ServiceNode.id.in_({l.node_id for l in links if l.node_id})).all()) if links else {}
+    for link in links:
+        if link.device_id in hosts:
+            found[link.doc_id]["devices"].append({"id": link.device_id, "name": hosts[link.device_id]})
+        if link.node_id in names:
+            found[link.doc_id]["services"].append({"id": link.node_id, "name": names[link.node_id]})
+    return found
+
+
+def _listing(db: Session, user, customer: Customer, device_id: int | None = None) -> dict:
     now = dt.datetime.now(dt.timezone.utc)
     people = _people(db, user.org_id)
     rows = db.query(ClientDoc).filter(ClientDoc.org_id == user.org_id, ClientDoc.customer_id == customer.id).order_by(ClientDoc.title, ClientDoc.id).all()
+    links = _link_names(db, user.org_id, [r.id for r in rows])
+    relevant = {d["id"] for d in _attached(db, user.org_id, [device_id])} if device_id else set()
+    docs = [{**_out(r, people, now), "links": links[r.id], "relevant": r.id in relevant} for r in rows]
+    docs.sort(key=lambda d: not d["relevant"])
     return {"client": {"id": customer.id, "name": customer.name}, "can_edit": user.role in STAFF, "can_delete": user.role in {"admin", "manager"},
-            "docs": [_out(r, people, now) for r in rows], "people": [{"id": i, "email": e} for i, e in sorted(people.items(), key=lambda x: x[1])],
-            "templates": TEMPLATES}
+            "docs": docs, "people": [{"id": i, "email": e} for i, e in sorted(people.items(), key=lambda x: x[1])],
+            "templates": TEMPLATES, "targets": _targets(db, user.org_id, customer)}
+
+
+def _attached(db: Session, org_id: int, device_ids: list[int], node_ids: list[int] | None = None) -> list[dict]:
+    """Pages linked to these computers, to services running on them, or to these services."""
+    on_them = [n for (n,) in db.query(ServiceNode.id).filter(ServiceNode.org_id == org_id, ServiceNode.device_id.in_(device_ids)).all()] if device_ids else []
+    wanted = set(on_them) | set(node_ids or [])
+    cond = []
+    if device_ids:
+        cond.append(ClientDocLink.device_id.in_(device_ids))
+    if wanted:
+        cond.append(ClientDocLink.node_id.in_(wanted))
+    if not cond:
+        return []
+    links = db.query(ClientDocLink).filter(ClientDocLink.org_id == org_id, or_(*cond)).all()
+    names = dict(db.query(ServiceNode.id, ServiceNode.name).filter(ServiceNode.org_id == org_id, ServiceNode.id.in_({l.node_id for l in links if l.node_id})).all()) if links else {}
+    hosts = dict(db.query(Device.id, Device.hostname).filter(Device.org_id == org_id, Device.id.in_({l.device_id for l in links if l.device_id})).all()) if links else {}
+    docs = {d.id: d for d in db.query(ClientDoc).filter(ClientDoc.org_id == org_id, ClientDoc.id.in_({l.doc_id for l in links})).all()} if links else {}
+    now = dt.datetime.now(dt.timezone.utc)
+    people = _people(db, org_id)
+    out: dict[int, dict] = {}
+    for link in sorted(links, key=lambda l: l.id):
+        doc = docs.get(link.doc_id)
+        if doc is None:
+            continue
+        why = f"linked to {hosts[link.device_id]}" if link.device_id in hosts else f"linked to the service {names[link.node_id]}" if link.node_id in names else ""
+        entry = out.setdefault(doc.id, {**_out(doc, people, now), "because": []})
+        if why and why not in entry["because"]:
+            entry["because"].append(why)
+    return sorted(out.values(), key=lambda d: d["title"].lower())
 
 
 def _customer(db: Session, user, customer_id: int) -> Customer:
@@ -119,7 +181,43 @@ def for_ticket(ticket_id: int, db: Session = Depends(get_db), user=Depends(get_c
         customer_id = db.query(Device.customer_id).filter(Device.id == ticket.device_id, Device.org_id == user.org_id).scalar()
     if customer_id is None:
         return {"client": None, "docs": []}
-    return _listing(db, user, _customer(db, user, customer_id))
+    return _listing(db, user, _customer(db, user, customer_id), ticket.device_id)
+
+
+@router.get("/computers/{device_id}")
+def for_computer(device_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Everything written down about this computer, and about the services that run on it."""
+    _require(user, READERS)
+    if not db.query(Device.id).filter(Device.id == device_id, Device.org_id == user.org_id).first():
+        raise HTTPException(status_code=404, detail="computer not found")
+    return {"docs": _attached(db, user.org_id, [device_id])}
+
+
+@router.get("/services/{node_id}")
+def for_service(node_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _require(user, READERS)
+    node = db.query(ServiceNode).filter(ServiceNode.id == node_id, ServiceNode.org_id == user.org_id).first()
+    if node is None:
+        raise HTTPException(status_code=404, detail="service not found")
+    return {"docs": _attached(db, user.org_id, [node.device_id] if node.device_id else [], [node.id])}
+
+
+@router.put("/{doc_id}/links")
+def set_links(doc_id: int, payload: LinksIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Replace what this page is linked to. A page for one client can only be linked to that client's computers and services."""
+    _require(user, STAFF)
+    row = _own(db, user, doc_id)
+    customer = db.get(Customer, row.customer_id)
+    allowed = _targets(db, user.org_id, customer)
+    ok_devices, ok_services = {d["id"] for d in allowed["devices"]}, {s["id"] for s in allowed["services"]}
+    devices, services = sorted(set(payload.devices)), sorted(set(payload.services))
+    if set(devices) - ok_devices or set(services) - ok_services:
+        raise HTTPException(status_code=422, detail=f"A page for {customer.name} can only be linked to {customer.name}'s own computers and services.")
+    db.query(ClientDocLink).filter(ClientDocLink.doc_id == row.id).delete(synchronize_session=False)
+    db.add_all([ClientDocLink(org_id=user.org_id, doc_id=row.id, device_id=i) for i in devices] + [ClientDocLink(org_id=user.org_id, doc_id=row.id, node_id=i) for i in services])
+    emit(db, "client.doc.linked", {"doc_id": row.id, "devices": devices, "services": services}, actor_of(user), {"org_id": user.org_id}, {"reason": "client documentation"})
+    db.commit()
+    return {"links": _link_names(db, user.org_id, [row.id])[row.id]}
 
 
 @router.post("/clients/{customer_id}", status_code=201)

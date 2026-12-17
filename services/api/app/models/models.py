@@ -1728,6 +1728,17 @@ class ClientReportIssue(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ClientDocLink(Base):
+    """A documentation page that applies to one computer or one service."""
+
+    __tablename__ = "client_doc_links"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("client_docs.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True)
+    node_id: Mapped[int | None] = mapped_column(ForeignKey("service_nodes.id", ondelete="CASCADE"), nullable=True, index=True)
+
+
 class ClientDoc(Base):
     """One page of documentation about a client. Editing it clears the verification."""
 
