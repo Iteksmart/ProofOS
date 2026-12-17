@@ -32,6 +32,13 @@ function Detail({ api, id, canWork, onChanged }) {
       </select></label>
       <button type="button" className="ops-button primary" onClick={resolve}>Resolve incident</button>
     </div>}
+    <div>
+      <h4>Likely causes</h4>
+      {d.causes?.length ? <ol className="contact-list" aria-label="Likely causes">{d.causes.map((c, n) => <li key={n}>
+        <strong style={{ overflowWrap: "anywhere" }}>{n + 1}. {c.title}</strong>
+        <small>{c.confidence} · {c.why}</small>
+      </li>)}</ol> : <p className="ops-muted">Nothing on record points to a cause. ProofOS looks for switch failures at the same location, failures in things these computers depend on, and recent changes or jobs.</p>}
+    </div>
     {d.load.length > 0 && <div>
       <h4>Highest readings around this time</h4>
       <ul className="contact-list">{d.load.map((m) => <li key={m.hostname}><strong>{m.hostname}</strong><small>CPU {m.cpu}% · memory {m.mem}% · disk {m.disk}%</small></li>)}</ul>

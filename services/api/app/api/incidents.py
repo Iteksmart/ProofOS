@@ -13,6 +13,7 @@ from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import Alert, AlertIncident, User
+from app.services import incident_causes
 from app.services import incidents as svc
 
 router = APIRouter()
@@ -55,7 +56,7 @@ def listing(status: Literal["open", "resolved"] = "open", db: Session = Depends(
 def detail(incident_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     row = _own(db, incident_id, user)
     people = [{"id": u.id, "email": u.email} for u in db.query(User).filter(User.org_id == user.org_id, User.role.in_(STAFF)).order_by(User.email)]
-    return {**_out(db, row), "people": people, **svc.timeline(db, row)}
+    return {**_out(db, row), "people": people, "causes": incident_causes.rank(db, row), **svc.timeline(db, row)}
 
 
 @router.post("/{incident_id}/ack")
