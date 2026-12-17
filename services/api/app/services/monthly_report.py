@@ -13,6 +13,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.models import (Alert, AutoFix, BackupRun, Customer, Device, Org, Patch, ProofRecord, RemoteSession, Ticket)
+from app.services import uptime
 from app.services.autofix import PLAYBOOKS
 
 CLOSED = ("resolved", "closed", "cancelled")
@@ -162,4 +163,4 @@ def build(db: Session, customer: Customer, month: str, now: dt.datetime | None =
     provider = db.get(Org, org)
     return {"version": 1, "client": customer.name, "provider": provider.name if provider else "", "month": month,
             "complete_month": now >= end, "computers": len(devices), "made_at": now.isoformat(timespec="seconds"),
-            "totals": totals, "sections": sections}
+            "totals": totals, "sections": sections, "availability": uptime.build(db, org, devices, start, min(end, now + dt.timedelta(seconds=1)))}

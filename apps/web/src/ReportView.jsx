@@ -39,6 +39,19 @@ export default function ReportView({ apiBase }) {
     <h1 style={{ fontSize: 28, margin: "4px 0" }}>{rep.client}: {monthName(rep.month)}</h1>
     <p style={{ marginTop: 0, color: "#57534e" }}>{rep.computers} {rep.computers === 1 ? "computer" : "computers"}. Report made {new Date(rep.made_at).toLocaleDateString(undefined, { dateStyle: "long" })}{rep.complete_month ? "." : ", before the month ended."}</p>
     <p aria-label="Totals"><strong>{rep.totals.done}</strong> done · <strong>{rep.totals.failed}</strong> did not work · <strong>{rep.totals.skipped}</strong> not done · <strong>{rep.totals.open}</strong> open</p>
+    {rep.availability && <section aria-label="Uptime and response time" style={{ marginTop: 28 }}>
+      <h2 style={{ fontSize: 19, borderBottom: "1px solid #e7e5e4", paddingBottom: 6 }}>Uptime and response time</h2>
+      {!rep.availability.overall ? <p style={{ color: "#57534e" }}>{rep.availability.note}</p> : <>
+        <p style={{ fontSize: 18, margin: "8px 0" }}><strong>{rep.availability.overall.availability}%</strong> of {rep.availability.overall.checks.toLocaleString()} checks passed
+          {rep.availability.overall.outages ? `, with ${rep.availability.overall.outages} ${rep.availability.overall.outages === 1 ? "outage" : "outages"} totalling about ${rep.availability.overall.downtime_minutes} minutes.` : ", with no outages."}</p>
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>{rep.availability.targets.map((t) => <li key={t.name} style={{ padding: "10px 0", borderBottom: "1px solid #f5f5f4" }}>
+          <div style={{ overflowWrap: "anywhere" }}><strong>{t.name}</strong></div>
+          <div style={{ color: "#57534e", fontSize: 14 }}>{[`${t.availability}% available`, t.p95_ms != null ? `slowest 5% of answers took ${t.p95_ms} ms or more` : "", t.outages ? `${t.outages} ${t.outages === 1 ? "outage" : "outages"}, longest about ${t.longest_outage_minutes} min${t.still_down ? ", still down at the last check" : ""}` : "no outages", `${t.checks.toLocaleString()} checks`].filter(Boolean).join(" · ")}</div>
+        </li>)}</ul>
+        {rep.availability.truncated && <p style={{ color: "#57534e", fontSize: 14 }}>Only the first 40 monitored items are shown.</p>}
+        <p style={{ color: "#57534e", fontSize: 14 }}>{rep.availability.note}</p>
+      </>}
+    </section>}
     {rep.sections.map((section) => <section key={section.title} style={{ marginTop: 28 }}>
       <h2 style={{ fontSize: 19, borderBottom: "1px solid #e7e5e4", paddingBottom: 6 }}>{section.title}</h2>
       {section.lines.length === 0 ? <p style={{ color: "#57534e" }}>{section.empty}</p> : <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
