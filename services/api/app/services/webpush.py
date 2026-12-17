@@ -135,6 +135,8 @@ def sweep(db: Session, client: httpx.Client | None = None) -> int:
         approvals = (db.query(Approval).filter(Approval.org_id == org_id, Approval.id > st.last_approval_id, Approval.status == "pending")
                      .order_by(Approval.id).limit(10).all())
         for a in alerts:
+            if a.incident_id is not None:
+                continue  # the incident is announced once, to the person on call
             for s in subs:
                 sent += send(db, s, {"title": "Critical alert", "body": a.message[:180], "tag": f"alert-{a.id}", "url": "/app?m=alerts"}, client)
         for ap in approvals:

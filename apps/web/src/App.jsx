@@ -7,6 +7,7 @@ import HomeDashboard from "./HomeDashboard.jsx";
 import HomeExtras from "./HomeExtras.jsx";
 import HomeSafety from "./HomeSafety.jsx";
 import OnCallPanel from "./OnCall.jsx";
+import IncidentsPanel from "./Incidents.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
@@ -1350,7 +1351,7 @@ export default function App() {
         {view === "defence" && <DefencePage api={api} canWrite={canWrite} isAdmin={claims.role === "admin"} />}
         {view === "power" && <PowerPage api={api} canWrite={canWrite} devices={devices} />}
         {view === "continuum" && <ContinuumPage api={api} canWrite={canWrite} devices={devices} />}
-        {view === "malerts" && <MobileAlerts api={api} alerts={alerts} devices={devices} ackingAlerts={ackingAlerts} onAcknowledge={acknowledgeAlert} />}
+        {view === "malerts" && <><IncidentsPanel api={api} canWork={canWrite} onChanged={load} /><MobileAlerts api={api} alerts={alerts} devices={devices} ackingAlerts={ackingAlerts} onAcknowledge={acknowledgeAlert} /></>}
         {view === "mapprovals" && <MobileApprovals api={api} approvals={approvals} canApprove={["admin", "manager"].includes(claims.role)} reload={load} />}
         {view === "vybe" && <VybePage api={api} orgId={orgId} devices={devices} canWrite={canWrite} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }} />}
         {view === "autofix" && <AutoFixPage api={api} isAdmin={claims.role === "admin"} go={(v, id) => { setView(v); if (v === "tickets" && id) openTicket(id); }} />}
@@ -1751,6 +1752,7 @@ export default function App() {
         {view === "monitor" && <MonitorsPanel api={api} devices={devices} canWrite={canWrite} />}
         {(view === "monitor" || view === "alerts") && (
           <>
+            <IncidentsPanel api={api} canWork={canWrite} onChanged={load} />
             <section className="card ops-section" aria-label="Open alerts">
               <div className="ops-toolbar"><h2 className="ops-section-title">Open alerts</h2>
                 <small className="ops-muted">{workspaceReady ? `${alerts.filter((a) => !a.acked).length} need attention` : "Loading…"}</small></div>

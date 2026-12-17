@@ -561,7 +561,26 @@ class Alert(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     acked: Mapped[bool] = mapped_column(Boolean, default=False)
     escalated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    incident_id: Mapped[int | None] = mapped_column(ForeignKey("alert_incidents.id", name="fk_alerts_incident", ondelete="SET NULL"), nullable=True, index=True)
+    no_group: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # someone said this one is unrelated
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class AlertIncident(Base):
+    """Related alerts handled as one problem, with one person responsible."""
+
+    __tablename__ = "alert_incidents"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    scope: Mapped[str] = mapped_column(String(60))  # site:<id> | customer:<id> | device:<id>
+    title: Mapped[str] = mapped_column(String(300))
+    status: Mapped[str] = mapped_column(String(20), default="open", server_default="open", index=True)  # open | resolved
+    assigned_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    acked_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    acked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class Approval(Base):

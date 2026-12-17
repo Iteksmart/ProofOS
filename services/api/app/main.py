@@ -224,6 +224,9 @@ async def _monitor_loop() -> None:
                 from app.services import autofix as autofix_svc
 
                 autofix_svc.sweep(db)  # Nemotron fixes from the approved list; tickets opened and closed by themselves
+                from app.services import incidents as incident_svc
+
+                incident_svc.sweep(db)  # before push: related alerts become one incident, one notification
                 from app.services import webpush
 
                 webpush.sweep(db)  # phone notifications: new critical alerts and approvals waiting
@@ -530,6 +533,8 @@ app.include_router(billing.router, prefix="/v1/billing", tags=["billing"], depen
 app.include_router(anchors.router, prefix="/v1/anchors", tags=["anchors"], dependencies=[Depends(plans_svc.gate("timestamps"))])
 app.include_router(vulnerabilities.router, prefix="/v1/vulnerabilities", tags=["vulnerabilities"])
 from app.api import client_reports
+from app.api import incidents as incidents_api
+app.include_router(incidents_api.router, prefix="/v1/incidents", tags=["incidents"])
 app.include_router(client_reports.router, prefix="/v1/client-reports", tags=["client-reports"], dependencies=[Depends(plans_svc.gate("compliance"))])
 app.include_router(client_reports.public_router, prefix="/v1/client-report-view", tags=["client-reports"])
 app.include_router(portal.router, prefix="/v1/portal", tags=["portal"], dependencies=[Depends(plans_svc.gate("psa"))])
