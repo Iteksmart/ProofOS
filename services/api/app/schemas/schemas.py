@@ -648,6 +648,7 @@ class VmOut(BaseModel):
 class RemoteSessionIn(BaseModel):
     kind: str = "console"  # console | kvm
     provider: str = "native"  # native | meshcentral | vnc | guacamole
+    ticket_id: int | None = None
 
 
 class RemoteSessionOut(BaseModel):

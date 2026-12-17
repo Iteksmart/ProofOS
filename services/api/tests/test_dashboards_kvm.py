@@ -70,3 +70,32 @@ def test_remote_desktop_and_files_use_expiring_links(auth_client, monkeypatch):
         assert sent["nodeid"] == "node//abc" and sent["p"] == protocol and sent["end"] - sent["start"] == 1800
         assert c.post(f"/v1/remote/{body['session_id']}/end").status_code == 200
         assert calls[-1] == {"action": "removeDeviceShare", "nodeid": "node//abc", "publicid": "pub1"}
+
+
+def test_remote_session_from_a_ticket_leaves_a_summary_on_it(auth_client, monkeypatch):
+    from app.services import meshcentral
+
+    monkeypatch.setattr(meshcentral, "_call", lambda command, timeout=10.0: {"url": "https://internal/sharing?c=abc", "publicid": "pub2"})
+    for key, value in {"CONTROL_URL": "ws://mesh", "SERVICE_USER": "svc", "SERVICE_PASSWORD": "x", "PUBLIC_URL": "https://remote.example"}.items():
+        monkeypatch.setenv(f"MESHCENTRAL_{key}", value)
+    c, org_id, _ = auth_client
+    monkeypatch.setenv("MESHCENTRAL_ORG_IDS", str(org_id))
+    dev = c.post("/v1/devices", json={"org_id": org_id, "hostname": "front-desk", "os": "Windows 11"}).json()
+    other = c.post("/v1/devices", json={"org_id": org_id, "hostname": "back-office", "os": "Windows 11"}).json()
+    for d in (dev, other):
+        assert c.put(f"/v1/remote/devices/{d['id']}/node", json={"remote_node_id": "node//abc"}).status_code == 200
+    made = c.post("/v1/tickets", json={"org_id": org_id, "title": "Printer missing", "device_id": dev["id"]})
+    assert made.status_code in (200, 201), made.text
+    tid = made.json()["id"]
+    body = {"kind": "kvm", "provider": "meshcentral", "ticket_id": tid}
+    assert c.post(f"/v1/remote/devices/{other['id']}/remote-session", json=body).status_code == 409
+    assert c.post(f"/v1/remote/devices/{dev['id']}/remote-session", json={**body, "ticket_id": 999999}).status_code == 404
+    opened = c.post(f"/v1/remote/devices/{dev['id']}/remote-session", json=body)
+    assert opened.status_code == 201, opened.text
+    assert c.get(f"/v1/tickets/{tid}/comments").json() == []
+    ended = c.post(f"/v1/remote/{opened.json()['session_id']}/end", json={"summary": "Re-added the printer and printed a test page."})
+    assert ended.status_code == 200, ended.text
+    notes = c.get(f"/v1/tickets/{tid}/comments").json()
+    assert len(notes) == 1 and not notes[0]["public"]
+    for text in ("Remote support (screen) on front-desk", "Technician:", "Authorization:", "Re-added the printer"):
+        assert text in notes[0]["body"]

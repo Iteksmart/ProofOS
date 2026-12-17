@@ -277,6 +277,10 @@ class RemoteSession(Base):
     transcript_sha256: Mapped[str] = mapped_column(String(64), default="")
     bytes_in: Mapped[int] = mapped_column(Integer, default=0)
     bytes_out: Mapped[int] = mapped_column(Integer, default=0)
+    # Set when the session was started from a ticket; ending it writes a summary note on that ticket.
+    ticket_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    opened_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    approval: Mapped[str] = mapped_column(String(120), default="", server_default="")
 
 
 class Patch(Base):

@@ -33,6 +33,39 @@ function StatusPicker({ ticket, staff, onSave }) {
   );
 }
 
+function TicketRemote({ api, ticket, device, onEnded }) {
+  const [session, setSession] = useState(null);
+  const [summary, setSummary] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function open(kind) {
+    setBusy(true); setError("");
+    try { setSession(await api(`/v1/remote/devices/${device.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind, provider: "meshcentral", ticket_id: ticket.id }) })); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function end() {
+    setBusy(true); setError("");
+    try {
+      await api(`/v1/remote/${session.session_id}/end`, { method: "POST", body: JSON.stringify({ summary }) });
+      setSession(null); setSummary(""); onEnded();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <section className="ticket-remote" aria-label="Remote support" style={{ marginTop: 16 }}>
+    <h3 className="ops-section-title">Remote support</h3>
+    {!session ? <div className="ops-head-actions">
+      <button className="ops-button" disabled={busy} onClick={() => open("kvm")}>Open {device.hostname}'s screen</button>
+      <button className="ops-button" disabled={busy} onClick={() => open("files")}>Transfer files</button>
+    </div> : <div style={{ display: "grid", gap: 10 }}>
+      {session.connect_url && <div><a className="ops-button primary" href={session.connect_url} target="_blank" rel="noopener noreferrer">{session.kind === "files" ? "Open files" : "Open the screen"}</a></div>}
+      <textarea className="field-input" rows={2} maxLength={4000} aria-label="What was done" placeholder="What did you do? This goes on the ticket as an internal note." value={summary} onChange={(e) => setSummary(e.target.value)} />
+      <div><button className="ops-button" disabled={busy} onClick={end}>End session and add to ticket</button></div>
+    </div>}
+    {error && <p className="ops-muted" role="alert">{error}</p>}
+  </section>;
+}
+
 export function TicketsPage(props) {
   const { api, orgId, tickets, devices, customers, claims, runAction, load,
     initialDraft, selTicket, setSelTicket, openTicket, updateTicket,
@@ -184,6 +217,9 @@ export function TicketsPage(props) {
             {selTicket.due_at ? <Status tone={isBreached(selTicket) ? "bad" : "neutral"}>{targetLabel(selTicket)}</Status> : <strong>None</strong>}
             {selTicket.due_at && ACTIVE.includes(selTicket.status) && <small>{when(selTicket.due_at)}</small>}</div>
         </div>
+
+        {staff && devices.filter((d) => d.id === selTicket.device_id && d.remote_node_id).map((d) =>
+          <TicketRemote key={`${selTicket.id}-${d.id}`} api={api} ticket={selTicket} device={d} onEnded={() => openTicket(selTicket.id)} />)}
 
         <TicketAssist api={api} ticketId={selTicket.id} onUseReply={(text) => setCommentText(text)} />
         <KnowledgeSuggestions api={api} ticketId={selTicket.id} canEdit={staff} />

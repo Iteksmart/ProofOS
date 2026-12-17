@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import Device, RemoteSession
+from app.models.models import Device, RemoteSession, Ticket, TicketComment
 from app.schemas.schemas import RemoteSessionIn, RemoteSessionOut
 from app.services.execution import queue_command
 from app.services import meshcentral
@@ -46,6 +46,12 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
         raise HTTPException(status_code=403, detail="staff only for remote sessions")
     # Terminal and desktop need the same time-limited grant from a second admin or manager.
     approval, grant = terminal_approval(db, dev.org_id, user.id, device_id)
+    if payload.ticket_id is not None:
+        ticket = db.get(Ticket, payload.ticket_id)
+        if not ticket or ticket.org_id != dev.org_id:
+            raise HTTPException(status_code=404, detail="ticket not found")
+        if ticket.device_id != dev.id:
+            raise HTTPException(status_code=409, detail="That ticket is about a different computer.")
     share_url = None
     token = _secrets.token_urlsafe(24)
     if payload.provider == "meshcentral" and payload.kind in meshcentral.PROTOCOLS and meshcentral.configured():
@@ -60,7 +66,9 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
         token = f"share:{share_id}"
     elif payload.kind == "files":
         raise HTTPException(status_code=409, detail="File transfer needs remote desktop to be set up on this server.")
-    s = RemoteSession(org_id=dev.org_id, device_id=device_id, kind=payload.kind, provider=payload.provider, token=token)
+    s = RemoteSession(org_id=dev.org_id, device_id=device_id, kind=payload.kind, provider=payload.provider, token=token,
+                      ticket_id=payload.ticket_id, opened_by=user.email,
+                      approval=f"approved by a second person (grant {grant.id})" if grant else "no second admin or manager in this workspace to approve")
     db.add(s)
     db.commit()
     db.refresh(s)
@@ -131,8 +139,28 @@ def link_node(device_id: int, payload: NodeIn, db: Session = Depends(get_db), us
     return {"device_id": dev.id, "remote_node_id": dev.remote_node_id}
 
 
+class EndIn(BaseModel):
+    summary: str = Field(default="", max_length=4000)
+
+
+def _ticket_summary(s: RemoteSession, dev: Device | None, ended_by: str, summary: str) -> str:
+    def stamp(value: datetime | None) -> str:
+        return value.strftime("%Y-%m-%d %H:%M UTC") if value else "unknown"
+
+    start = s.created_at.replace(tzinfo=timezone.utc) if s.created_at and s.created_at.tzinfo is None else s.created_at
+    seconds = int((s.ended_at - start).total_seconds()) if start else 0
+    length = f"{seconds} seconds" if seconds < 60 else f"{round(seconds / 60)} min"
+    what = {"kvm": "screen", "files": "file transfer"}.get(s.kind, s.kind)
+    lines = [f"Remote support ({what}) on {dev.hostname if dev else f'computer {s.device_id}'}",
+             f"Technician: {s.opened_by or ended_by}", f"Authorization: {s.approval or 'see the activity record'}",
+             f"Started {stamp(start)}, ended {stamp(s.ended_at)} ({length})", f"Ended by: {ended_by}"]
+    if summary.strip():
+        lines += ["", "What was done:", summary.strip()]
+    return "\n".join(lines)
+
+
 @router.post("/{sid}/end")
-def end_session(sid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+def end_session(sid: int, payload: EndIn | None = None, db: Session = Depends(get_db), user=Depends(get_current_user)):
     s = db.query(RemoteSession).filter(RemoteSession.id == sid).first()
     if not s:
         raise HTTPException(status_code=404, detail="session not found")
@@ -147,6 +175,11 @@ def end_session(sid: int, db: Session = Depends(get_db), user=Depends(get_curren
             raise HTTPException(status_code=502, detail=f"The session link could not be switched off: {exc}. Try again.") from exc
     s.status = "ended"
     s.ended_at = datetime.now(timezone.utc)
+    if s.ticket_id is not None:
+        ticket = db.get(Ticket, s.ticket_id)
+        if ticket and ticket.org_id == s.org_id:
+            db.add(TicketComment(ticket_id=ticket.id, org_id=s.org_id, author=user.email, public=False,
+                                 body=_ticket_summary(s, db.get(Device, s.device_id), user.email, payload.summary if payload else "")))
     db.commit()
     db.refresh(s)
     emit(db, "remote.session.ended", {"session_id": s.id, "device_id": s.device_id}, actor_of(user), {"org_id": s.org_id}, {"reason": "remote control end"})
