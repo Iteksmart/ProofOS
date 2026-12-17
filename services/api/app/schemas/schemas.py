@@ -305,6 +305,7 @@ class AlertOut(BaseModel):
     last_seen_at: datetime | None = None
     escalated_at: datetime | None = None
     created_at: datetime | None = None
+    affects: dict | None = None  # the services on the service map this alert's computer takes down
 
     model_config = ConfigDict(from_attributes=True)
 

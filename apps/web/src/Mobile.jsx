@@ -63,6 +63,7 @@ export function MobileAlerts({ api, alerts, devices, ackingAlerts, onAcknowledge
     {open.length ? open.map((a) => <article key={a.id} className={`m-card ${a.severity}`}>
       <div className="m-card-top"><span className={`m-sev ${a.severity}`}>{a.severity}</span><small>{names[a.device_id] || ""} · {relative(a.created_at)}{a.occurrences > 1 ? ` · ${a.occurrences}×` : ""}</small></div>
       <p>{a.message}</p>
+      {a.affects && <p className="alert-affects"><strong>{a.affects.text}</strong></p>}
       <button className="ops-button" disabled={ackingAlerts.has(a.id)} onClick={() => onAcknowledge(a.id)}>
         {ackingAlerts.has(a.id) ? "Acknowledging…" : "Acknowledge"}</button>
     </article>) : <p className="m-empty">No open alerts. All quiet.</p>}

@@ -203,3 +203,21 @@ def device_impact(db: Session, org_id: int, devices: list[Device]) -> dict:
         summary = f"If {what} {goes} down, {detail} is affected." if len(services) == 1 else f"If {what} {goes} down, {len(services)} services are affected, including {detail}."
     return {"summary": summary, "services": services, "computers": hostnames,
             "clients": sorted({s["client"] for s in services if s["client"]} | {client_of(i) for i in ids if client_of(i)})}
+
+
+def alert_affects(db: Session, org_id: int, alerts: list, limit: int = 50) -> dict[int, dict]:
+    """For each open alert on a computer that is on the service map: which services it takes down, in one line."""
+    ids = sorted({a.device_id for a in alerts if a.device_id and not a.acked})[:limit]
+    devices = {d.id: d for d in db.query(Device).filter(Device.org_id == org_id, Device.id.in_(ids)).all()} if ids else {}
+    found: dict[int, dict] = {}
+    for device_id, device in devices.items():
+        services = device_impact(db, org_id, [device])["services"]
+        if not services:
+            continue
+        shown = services[:3]
+        names = ", ".join(s["name"] + (f" ({s['people']} {'person' if s['people'] == 1 else 'people'})" if s["people"] else "") for s in shown)
+        more = f" and {len(services) - len(shown)} more" if len(services) > len(shown) else ""
+        clients = sorted({s["client"] for s in services if s["client"]})
+        found[device_id] = {"count": len(services), "text": f"Affects {names}{more}" + (f" at {', '.join(clients)}" if clients else ""),
+                            "services": [s["name"] for s in services]}
+    return found

@@ -15,6 +15,7 @@ from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import Alert, Device, MonitorCheck, OnCallShift, Org, User
 from app.schemas.schemas import AlertOut, CheckCreate, CheckOut
+from app.services import topology
 from app.services.notifier import send_alert
 
 router = APIRouter()
@@ -178,7 +179,12 @@ def summary(org_id: int, db: Session = Depends(get_db), user=Depends(get_current
 @router.get("/alerts", response_model=list[AlertOut])
 def list_alerts(org_id: int, limit: int = Query(100, le=500), db: Session = Depends(get_db), user=Depends(get_current_user)):
     _scope(user, org_id)
-    return db.query(Alert).filter(Alert.org_id == org_id).order_by(Alert.created_at.desc()).limit(limit).all()
+    rows = db.query(Alert).filter(Alert.org_id == org_id).order_by(Alert.created_at.desc()).limit(limit).all()
+    affects = topology.alert_affects(db, org_id, rows)
+    result = [AlertOut.model_validate(a) for a in rows]
+    for item in result:
+        item.affects = affects.get(item.device_id)
+    return result
 
 
 class EscalationIn(BaseModel):
