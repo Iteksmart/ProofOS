@@ -529,6 +529,9 @@ app.include_router(customers.router, prefix="/v1/customers", tags=["customers"],
 app.include_router(billing.router, prefix="/v1/billing", tags=["billing"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(anchors.router, prefix="/v1/anchors", tags=["anchors"], dependencies=[Depends(plans_svc.gate("timestamps"))])
 app.include_router(vulnerabilities.router, prefix="/v1/vulnerabilities", tags=["vulnerabilities"])
+from app.api import client_reports
+app.include_router(client_reports.router, prefix="/v1/client-reports", tags=["client-reports"], dependencies=[Depends(plans_svc.gate("compliance"))])
+app.include_router(client_reports.public_router, prefix="/v1/client-report-view", tags=["client-reports"])
 app.include_router(portal.router, prefix="/v1/portal", tags=["portal"], dependencies=[Depends(plans_svc.gate("psa"))])
 app.include_router(slos.router, prefix="/v1/slos", tags=["slos"])
 app.include_router(agent_fleet.router, prefix="/v1/agent/fleet", tags=["agent"])

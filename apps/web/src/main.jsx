@@ -1,3 +1,4 @@
+import ReportView from "./ReportView";
 import UpdateNotice from "./UpdateNotice.jsx";
 import VerifyPage from "./VerifyPage.jsx";
 import React from "react";
@@ -39,7 +40,7 @@ class ErrorBoundary extends React.Component {
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {window.location.pathname.startsWith("/verify/") ? <VerifyPage apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} id={window.location.pathname.slice(8)} /> : window.location.pathname === "/help" ? <HelpPage apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : window.location.pathname === "/portal" ? <PortalApp apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : <App />}
+      {window.location.pathname.startsWith("/verify/") ? <VerifyPage apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} id={window.location.pathname.slice(8)} /> : window.location.pathname === "/help" ? <HelpPage apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : window.location.pathname === "/report" ? <ReportView apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : window.location.pathname === "/portal" ? <PortalApp apiBase={import.meta.env.VITE_API_URL ?? "http://localhost:8000"} /> : <App />}
       <UpdateNotice />
     </ErrorBoundary>
   </React.StrictMode>
