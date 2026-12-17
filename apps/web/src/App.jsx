@@ -1,3 +1,4 @@
+import { patchOutcome } from "./patchStatus";
 import usePaging from "./usePaging.jsx";
 import PasswordInput from "./PasswordInput.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
@@ -1653,7 +1654,7 @@ export default function App() {
                         </div>
                         <div className="flex items-center gap-2">
                           <HealthPill status={p.severity} />
-                          <span className="text-slate-400">{p.approval || "unreviewed"} · {p.status}</span>
+                          <span className="text-slate-400">{p.approval || "unreviewed"} · {patchOutcome(p).label}</span>
                           {canWrite && ["pending", "failed"].includes(p.status) && p.approval !== "rejected" && (
                             p.approval === "approved"
                               ? <button className="ops-link" onClick={() => setDevicePatchAction({ kind: "deploy", patch: p, device: selDevice })}>Deploy</button>

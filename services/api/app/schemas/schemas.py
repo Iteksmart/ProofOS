@@ -684,6 +684,8 @@ class PatchOut(BaseModel):
     available_version: str
     severity: str
     status: str
+    verification: str = ""
+    verified_at: datetime | None = None
     approval: str = "unreviewed"
     approved_at: datetime | None = None
     approved_by: str = ""

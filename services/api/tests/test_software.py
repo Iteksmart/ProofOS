@@ -143,7 +143,7 @@ def test_rollback_reverses_app_update_and_patch(auth_client):
     job = c.get(f"/v1/agent/jobs?device_id={lin['id']}", headers=agent).json()["jobs"][0]["envelope"]
     _finish(c, job["run_id"], agent)
     back = c.post(f"/v1/software/rollouts/{p['id']}/rollback").json()["rollback"]
-    job = c.get(f"/v1/agent/jobs?device_id={lin['id']}", headers=agent).json()["jobs"][0]["envelope"]
+    job = next(j["envelope"] for j in c.get(f"/v1/agent/jobs?device_id={lin['id']}", headers=agent).json()["jobs"] if j["envelope"]["name"] != "patch-scan")  # a confirming scan may be queued ahead of it
     assert "apt-get install -y --allow-downgrades openssl=3.0.13-0ubuntu3.4" in job["body"] and back["status"] == "running"
 
 

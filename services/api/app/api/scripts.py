@@ -131,8 +131,9 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
             patch_ids = []
         if patch_ids:
             patches = db.query(Patch).filter(Patch.id.in_(patch_ids), Patch.org_id == r.org_id, Patch.device_id == r.device_id).all()
-            for patch in patches:
-                patch.status = "installed" if payload.exit_code == 0 else "failed"
+            from app.services import patch_verify
+
+            patch_verify.record_install(patches, payload.exit_code, r.output)
     scan_result = None
     if script and script.name == "patch-scan" and r.status == "completed" and payload.exit_code == 0:
         from app.services import patch_scan
@@ -141,7 +142,12 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
         verified = patch_scan.authoritative(r.output)
         partial = patch_scan.PARTIAL_MARKER in r.output.splitlines()
         if rows or verified or partial:
-            scan_result = {**patch_scan.apply(db, r.org_id, r.device_id, rows), "inventory_verified": verified,
+            checked = {}
+            if verified:
+                from app.services import patch_verify
+
+                rows, checked = patch_verify.apply_scan(db, r, rows)
+            scan_result = {**patch_scan.apply(db, r.org_id, r.device_id, rows), **checked, "inventory_verified": verified,
                 "scan_state": "assessed" if verified else "partial",
                 "warning": None if verified else "Update candidates retained; repository/provider coverage is incomplete. Review this run's output."}
         else:
@@ -166,6 +172,11 @@ def complete_run(run_id: int, payload: RunComplete, db: Session = Depends(get_db
             {"org_id": r.org_id, "device_id": r.device_id},
             {"reason": "agent-reported patch result"},
         )
+    if any(p.verification == "awaiting_rescan" for p in patches):
+        from app.models.models import Device
+        from app.services import patch_verify
+
+        patch_verify.request_scan(db, db.get(Device, r.device_id), "after-install")
     if scan_result is not None:
         emit(db, "patch.scan.completed", {"run_id": r.id, **scan_result}, agent_actor(r.device_id),
             {"org_id": r.org_id, "device_id": r.device_id}, {"reason": "agent-reported patch inventory"})

@@ -242,6 +242,9 @@ async def _monitor_loop() -> None:
                 home_jobs.sweep(db)  # households: new devices on the Wi-Fi and the weekly email
                 from app.services import retention
 
+                from app.services import patch_verify
+
+                patch_verify.sweep(db)  # patches waiting on a restart get their confirming scan
                 from app.services import remote_support
 
                 remote_support.close_stale(db)  # before retention: links whose time or approval ran out

@@ -217,7 +217,7 @@ test("VMs + patches + onboarding + consulting + audit", async ({ page }) => {
   await page.getByPlaceholder("name e.g. openssl").fill("openssl");
   await page.locator("main select").first().selectOption({ index: 1 });
   await page.getByRole("button", { name: "Register patch" }).click();
-  await expect(page.getByText("openssl").first()).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText("openssl").filter({ visible: true }).first()).toBeVisible({ timeout: 10000 });
 
   await nav("Onboarding")(page);
   await page.getByRole("button", { name: "Init checklist" }).click();

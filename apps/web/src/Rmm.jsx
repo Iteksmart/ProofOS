@@ -1,6 +1,7 @@
 import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import PatchConfirmDialog from "./PatchConfirmDialog";
+import { needsFollowUp, patchOutcome } from "./patchStatus";
 import { DataTable, Empty, Metrics, Status } from "./Operations";
 import { DEVICE_TYPES, LIVE_RUN_STATUSES as LIVE, SHELLS } from "./shared";
 
@@ -67,7 +68,7 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
     try { const r = await fn(); if (message) setNotice(typeof message === "function" ? message(r) : message); await load(); onChanged(); } catch (e) { setError(e.message); }
   }
   const host = (id) => devices.find((d) => d.id === id)?.hostname || `#${id}`;
-  const shown = patches.filter((p) => filter === "all" || (filter === "open" ? ["pending", "failed", "deploying"].includes(p.status) : filter === "approval" ? p.approval === "unreviewed" && ["pending", "failed"].includes(p.status) : p.severity === "critical" && p.status !== "installed"));
+  const shown = patches.filter((p) => filter === "all" || (filter === "open" ? ["pending", "failed", "deploying"].includes(p.status) || needsFollowUp(p) : filter === "approval" ? p.approval === "unreviewed" && ["pending", "failed"].includes(p.status) : p.severity === "critical" && p.status !== "installed"));
   const rate = compliance?.compliance_rate;
   const activeScans = compliance?.devices.filter((d) => ["running", "queued"].includes(d.scan_state)) || [];
   const previousScans = compliance?.devices.filter((d) => d.scan_reason === "previous_endpoint_state") || [];
@@ -148,7 +149,7 @@ export function PatchCenter({ api, devices, customers, canWrite, patches, onChan
           <td>{host(p.device_id)}</td>
           <td><Status tone={sevTone(p.severity)}>{p.severity}</Status></td>
           <td><Status tone={approvalTone[p.approval] || "neutral"}>{p.approval}</Status></td>
-          <td><Status tone={p.status === "installed" ? "good" : p.status === "failed" ? "bad" : p.status === "deploying" ? "warn" : "neutral"}>{p.status}</Status></td>
+          <td><Status tone={patchOutcome(p).tone}>{patchOutcome(p).label}</Status></td>
           <td>{canWrite && ["pending", "failed"].includes(p.status) && p.approval !== "rejected" && (
             p.approval === "approved"
               ? <button className="ops-link" onClick={() => setConfirmAction({ kind: "deploy", patch: p })}>Deploy now</button>

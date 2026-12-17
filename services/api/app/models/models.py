@@ -299,6 +299,8 @@ class Patch(Base):
     available_version: Mapped[str] = mapped_column(String(100), default="")
     severity: Mapped[str] = mapped_column(String(20), default="moderate", index=True)  # critical | important | moderate | low
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending | deploying | installed | failed | superseded
+    verification: Mapped[str] = mapped_column(String(20), default="", server_default="")  # see services/patch_verify.py
+    verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approval: Mapped[str] = mapped_column(String(20), default="unreviewed", index=True)  # unreviewed | approved | rejected | deferred
     approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
