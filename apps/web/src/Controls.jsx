@@ -288,6 +288,21 @@ function ChangeCalendar({ rows, host, tone }) {
   );
 }
 
+function PostCheck({ c, onRun, staff }) {
+  if (c.status !== "implemented") return null;
+  const p = c.postcheck;
+  if (!p) return <div className="ops-note" aria-label={`Check after change ${c.id}`}>
+    <small>Not checked yet. The computers are looked at again {c.postcheck_due_at ? `at ${when(c.postcheck_due_at)}` : "ten minutes after the change"}.</small>
+    {staff && <button type="button" className="ops-link" onClick={() => onRun(c)}>Check now</button>}
+  </div>;
+  return <div className="ops-note" aria-label={`Check after change ${c.id}`}>
+    <strong>{{ passed: "Checked afterwards: healthy", failed: "Checked afterwards: a problem", unchecked: "Not confirmed" }[p.status]}</strong>
+    <small>{p.summary} Checked {when(p.at)}.</small>
+    <ul className="contact-list">{p.computers.map((x) => <li key={x.device_id}><strong>{x.hostname}</strong><small>{[...x.problems, ...x.good, ...x.unchecked].join("; ")}</small></li>)}</ul>
+    {staff && <button type="button" className="ops-link" onClick={() => onRun(c)}>Check again</button>}
+  </div>;
+}
+
 export function ChangesPage({ api, orgId, devices, tickets, claims }) {
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState(BLANK_CHANGE);
@@ -302,6 +317,11 @@ export function ChangesPage({ api, orgId, devices, tickets, claims }) {
     setError("");
     try { await api(`/v1/changes/${c.id}`, { method: "PATCH", body: JSON.stringify({ status, ...(outcome[c.id] ? { outcome_notes: outcome[c.id] } : {}) }) }); await load(); } catch (e) { setError(e.message); }
   }
+  async function runCheck(c) {
+    setError("");
+    try { await api(`/v1/changes/${c.id}/postcheck`, { method: "POST" }); await load(); } catch (e) { setError(e.message); }
+  }
+  const staff = ["admin", "manager", "engineer"].includes(claims?.role);
   const iso = (v) => (v ? new Date(v).toISOString() : null);
   const host = (id) => devices.find((d) => d.id === id)?.hostname || `#${id}`;
   const tone = (s) => ({ implemented: "good", approved: "good", submitted: "warn", failed: "bad", rejected: "bad", rolled_back: "warn" }[s] || "neutral");
@@ -322,7 +342,7 @@ export function ChangesPage({ api, orgId, devices, tickets, claims }) {
             {c.conflicts?.length > 0 && <small className="text-warn">Conflicts with {c.conflicts.map((x) => `#${x.change_id}`).join(", ")}</small>}</td>
           <td><Status tone={c.risk === "high" ? "bad" : c.risk === "medium" ? "warn" : "neutral"}>{c.risk}</Status></td>
           <td><small>{c.window_start ? `${when(c.window_start)} → ${when(c.window_end)}` : "unscheduled"}</small></td>
-          <td><Status tone={tone(c.status)}>{c.status.replace("_", " ")}</Status>{c.outcome_notes && <small>{c.outcome_notes}</small>}</td>
+          <td><Status tone={tone(c.status)}>{c.status.replace("_", " ")}</Status>{c.outcome_notes && <small>{c.outcome_notes}</small>}<PostCheck c={c} onRun={runCheck} staff={staff} /></td>
           <td className="change-actions">
             {c.allowed_transitions.includes("submitted") && <button className="ops-link" onClick={() => move(c, "submitted")}>Submit</button>}
             {c.allowed_transitions.includes("approved") && approver && c.requester_id !== userId && <><button className="ops-link" onClick={() => move(c, "approved")}>Approve</button><button className="ops-link" onClick={() => move(c, "rejected")}>Reject</button></>}

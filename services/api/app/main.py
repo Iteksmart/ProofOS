@@ -224,6 +224,9 @@ async def _monitor_loop() -> None:
                 from app.services import autofix as autofix_svc
 
                 autofix_svc.sweep(db)  # Nemotron fixes from the approved list; tickets opened and closed by themselves
+                from app.services import change_postcheck
+
+                change_postcheck.sweep(db)  # ten minutes after a change: did the computers it touched come back healthy
                 from app.services import incidents as incident_svc
 
                 incident_svc.sweep(db)  # before push: related alerts become one incident, one notification

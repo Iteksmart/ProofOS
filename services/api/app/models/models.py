@@ -753,6 +753,9 @@ class ChangeRequest(Base):
     approved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     implemented_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     outcome_notes: Mapped[str] = mapped_column(Text, default="")
+    postcheck_status: Mapped[str] = mapped_column(String(12), default="", server_default="")  # "" = not yet | passed | failed | unchecked
+    postcheck_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    postcheck_detail: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

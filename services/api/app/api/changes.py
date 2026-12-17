@@ -20,6 +20,7 @@ from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
 from app.models.models import ChangeRequest, Device, Ticket, TicketComment
 from app.schemas.schemas import ChangeCreate, ChangeOut, ChangeUpdate
+from app.services import change_postcheck
 
 router = APIRouter()
 
@@ -74,6 +75,12 @@ def _out(db: Session, c: ChangeRequest) -> dict:
     data["device_ids"] = json.loads(c.device_ids or "[]")
     data["conflicts"] = conflicts(db, c)
     data["allowed_transitions"] = sorted(TRANSITIONS.get(c.status, set()))
+    try:
+        detail = json.loads(c.postcheck_detail or "{}")
+    except ValueError:
+        detail = {}
+    data["postcheck"] = {"status": c.postcheck_status, "at": c.postcheck_at, **detail} if c.postcheck_status else None
+    data["postcheck_due_at"] = (_aware(c.implemented_at) + change_postcheck.SETTLE) if c.status == "implemented" and not c.postcheck_status and c.implemented_at else None
     return data
 
 
@@ -101,6 +108,21 @@ def create_change(payload: ChangeCreate, db: Session = Depends(get_db), user=Dep
     db.refresh(c)
     emit(db, "change.created", {"id": c.id, "title": c.title, "risk": c.risk, "ticket_id": c.ticket_id},
          actor_of(user), {"org_id": payload.org_id}, {"reason": "change management"})
+    return _out(db, c)
+
+
+@router.post("/{cid}/postcheck")
+def run_postcheck(cid: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Look at the computers again now, instead of waiting for the automatic check."""
+    c = db.query(ChangeRequest).filter(ChangeRequest.id == cid).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="change not found")
+    _scope(user, c.org_id)
+    if user.role not in {"admin", "manager", "engineer"}:
+        raise HTTPException(status_code=403, detail="staff only")
+    if c.status != "implemented":
+        raise HTTPException(status_code=409, detail="only a change that has been carried out can be checked")
+    change_postcheck.evaluate(db, c, actor_of(user))
     return _out(db, c)
 
 
