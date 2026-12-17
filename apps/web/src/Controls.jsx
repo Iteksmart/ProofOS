@@ -435,25 +435,27 @@ export function RemoteDesktop({ api, device, canWrite, isAdmin }) {
   const [note, setNote] = useState("");
   const [big, setBig] = useState(false);
   useEffect(() => { setSession(null); setNode(device.remote_node_id || ""); }, [device.id]);
-  async function open() {
+  async function open(kind = "kvm") {
     setNote("");
-    try { setSession(await api(`/v1/remote/devices/${device.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind: "kvm", provider: "meshcentral" }) })); }
+    try { setSession(await api(`/v1/remote/devices/${device.id}/remote-session`, { method: "POST", body: JSON.stringify({ kind, provider: "meshcentral" }) })); }
     catch (e) { setNote(e.message); }
   }
   async function end() {
-    try { if (session) await api(`/v1/remote/${session.session_id}/end`, { method: "POST" }); } catch { /* already ended */ }
+    try { if (session) await api(`/v1/remote/${session.session_id}/end`, { method: "POST" }); }
+    catch (e) { if (session?.new_tab) { setNote(e.message); return; } }
     setSession(null);
   }
   return (
     <section className="card ops-section" aria-label="Remote desktop">
       <div className="ops-toolbar"><div><h3 className="ops-section-title">Remote desktop</h3>
         <p className="ops-muted">The endpoint's screen inside ProofOS through MeshCentral. Needs the same approval as the terminal; MeshCentral records the session.</p></div>
-        {canWrite && (session ? <span className="ops-head-actions"><button className="ops-button" onClick={() => setBig(!big)}>{big ? "Smaller" : "Larger"}</button><button className="ops-button" onClick={end}>End session</button></span>
-          : <button className="ops-button primary" onClick={open}>Open desktop</button>)}
+        {canWrite && (session ? <span className="ops-head-actions">{!session.new_tab && <button className="ops-button" onClick={() => setBig(!big)}>{big ? "Smaller" : "Larger"}</button>}<button className="ops-button" onClick={end}>End session</button></span>
+          : <span className="ops-head-actions"><button className="ops-button primary" onClick={() => open("kvm")}>Open desktop</button><button className="ops-button" onClick={() => open("files")}>Files</button></span>)}
       </div>
       {note && <p className="ops-muted" role="status">{note}</p>}
       {session?.note && <p className="ops-muted">{session.note}</p>}
-      {session?.connect_url && <iframe title={`Remote desktop of ${device.hostname}`} src={session.connect_url} className={`remote-desktop ${big ? "large" : ""}`} allow="clipboard-read; clipboard-write; fullscreen" referrerPolicy="no-referrer" />}
+      {session?.connect_url && session.new_tab && <p><a className="ops-button primary" href={session.connect_url} target="_blank" rel="noopener noreferrer">{session.kind === "files" ? "Open files" : "Open the screen"}</a></p>}
+      {session?.connect_url && !session.new_tab && <iframe title={`Remote desktop of ${device.hostname}`} src={session.connect_url} className={`remote-desktop ${big ? "large" : ""}`} allow="clipboard-read; clipboard-write; fullscreen" referrerPolicy="no-referrer" />}
       {isAdmin && <form className="inline-fields" onSubmit={async (e) => { e.preventDefault(); try { await api(`/v1/remote/devices/${device.id}/node`, { method: "PUT", body: JSON.stringify({ remote_node_id: node.trim() }) }); setNote("MeshCentral node linked."); } catch (err) { setNote(err.message); } }}>
         <label>MeshCentral node id<input value={node} onChange={(e) => setNode(e.target.value)} placeholder="node//…" /></label>
         <button className="ops-button" type="submit">Link node</button></form>}

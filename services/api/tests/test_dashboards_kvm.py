@@ -36,3 +36,37 @@ def test_remote_desktop_link_and_url(auth_client, monkeypatch):
     assert c.put(f"/v1/remote/devices/{dev['id']}/node", json={"remote_node_id": "node//abc$DEF"}).status_code == 200
     s = c.post(f"/v1/remote/devices/{dev['id']}/remote-session", json={"kind": "kvm", "provider": "meshcentral"}).json()
     assert s["connect_url"] == "https://mesh.example/?viewmode=11&hide=31&gotonode=node%2F%2Fabc%24DEF"
+
+
+def test_remote_desktop_and_files_use_expiring_links(auth_client, monkeypatch):
+    from app.services import meshcentral
+
+    calls = []
+
+    def fake(command, timeout=10.0):
+        calls.append(command)
+        return {"url": "https://internal:8086/sharing?c=abc123", "publicid": "pub1"}
+
+    monkeypatch.setattr(meshcentral, "_call", fake)
+    for key, value in {"CONTROL_URL": "ws://mesh", "SERVICE_USER": "svc", "SERVICE_PASSWORD": "x", "PUBLIC_URL": "https://remote.example"}.items():
+        monkeypatch.setenv(f"MESHCENTRAL_{key}", value)
+    c, org_id, _ = auth_client
+    dev = c.post("/v1/devices", json={"org_id": org_id, "hostname": "kvm-02", "os": "Windows 11"}).json()
+    path = f"/v1/remote/devices/{dev['id']}/remote-session"
+    desk = {"kind": "kvm", "provider": "meshcentral"}
+
+    monkeypatch.setenv("MESHCENTRAL_ORG_IDS", "")
+    assert c.post(path, json=desk).status_code == 403 and not calls  # closed until the workspace is listed
+    monkeypatch.setenv("MESHCENTRAL_ORG_IDS", str(org_id))
+    assert c.post(path, json=desk).status_code == 409 and not calls  # not linked yet
+    assert c.put(f"/v1/remote/devices/{dev['id']}/node", json={"remote_node_id": "node//abc"}).status_code == 200
+
+    for kind, protocol in (("kvm", 2), ("files", 4)):
+        r = c.post(path, json={"kind": kind, "provider": "meshcentral"})
+        assert r.status_code == 201, r.text
+        body = r.json()
+        assert body["connect_url"] == "https://remote.example/sharing?c=abc123" and body["new_tab"] and body["token"] is None
+        sent = calls[-1]
+        assert sent["nodeid"] == "node//abc" and sent["p"] == protocol and sent["end"] - sent["start"] == 1800
+        assert c.post(f"/v1/remote/{body['session_id']}/end").status_code == 200
+        assert calls[-1] == {"action": "removeDeviceShare", "nodeid": "node//abc", "publicid": "pub1"}

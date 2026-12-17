@@ -49,6 +49,7 @@ services:
       web: {}
       data: {}
       ai: {}
+      meshcentral: {}
     build:
       context: ../services/api
       dockerfile: Dockerfile

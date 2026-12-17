@@ -15,6 +15,7 @@ from app.core.security import actor_of, get_current_user
 from app.models.models import Device, RemoteSession
 from app.schemas.schemas import RemoteSessionIn, RemoteSessionOut
 from app.services.execution import queue_command
+from app.services import meshcentral
 from app.services.privileged import terminal_approval
 
 settings = get_settings()
@@ -45,7 +46,20 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
         raise HTTPException(status_code=403, detail="staff only for remote sessions")
     # Terminal and desktop need the same time-limited grant from a second admin or manager.
     approval, grant = terminal_approval(db, dev.org_id, user.id, device_id)
+    share_url = None
     token = _secrets.token_urlsafe(24)
+    if payload.provider == "meshcentral" and payload.kind in meshcentral.PROTOCOLS and meshcentral.configured():
+        if not meshcentral.allowed(dev.org_id):
+            raise HTTPException(status_code=403, detail="Remote desktop is not switched on for this workspace yet.")
+        if not dev.remote_node_id:
+            raise HTTPException(status_code=409, detail="Link this computer to its remote desktop agent first.")
+        try:
+            share_url, share_id = meshcentral.create_link(dev.remote_node_id, payload.kind, f"ProofOS user {user.id}")
+        except meshcentral.MeshError as exc:
+            raise HTTPException(status_code=502, detail=f"Could not start the session: {exc}") from exc
+        token = f"share:{share_id}"
+    elif payload.kind == "files":
+        raise HTTPException(status_code=409, detail="File transfer needs remote desktop to be set up on this server.")
     s = RemoteSession(org_id=dev.org_id, device_id=device_id, kind=payload.kind, provider=payload.provider, token=token)
     db.add(s)
     db.commit()
@@ -55,7 +69,10 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
     connect_url = None
     note = None
 
-    if s.kind == "kvm":
+    if share_url:
+        connect_url = share_url
+        note = f"Opens in a new tab. The link works for this computer only and stops after {meshcentral.MINUTES} minutes or when you end the session."
+    elif s.kind == "kvm":
         if s.provider == "meshcentral":
             if settings.meshcentral_url:
                 base = settings.meshcentral_url.rstrip("/")
@@ -87,7 +104,8 @@ def open_session(device_id: int, payload: RemoteSessionIn, db: Session = Depends
         "device_id": device_id,
         "kind": s.kind,
         "provider": s.provider,
-        "token": token,
+        "token": None if share_url else token,
+        "new_tab": bool(share_url),
         "ws_url": ws_url,
         "connect_url": connect_url,
         "note": note,
@@ -121,6 +139,12 @@ def end_session(sid: int, db: Session = Depends(get_db), user=Depends(get_curren
     _scope(user, s.org_id)
     if s.status != "active":
         raise HTTPException(status_code=409, detail=f"already {s.status}")
+    if (s.token or "").startswith("share:"):
+        dev = db.get(Device, s.device_id)
+        try:
+            meshcentral.revoke_link(dev.remote_node_id if dev else "", s.token.removeprefix("share:"))
+        except meshcentral.MeshError as exc:
+            raise HTTPException(status_code=502, detail=f"The session link could not be switched off: {exc}. Try again.") from exc
     s.status = "ended"
     s.ended_at = datetime.now(timezone.utc)
     db.commit()
