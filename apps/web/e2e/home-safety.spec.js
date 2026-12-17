@@ -7,6 +7,7 @@ test("a household sees the safety check and can ask if a message is a scam", asy
   await page.route("**/v1/home/scam-check", (route) => route.fulfill({ json: {
     verdict: "likely_scam", headline: "This looks like a scam", why: ["It talks about gift cards."], do: ["Don't reply, click or pay."], ai_used: true,
   } }));
+  await page.setViewportSize({ width: 390, height: 560 });
   await page.goto("/app");
   await page.evaluate((s) => {
     localStorage.setItem("proofos_token", s.access_token);
@@ -19,6 +20,11 @@ test("a household sees the safety check and can ask if a message is a scam", asy
   const scam = page.getByRole("region", { name: "Is this a scam?" });
   await scam.getByLabel("The message to check").fill("Buy gift cards for your boss");
   await scam.getByRole("button", { name: "Check this message" }).click();
-  await expect(scam.getByText("This looks like a scam")).toBeVisible();
+  await expect(scam.getByText("This looks like a scam")).toBeInViewport();
   await expect(scam.getByText("Don't reply, click or pay.")).toBeVisible();
+  await page.unroute("**/v1/home/scam-check");
+  await page.route("**/v1/home/scam-check", (route) => route.fulfill({ json: {} }));
+  await scam.getByRole("button", { name: "Check this message" }).click();
+  await expect(scam.getByRole("alert")).toContainText("We couldn't check that message");
+  await expect(scam.getByRole("alert")).toBeInViewport();
 });
