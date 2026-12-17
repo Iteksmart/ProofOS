@@ -533,6 +533,8 @@ app.include_router(billing.router, prefix="/v1/billing", tags=["billing"], depen
 app.include_router(anchors.router, prefix="/v1/anchors", tags=["anchors"], dependencies=[Depends(plans_svc.gate("timestamps"))])
 app.include_router(vulnerabilities.router, prefix="/v1/vulnerabilities", tags=["vulnerabilities"])
 from app.api import client_reports
+from app.api import service_desk
+app.include_router(service_desk.router, prefix="/v1/service-desk", tags=["service desk"], dependencies=[Depends(plans_svc.gate("psa"))])
 from app.api import incidents as incidents_api
 app.include_router(incidents_api.router, prefix="/v1/incidents", tags=["incidents"])
 app.include_router(client_reports.router, prefix="/v1/client-reports", tags=["client-reports"], dependencies=[Depends(plans_svc.gate("compliance"))])

@@ -1,3 +1,4 @@
+import { Reconciliation } from "./ServiceDesk.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
@@ -160,6 +161,7 @@ export function BillingPage({ api, apiBase, canWrite }) {
           <div className="ops-head-actions">{c.invoice_id ? <Status tone="good">Invoice #{c.invoice_id} issued</Status> : canWrite && <button className="ops-button primary" disabled={!c.total} onClick={async () => { if (!await askConfirm(`Issue an invoice for ${c.customer} (${money(c.total)}) for ${period}? Issued invoices cannot be edited.`)) return; setError(""); try { const inv = await api("/v1/billing/invoices", { method: "POST", body: JSON.stringify({ customer_id: c.customer_id, period }) }); setNotice(`Invoice #${inv.id} issued for ${c.customer} and signed.`); load(); } catch (e) { setError(e.message); } }}>Issue invoice</button>}</div>
         </section>)}</div> : <Empty title="No customers to bill">Add customers and contracts in Customers, then log billable time on their tickets.</Empty>}
       </>}
+      <Reconciliation key={`${period}-${invoices.map((i) => `${i.id}${i.paid_at || ""}`).join()}`} api={api} onChanged={load} />
       <h2 className="ops-section-title">Issued invoices</h2>
       {invoices.length ? <DataTable columns={["Invoice", "Customer", "Period", "Total", "Payment", "Integrity", ""]}>
         {invoices.map((i) => <tr key={i.id}><td><strong>#{i.id}</strong><small>{new Date(i.created_at).toLocaleDateString()}</small></td><td>{i.customer}</td><td>{i.period}</td><td><strong>{money(i.total)}</strong></td><td>{i.paid_at ? <Status tone="good">Paid</Status> : <Status>Unpaid</Status>}{i.paid_note && <small>{i.paid_note}</small>}{canWrite && <button className="ops-link" onClick={async () => { if (!await askConfirm(i.paid_at ? `Mark invoice #${i.id} as unpaid?` : `Mark invoice #${i.id} (${money(i.total)}) as paid? This only records it; no money is moved.`)) return; setError(""); try { await api(`/v1/billing/invoices/${i.id}/paid`, { method: "POST", body: JSON.stringify({ paid: !i.paid_at }) }); load(); } catch (e) { setError(e.message); } }}>{i.paid_at ? "Mark unpaid" : "Mark paid"}</button>}</td><td><Status tone={i.verified ? "good" : "bad"}>{i.verified ? "Matches signed record" : "Altered after issue"}</Status></td><td><button className="ops-link" onClick={() => download(i.id, `proofos-invoice-${i.id}-${i.period}.csv`)}>Download CSV</button></td></tr>)}

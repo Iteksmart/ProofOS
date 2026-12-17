@@ -50,9 +50,17 @@ def _line(description: str, quantity: float, unit_price: float) -> dict:
     return {"description": description, "quantity": round(quantity, 2), "unit_price": _money(unit_price), "amount": _money(quantity * unit_price)}
 
 
+def _countable(db: Session, org_id: int) -> list:
+    """Which time entries may be invoiced: billable, not rejected, and approved when the workspace requires it."""
+    rules = [TimeEntry.org_id == org_id, TimeEntry.billable.is_(True), TimeEntry.approval != "rejected"]
+    if db.get(Org, org_id).require_time_approval:
+        rules.append((TimeEntry.approval == "approved") | TimeEntry.invoice_id.isnot(None))
+    return rules
+
+
 def _billable_minutes(db: Session, org_id: int, start: dt.datetime, end: dt.datetime) -> dict[int | None, int]:
     rows = db.query(Ticket.customer_id, TimeEntry.minutes).join(Ticket, TimeEntry.ticket_id == Ticket.id).filter(
-        TimeEntry.org_id == org_id, TimeEntry.billable.is_(True), TimeEntry.created_at >= start, TimeEntry.created_at < end).all()
+        *_countable(db, org_id), TimeEntry.created_at >= start, TimeEntry.created_at < end).all()
     out: dict[int | None, int] = {}
     for customer_id, minutes in rows:
         out[customer_id] = out.get(customer_id, 0) + int(minutes or 0)
@@ -153,7 +161,10 @@ def issue(db: Session, org_id: int, customer: Customer, period: str, actor: dict
     taken = "an invoice for this customer and period was already issued"
     if db.query(Invoice).filter(Invoice.org_id == org_id, Invoice.customer_id == customer.id, Invoice.period == period).first():
         raise AlreadyIssued(taken)
-    result = compute(db, org_id, customer, _billable_minutes(db, org_id, start, end).get(customer.id, 0), start, end)
+    billed = (db.query(TimeEntry).join(Ticket, TimeEntry.ticket_id == Ticket.id)
+              .filter(*_countable(db, org_id), Ticket.customer_id == customer.id, TimeEntry.created_at >= start, TimeEntry.created_at < end)
+              .with_for_update(of=TimeEntry).all())
+    result = compute(db, org_id, customer, sum(int(e.minutes or 0) for e in billed), start, end)
     if not result["lines"] or result["total"] <= 0:
         raise ValueError("nothing billable for this customer and period")
     inv = Invoice(org_id=org_id, customer_id=customer.id, period=period, lines=json.dumps(result["lines"]), total=result["total"])
@@ -163,6 +174,8 @@ def issue(db: Session, org_id: int, customer: Customer, period: str, actor: dict
     except IntegrityError as exc:
         db.rollback()
         raise AlreadyIssued(taken) from exc
+    for entry in billed:
+        entry.invoice_id = inv.id
     record = emit(db, "billing.invoice.issued", {"invoice_id": inv.id, "customer_id": customer.id, "period": period,
         "total": inv.total, "lines_sha256": _lines_digest(result["lines"])}, actor, {"org_id": org_id}, {"reason": "issue invoice"})
     inv.proof_id = record.id

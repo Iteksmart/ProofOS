@@ -37,6 +37,7 @@ class Org(Base):
     payment_link: Mapped[str] = mapped_column(String(500), default="", server_default="")  # the workspace's own payment page for its clients
     payment_instructions: Mapped[str] = mapped_column(String(1000), default="", server_default="")
     auto_invoice: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    require_time_approval: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # only approved time is invoiced
     reminder_after_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0 = no reminders
     prorate_devices: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     kind: Mapped[str] = mapped_column(String(10), default="business", server_default="business")  # business | home
@@ -724,6 +725,9 @@ class TimeEntry(Base):
     minutes: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
     billable: Mapped[bool] = mapped_column(Boolean, default=True)
+    approval: Mapped[str] = mapped_column(String(12), default="pending", server_default="pending")  # pending | approved | rejected
+    decided_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", name="fk_time_entries_invoice", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

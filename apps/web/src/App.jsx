@@ -8,6 +8,7 @@ import HomeExtras from "./HomeExtras.jsx";
 import HomeSafety from "./HomeSafety.jsx";
 import OnCallPanel from "./OnCall.jsx";
 import IncidentsPanel from "./Incidents.jsx";
+import { DispatchPage } from "./ServiceDesk.jsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { deviceStatus, relative, toDate, when as fmtWhen } from "./shared";
 import { HealthPill } from "@proofos/ui";
@@ -1182,7 +1183,7 @@ export default function App() {
   const recentActivity = proofs.slice(0, 8);
 
   const nav = [
-    ["dash", "Overview"], ["analytics", "Analytics"], ["devices", "Devices"], ["agents", "Agents"], ["tickets", "Tickets"],
+    ["dash", "Overview"], ["analytics", "Analytics"], ["devices", "Devices"], ["agents", "Agents"], ["tickets", "Tickets"], ["dispatch", "Dispatch"],
     ["monitor", "Monitor"], ["alerts", "Alerts"], ["scripts", "Scripts"], ["automations", "Automations"],
     ["proof", "Proof"], ["ai", "AI Copilot"], ["admin", "Admin"],
     ["cmdb", "CMDB"], ["customers", "Customers"], ["billing", "Billing"], ["knowledge", "Knowledge"], ["vault", "Vault"], ["changes", "Changes"], ["time", "Time"],
@@ -1200,13 +1201,13 @@ export default function App() {
   if (isHome) for (let i = nav.length - 1; i >= 0; i--) { if (HOME_NAV[nav[i][0]]) nav[i] = [nav[i][0], HOME_NAV[nav[i][0]]]; else nav.splice(i, 1); }
   const navGroups = [
     { label: "Workspace", ids: ["dash", "vybe", "reports", "analytics"] },
-    { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "migrate", "continuum", "power", "inventory", "monitor", "alerts", "topology", "telemetry", "dashboards", "tickets", "playbooks", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
+    { label: "Operations", ids: ["devices", "agents", "network", "storage", "backups", "migrate", "continuum", "power", "inventory", "monitor", "alerts", "topology", "telemetry", "dashboards", "tickets", "dispatch", "playbooks", "scripts", "automations", "autofix", "vms", "patches", "software", "vulnerabilities"] },
     { label: "Governance", ids: ["proof", "posture", "defence", "audit", "access", "accessmap", "changes", "vault", "enclaves"] },
     { label: "Service delivery", ids: ["customers", "billing", "knowledge", "cmdb", "time", "onboarding", "consulting"] },
     { label: "Platform", ids: ["ai", "integrations", "admin", "itechsmart", "sales"] },
   ].map((group) => ({ ...group, items: group.ids.map((id) => nav.find(([key]) => key === id)).filter(Boolean) }));
   // The everyday tools; everything else is one click away under "All tools" (and always in search, Ctrl+K).
-  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "alerts", "tickets", "patches", "software", "scripts", "dashboards", "telemetry",
+  const CORE_NAV = new Set(["dash", "devices", "agents", "monitor", "alerts", "tickets", "dispatch", "patches", "software", "scripts", "dashboards", "telemetry",
     "customers", "billing", "changes", "knowledge", "proof", "posture", "access", "integrations", "admin", "sales", "accessmap", "network", "storage", "backups", "autofix", "vybe", "continuum", "power", "defence", "migrate", "playbooks"]);
   const hiddenCount = nav.filter(([id]) => !CORE_NAV.has(id)).length;
   const sidebarGroups = navGroups.map((g) => ({ ...g, items: g.items.filter(([id]) => showAllNav || CORE_NAV.has(id) || id === view) }))
@@ -1219,6 +1220,7 @@ export default function App() {
   const pageDescriptions = {
     devices: "A single place to inspect health, understand an endpoint, and act with confidence.",
     tickets: "Keep service work moving with ownership, endpoint context, and visible response targets.",
+    dispatch: "Who is working on what, what nobody has picked up, and what is past due.",
     monitor: "Investigate availability and acknowledge the signals that need your attention.",
     alerts: "Acknowledge active alerts from monitors, thresholds, and offline endpoints.",
     scripts: "Build repeatable operations. Inspect execution results before you call the work complete.",
@@ -1748,6 +1750,8 @@ export default function App() {
           runAction={runAction} load={load} initialDraft={linkedTicketDraft} selTicket={selTicket} setSelTicket={setSelTicket}
           openTicket={openTicket} updateTicket={updateTicket} comments={comments} commentText={commentText} setCommentText={setCommentText}
           commentPublic={commentPublic} setCommentPublic={setCommentPublic} addComment={addComment} />}
+
+        {view === "dispatch" && <DispatchPage key={orgId} api={api} onOpenTicket={(id) => { setView("tickets"); openTicket(id); }} />}
 
         {view === "monitor" && <MonitorsPanel api={api} devices={devices} canWrite={canWrite} />}
         {(view === "monitor" || view === "alerts") && (

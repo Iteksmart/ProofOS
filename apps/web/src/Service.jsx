@@ -1,3 +1,4 @@
+import { TicketMoney } from "./ServiceDesk.jsx";
 import { FileChecksums } from "./Controls";
 import { ApprovalDetails } from "./AiControls";
 import PasswordInput from "./PasswordInput.jsx";
@@ -244,6 +245,8 @@ export function TicketsPage(props) {
 
         {staff && devices.filter((d) => d.id === selTicket.device_id && d.remote_node_id).map((d) =>
           <TicketRemote key={`${selTicket.id}-${d.id}`} api={api} ticket={selTicket} device={d} onEnded={() => openTicket(selTicket.id)} />)}
+
+        {staff && <TicketMoney key={`money-${selTicket.id}`} api={api} ticket={selTicket} />}
 
         <TicketAssist api={api} ticketId={selTicket.id} onUseReply={(text) => setCommentText(text)} />
         <KnowledgeSuggestions api={api} ticketId={selTicket.id} canEdit={staff} />
