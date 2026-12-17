@@ -1,3 +1,4 @@
+import ClientDocs from "./ClientDocs.jsx";
 import { Reconciliation } from "./ServiceDesk.jsx";
 import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
@@ -47,6 +48,7 @@ function CustomerDetail({ api, id, devices, canWrite, onOpenDevice, onChanged, o
               <option value="off">Off: no AI or automated fixes</option>
             </select></label>
           <p className="ops-muted">Only an admin can change this. It can make things stricter than the workspace settings, never looser.</p></div>
+        <div style={{ gridColumn: "1 / -1" }}><ClientDocs api={api} customerId={c.id} /></div>
         <div><h3 className="ops-section-title">Contract</h3><p className="ops-muted">{contractLabel(c.contract)}{c.contract?.per_device_fee ? ` · ${money(c.contract.per_device_fee)} per endpoint` : ""}</p>{canWrite && <ContractForm contract={c.contract} onSave={(body) => act(() => api(`/v1/customers/${c.id}/contract`, { method: "PUT", body: JSON.stringify(body) }))} />}</div>
         <div><h3 className="ops-section-title">Contacts</h3>{c.contacts.length ? <ul className="contact-list">{c.contacts.map((x) => <li key={x.id}><strong>{x.name}</strong><small>{[x.role, x.email, x.phone].filter(Boolean).join(" · ")}</small>{canWrite && <button className="ops-link" onClick={() => act(() => api(`/v1/customers/${c.id}/contacts/${x.id}`, { method: "DELETE" }))}>Remove</button>}</li>)}</ul> : <p className="ops-muted">No contacts yet.</p>}
           {canWrite && <form className="inline-fields" onSubmit={(e) => { e.preventDefault(); act(async () => { await api(`/v1/customers/${c.id}/contacts`, { method: "POST", body: JSON.stringify({ ...contact, email: contact.email || null }) }); setContact({ name: "", email: "", phone: "", role: "" }); }); }}>

@@ -1722,3 +1722,21 @@ class ClientReportIssue(Base):
     created_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
     revoked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ClientDoc(Base):
+    """One page of documentation about a client. Editing it clears the verification."""
+
+    __tablename__ = "client_docs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    review_every_days: Mapped[int] = mapped_column(Integer, default=180, server_default="180")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
