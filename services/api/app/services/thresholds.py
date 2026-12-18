@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pubsub import publish
 from app.models.models import Alert, AlertThreshold, Device, DeviceMetric
+from app.services import monitoring
 
 LABEL = {"cpu": "CPU", "mem": "Memory", "disk": "Disk"}
 RECOMMENDED = [
@@ -32,7 +33,11 @@ def evaluate(db: Session, device: Device) -> list[dict]:
         breached = len(recent) == t.samples and all(v >= t.limit for v in recent)
         open_alert = db.query(Alert).filter(Alert.org_id == device.org_id, Alert.device_id == device.id,
             Alert.kind == kind, Alert.acked.is_(False)).first()
-        if breached and not open_alert:
+        mute = monitoring.active_mute(db, device.org_id, device.id, kind) if breached and not open_alert else None
+        if mute is not None:
+            mute.suppressed += 1  # still over the limit when the window ends: the next sample opens the alert
+            db.commit()
+        elif breached and not open_alert:
             message = f"{device.hostname}: {LABEL[t.metric]} at {recent[0]:.0f}% (limit {t.limit:g}% for {t.samples} sample{'s' if t.samples > 1 else ''})"
             db.add(Alert(org_id=device.org_id, device_id=device.id, kind=kind, severity=t.severity, message=message, acked=False))
             changes.append({"opened": kind, "severity": t.severity, "message": message})

@@ -75,7 +75,14 @@ def record_check(payload: CheckCreate, db: Session = Depends(get_db), user=Depen
     )
     db.add(c)
     alert = None
-    if payload.status not in {"ok", "warning"}:
+    from app.services import monitoring
+
+    slow = bool(payload.threshold_ms and payload.threshold_ms > 0 and payload.latency_ms > payload.threshold_ms)
+    failed = payload.status not in {"ok", "warning"}
+    mute = monitoring.active_mute(db, payload.org_id, payload.device_id, payload.kind) if failed or slow else None
+    if mute is not None:
+        mute.suppressed += 1
+    elif failed:
         alert = Alert(
             org_id=payload.org_id,
             device_id=payload.device_id,
@@ -84,7 +91,7 @@ def record_check(payload: CheckCreate, db: Session = Depends(get_db), user=Depen
             message=f"Monitor {payload.kind}={payload.status} latency={payload.latency_ms}ms target={payload.target}",
         )
         db.add(alert)
-    elif payload.threshold_ms and payload.threshold_ms > 0 and payload.latency_ms > payload.threshold_ms:
+    elif slow:
         alert = Alert(
             org_id=payload.org_id,
             device_id=payload.device_id,

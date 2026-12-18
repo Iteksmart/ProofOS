@@ -21,6 +21,9 @@ function RolloutForm({ api, devices, patches, preset, onDone, onCancel }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    const rings = form.rings.split(",").map(Number);
+    const first = Math.min(pool.length, Math.max(1, Math.ceil((pool.length * rings[0]) / 100)));
+    if (pool.length && !await askConfirm(`Start now on ${first} of ${pool.length} endpoint${pool.length === 1 ? "" : "s"}? ${first < pool.length ? "The rest follow ring by ring if this one stays under the failure limit." : "That is all of them at once."}`)) return;
     try {
       await api("/v1/software/rollouts", { method: "POST", body: JSON.stringify({
         name: form.name || `${ACTION_LABEL[form.action]} ${form.kind === "app" ? preset.title || form.app_key : form.patch_name}`,

@@ -73,6 +73,7 @@ export function AgentsPage({ api, canWrite, onOpenDevice, onInstall }) {
   async function runEverywhere(e) {
     e.preventDefault();
     if (!body.trim() || !ids.length) return;
+    if (!await askConfirm(`Run this command on ${ids.length} endpoint${ids.length === 1 ? "" : "s"} now?`)) return;
     await act(async () => {
       const text = shell ? `#proofos:shell=${shell}\n${body}` : body;
       const r = await api("/v1/agent/fleet/exec", { method: "POST", body: JSON.stringify({ device_ids: ids, body: text }) });
