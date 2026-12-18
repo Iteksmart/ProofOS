@@ -4,6 +4,7 @@ import { askConfirm } from "./ConfirmDialog.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 import { PortalLinks } from "./Assurance";
+import { PortalHelpSettings } from "./PortalHelp.jsx";
 import { Automation, PaymentSettings, Quotes } from "./Quotes.jsx";
 
 const money = (v) => (v == null ? "—" : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(v));
@@ -69,6 +70,7 @@ function CustomerDetail({ api, id, devices, canWrite, onOpenDevice, onChanged, o
         <button className="ops-button" type="submit">Add site</button></form>}
       {canWrite && c.sites?.length > 0 && c.devices.length > 0 && <div className="inline-fields">{c.devices.map((d) => <label key={d.id}>Site of {d.hostname}<select value={d.site_id || ""} onChange={(e) => act(() => api(`/v1/customers/${c.id}/devices/${d.id}/site`, { method: "PUT", body: JSON.stringify({ site_id: e.target.value ? Number(e.target.value) : null }) }))}><option value="">No site</option>{c.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>)}</div>}
       <PortalLinks api={api} customerId={c.id} contacts={c.contacts} canWrite={canWrite} />
+      <PortalHelpSettings api={api} customerId={c.id} canWrite={canWrite} />
       <h3 className="ops-section-title">Recent tickets</h3>
       {c.tickets.length ? <ul className="contact-list">{c.tickets.slice(0, 8).map((t) => <li key={t.id}><strong>#{t.id} · {t.title}</strong><small>{t.priority} priority</small><Status tone={["closed", "resolved"].includes(t.status) ? "good" : "warn"}>{t.status.replace("_", " ")}</Status></li>)}</ul> : <p className="ops-muted">No tickets for this customer.</p>}
     </section>

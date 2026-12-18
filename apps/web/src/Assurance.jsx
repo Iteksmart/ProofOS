@@ -1,4 +1,5 @@
 import { askConfirm } from "./ConfirmDialog.jsx";
+import PortalHelp from "./PortalHelp.jsx";
 import React, { useEffect, useState } from "react";
 import { DataTable, Empty, Metrics, PageHead, Status } from "./Operations";
 
@@ -315,6 +316,7 @@ export function PortalApp({ apiBase }) {
     <main className="portal-shell">
       <header className="portal-head"><div><p className="ops-eyebrow">Support portal</p><h1>{me.customer.name}</h1><p className="ops-muted">Signed in as {me.contact_email} · link valid until {date(me.expires_at)}</p></div></header>
       {error && <p role="alert">{error}</p>}
+      {me.help && <PortalHelp call={call} computers={me.computers} onSent={async (id) => { await load(); await openTicket(id); }} />}
       <div className="portal-grid">
         <section className="card ops-section" aria-label="Your tickets">
           <h2>Tickets</h2>

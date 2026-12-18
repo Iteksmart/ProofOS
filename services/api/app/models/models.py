@@ -1003,6 +1003,7 @@ class Customer(Base):
     """A client company served from this workspace (MSP model)."""
 
     __tablename__ = "customers"
+    portal_help: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # Vybe help in the portal
     __table_args__ = (UniqueConstraint("org_id", "name", name="uq_customer_org_name"),)
     ai_autonomy: Mapped[str] = mapped_column(String(10), default="default", server_default="default")  # default | ask | off
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1756,3 +1757,21 @@ class ClientDoc(Base):
     verified_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+
+
+class PortalHelpChat(Base):
+    """A portal user's conversation with Vybe. Kept server-side so what is handed to a technician is what was really said."""
+
+    __tablename__ = "portal_help_chats"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id", ondelete="CASCADE"), index=True)
+    contact_email: Mapped[str] = mapped_column(String(255), index=True)
+    computer: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    device_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    messages: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # JSON [{"from": "you"|"vybe", "text": ...}]
+    status: Mapped[str] = mapped_column(String(12), default="open", server_default="open")  # open | solved | sent
+    urgent: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    ticket_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)

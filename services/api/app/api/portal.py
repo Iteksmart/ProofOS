@@ -17,11 +17,13 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
-from app.models.models import Alert, Contact, Customer, Device, Invoice, Org, PortalLink, Quote, Ticket, TicketComment
-from app.services import password_reset
+from app.models.models import Alert, Contact, Customer, Device, Invoice, Org, PortalHelpChat, PortalLink, Quote, Ticket, TicketComment
+from app.services import password_reset, portal_help
 
 router = APIRouter()
 public_limiter = SlidingWindowLimiter(60, 60)
+help_limiter = SlidingWindowLimiter(20, 900)  # messages per contact: each one costs a model call
+HELP_PER_DAY = 10
 STAFF = {"admin", "manager", "engineer"}
 
 
@@ -192,6 +194,7 @@ def me(link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)
     return {"payment": {"link": org.payment_link, "instructions": org.payment_instructions},
         "computers": [{"id": d.id, "hostname": d.hostname} for d in computers],
         "quotes": [{"id": q.id, "title": q.title, "total": q.total, "lines": json.loads(q.lines or "[]"), "status": q.status} for q in quotes],
+        "help": customer.portal_help,
         "customer": {"id": customer.id, "name": customer.name}, "contact_email": link.contact_email, "expires_at": _aware(link.expires_at),
         "tickets": [_ticket_out(t) for t in tickets],
         "invoices": [{"id": i.id, "period": i.period, "total": i.total, "lines": json.loads(i.lines or "[]"), "proof_id": i.proof_id,
@@ -266,3 +269,130 @@ def decide_quote(quote_id: int, payload: PortalQuoteDecision, link: PortalLink =
     q.proof_id = record.id
     db.commit()
     return {"id": q.id, "status": q.status}
+
+
+# ------------------------------------------------------------ Vybe help for the client's own staff
+class HelpIn(BaseModel):
+    message: str = Field(min_length=2, max_length=portal_help.MAX_MESSAGE)
+    chat_id: int | None = None
+    device_id: int | None = None
+
+
+class HelpFinishIn(BaseModel):
+    solved: bool
+
+
+class HelpSettingIn(BaseModel):
+    enabled: bool
+
+
+def _help_on(db: Session, link: PortalLink) -> None:
+    on = db.query(Customer.portal_help).filter(Customer.id == link.customer_id, Customer.org_id == link.org_id).scalar()
+    if not on:
+        raise HTTPException(status_code=403, detail="help chat is not switched on for your company")
+
+
+def _own_chat(db: Session, link: PortalLink, chat_id: int) -> PortalHelpChat:
+    """A chat belongs to the person who started it, not to everyone at the company."""
+    row = db.query(PortalHelpChat).filter(PortalHelpChat.id == chat_id, PortalHelpChat.org_id == link.org_id,
+        PortalHelpChat.customer_id == link.customer_id, PortalHelpChat.contact_email == link.contact_email).with_for_update().first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    if row.status != "open":
+        raise HTTPException(status_code=409, detail="this conversation is finished; start a new one")
+    return row
+
+
+def _chat_out(row: PortalHelpChat) -> dict:
+    return {"id": row.id, "messages": json.loads(row.messages), "status": row.status, "urgent": row.urgent, "ticket_id": row.ticket_id,
+            "contact_email": row.contact_email, "computer": row.computer, "updated_at": _aware(row.updated_at)}
+
+
+@router.post("/help")
+def help_message(payload: HelpIn, link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)):
+    _help_on(db, link)
+    if not help_limiter.allow(f"{link.org_id}:{link.customer_id}:{link.contact_email}"):
+        raise HTTPException(status_code=429, detail="too many messages; wait a few minutes or open a ticket")
+    now = dt.datetime.now(dt.timezone.utc)
+    if payload.chat_id is None:
+        started = db.query(func.count(PortalHelpChat.id)).filter(PortalHelpChat.org_id == link.org_id,
+            PortalHelpChat.contact_email == link.contact_email, PortalHelpChat.created_at >= now - dt.timedelta(days=1)).scalar()
+        if started >= HELP_PER_DAY:
+            raise HTTPException(status_code=429, detail="that is a lot of conversations for one day; please open a ticket instead")
+        device = None
+        if payload.device_id is not None:
+            device = db.query(Device).filter(Device.id == payload.device_id, Device.org_id == link.org_id,
+                                             Device.customer_id == link.customer_id).first()
+            if not device:
+                raise HTTPException(status_code=404, detail="computer not found")
+        row = PortalHelpChat(org_id=link.org_id, customer_id=link.customer_id, contact_email=link.contact_email, messages="[]",
+            device_id=device.id if device else None, computer=f"{device.hostname} ({device.os or 'unknown system'})" if device else "")
+        db.add(row)
+        db.flush()
+    else:
+        row = _own_chat(db, link, payload.chat_id)
+    history, message = json.loads(row.messages), portal_help.mask(payload.message.strip())
+    if sum(1 for m in history if m["from"] == "you") >= portal_help.MAX_TURNS:
+        raise HTTPException(status_code=409, detail=portal_help.LIMIT)
+    chat_id, org_id, computer = row.id, row.org_id, row.computer
+    db.commit()  # no row lock or transaction is held while the model thinks
+    reply, kind = portal_help.answer(org_id, history, message, computer)
+    row = _own_chat(db, link, chat_id)
+    row.messages = json.dumps([*json.loads(row.messages), {"from": "you", "text": message}, {"from": "vybe", "text": reply}])
+    row.urgent = row.urgent or kind == "emergency"
+    row.updated_at = now
+    db.commit()
+    return {**_chat_out(row), "kind": kind}
+
+
+@router.post("/help/{chat_id}/finish")
+def help_finish(chat_id: int, payload: HelpFinishIn, link: PortalLink = Depends(portal_session), db: Session = Depends(get_db)):
+    """Solved: keep the record. Not solved: open a ticket that carries the whole conversation."""
+    _help_on(db, link)
+    row = _own_chat(db, link, chat_id)
+    messages = json.loads(row.messages)
+    first = next((m["text"] for m in messages if m["from"] == "you"), "")
+    if not first:
+        raise HTTPException(status_code=409, detail="say what is wrong first")
+    row.status, row.updated_at = "solved" if payload.solved else "sent", dt.datetime.now(dt.timezone.utc)
+    if payload.solved:
+        db.commit()
+        emit(db, "portal.help.solved", {"chat_id": row.id, "customer_id": row.customer_id}, _actor(link), {"org_id": link.org_id},
+             {"reason": "customer said the problem is solved"})
+        return _chat_out(row)
+    ticket = open_ticket(PortalTicketIn(title=f"Help needed: {' '.join(first.split())}"[:200], body=portal_help.transcript(messages),
+        priority="urgent" if row.urgent else "normal", device_id=row.device_id), link, db)
+    row = db.get(PortalHelpChat, chat_id)
+    row.ticket_id = ticket["id"]
+    db.commit()
+    return _chat_out(row)
+
+
+def _staff_customer(db: Session, user, customer_id: int) -> Customer:
+    if user.role not in STAFF:
+        raise HTTPException(status_code=403, detail="staff only")
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.org_id == user.org_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="customer not found")
+    return customer
+
+
+@router.get("/help-settings/{customer_id}")
+def help_settings(customer_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Whether this client's staff can use Vybe, and what has been said."""
+    customer = _staff_customer(db, user, customer_id)
+    rows = db.query(PortalHelpChat).filter(PortalHelpChat.org_id == user.org_id, PortalHelpChat.customer_id == customer.id,
+        PortalHelpChat.messages != "[]").order_by(PortalHelpChat.id.desc()).limit(30).all()
+    return {"enabled": customer.portal_help, "chats": [_chat_out(r) for r in rows]}
+
+
+@router.put("/help-settings/{customer_id}")
+def set_help(customer_id: int, payload: HelpSettingIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    customer = _staff_customer(db, user, customer_id)
+    if user.role not in {"admin", "manager"}:
+        raise HTTPException(status_code=403, detail="an admin or manager turns this on")
+    customer.portal_help = payload.enabled
+    db.commit()
+    emit(db, "portal.help.setting", {"customer_id": customer.id, "enabled": payload.enabled}, actor_of(user), {"org_id": user.org_id},
+         {"reason": "AI help for client staff"})
+    return {"enabled": customer.portal_help}
