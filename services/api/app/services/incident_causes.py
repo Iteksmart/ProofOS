@@ -3,6 +3,7 @@
 No model is involved. Each candidate is a rule that matched, and carries the fact that matched it:
 a switch in the same place failing, something these computers depend on failing first, a device
 configuration or an approved change just before, or a job that ran on these computers just before.
+Each also carries what to check next to confirm or rule it out.
 """
 from __future__ import annotations
 
@@ -37,9 +38,9 @@ def _when(at: dt.datetime, first: dt.datetime) -> str:
     return f"{_span(at - first)} {'before' if at <= first else 'after'} the first alert"
 
 
-def _cause(score: int, title: str, why: str, at: dt.datetime) -> dict:
+def _cause(score: int, title: str, why: str, at: dt.datetime, checks: list[str]) -> dict:
     label = "Likely" if score >= 75 else "Possible" if score >= 50 else "Worth checking"
-    return {"score": score, "confidence": label, "title": title[:300], "why": why[:500], "at": at}
+    return {"score": score, "confidence": label, "title": title[:300], "why": why[:500], "at": at, "checks": [x[:300] for x in checks]}
 
 
 def _same_place(incident: AlertIncident, device: Device, affected: list[Device]) -> bool:
@@ -92,7 +93,9 @@ def rank(db: Session, incident: AlertIncident) -> list[dict]:
                 score, why = 90, why + f" {len(linked)} of the affected computers {'is' if len(linked) == 1 else 'are'} plugged into it."
             else:
                 score, why = (80 if at <= first else 60), why + " It is at the same location as the affected computers."
-            found.append(_cause(score, d.hostname, why, at))
+            port = (f"On {d.hostname} under Network devices, look at the ports to {', '.join(linked[:5])}." if linked
+                    else f"Confirm the affected computers actually connect through {d.hostname}. ProofOS has no record of a direct link.")
+            found.append(_cause(score, d.hostname, why, at, [f"Is {d.hostname} answering now? Check its power and uplink if not.", port]))
 
         # 2. its configuration changed beforehand
         nd_ids = {nd.id: d for nd, d in local}
@@ -106,7 +109,9 @@ def rank(db: Session, incident: AlertIncident) -> list[dict]:
                 continue  # a first backup is not a change
             at = _aware(c.finished_at)
             found.append(_cause(75 if first - at <= dt.timedelta(hours=2) else 50, f"Configuration change on {nd_ids[c.network_device_id].hostname}",
-                f"A backup {_when(at, first)} found {c.lines_added} lines added and {c.lines_removed} removed. The change itself may be older than the backup.", at))
+                f"A backup {_when(at, first)} found {c.lines_added} lines added and {c.lines_removed} removed. The change itself may be older than the backup.", at,
+                [f"Compare the last two configuration backups of {nd_ids[c.network_device_id].hostname} under Network devices.",
+                 "Ask who made the edit. If it lines up, restore the earlier lines on the device."]))
 
     # 3. something these computers depend on alerted first
     if ids:
@@ -131,7 +136,9 @@ def rank(db: Session, incident: AlertIncident) -> list[dict]:
                 seen_devices.add(a.device_id)
                 at = _aware(a.created_at)
                 found.append(_cause(85 if at <= first else 55, upstream[a.device_id],
-                    f"The affected computers depend on it, and it raised \u201c{a.message[:200]}\u201d {_when(at, first)}.", at))
+                    f"The affected computers depend on it, and it raised \u201c{a.message[:200]}\u201d {_when(at, first)}.", at,
+                    [f"Has the alert on {upstream[a.device_id]} cleared?",
+                     f"Fix {upstream[a.device_id]} first, then see whether the alerts on the computers that depend on it clear."]))
 
     # 4. an implemented change request that names these computers
     if ids:
@@ -143,7 +150,9 @@ def rank(db: Session, incident: AlertIncident) -> list[dict]:
             if touched:
                 at = _aware(ch.implemented_at)
                 found.append(_cause(75 if first - at <= dt.timedelta(hours=6) else 50, f"Change: {ch.title}",
-                    f"It was carried out {_when(at, first)} and covers {', '.join(sorted(names[i] for i in touched if i in names)[:5])}.", at))
+                    f"It was carried out {_when(at, first)} and covers {', '.join(sorted(names[i] for i in touched if i in names)[:5])}.", at,
+                    ["Compare what the change altered with what is failing now.",
+                     f"Its rollback plan: {ch.rollback_plan.strip()}" if (ch.rollback_plan or "").strip() else "No rollback plan was recorded for this change."]))
 
     # 5. jobs that ran on these computers beforehand: scripts, updates, installs
     if ids:
@@ -163,7 +172,9 @@ def rank(db: Session, incident: AlertIncident) -> list[dict]:
             why = f"It finished on {place} {_when(at, first)}."
             if failed:
                 score, why = score + 5, why + f" It failed {failed} {'time' if failed == 1 else 'times'}."
-            found.append(_cause(score, f"Job: {name}", why, at))
+            found.append(_cause(score, f"Job: {name}", why, at,
+                [f"Read the output of \u201c{name}\u201d on {place} for errors." if failed else f"Read what \u201c{name}\u201d changed on {place}.",
+                 "Did the same job run on computers that are fine? If so, it is less likely to be the cause."]))
 
     found.sort(key=lambda c: (-c["score"], c["at"]))
     return found[:LIMIT]

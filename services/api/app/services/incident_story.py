@@ -12,12 +12,13 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core import proof
-from app.models.models import (AccessGrant, Alert, AlertIncident, Approval, AutoFix, Customer, Device, ProofRecord, Script,
-                               ScriptRun, Ticket, User)
+from app.models.models import (AccessGrant, Alert, AlertIncident, Approval, AutoFix, ChangeRequest, Customer, Device, ProofRecord,
+                               Rollout, Script, ScriptRun, Ticket, User)
 from app.services import autofix, topology
 
 CAPABILITIES = {"desktop": "Remote desktop", "files": "File access", "terminal": "Terminal access", "device_command": "A command"}
 AFTER = dt.timedelta(hours=1)
+BEFORE_CHANGE = dt.timedelta(hours=48)
 
 
 def _aware(t):
@@ -113,6 +114,85 @@ def _verdict(incident: AlertIncident, uncleared: int, actions: list[dict]) -> di
     return {"state": "unchecked", "text": "Resolved, but no check afterwards is on record. Confirm with the client before you call it fixed."}
 
 
+def _undo_of_fix(db: Session, fix: AutoFix, host: str) -> dict | None:
+    """Only a firewall block has an exact reverse."""
+    if fix.playbook != "firewall_block" or fix.status != "fixed":
+        return None
+    title = f"{autofix.PLAYBOOKS[fix.playbook][0]} on {host}"
+    run_id = _json(fix.detail).get("undo_run_id")
+    if not run_id:
+        return {"state": "available", "title": title, "text": "Can be undone under Nemotron auto-fix."}
+    run = db.query(ScriptRun).filter(ScriptRun.id == run_id, ScriptRun.org_id == fix.org_id).first()
+    if run is not None and run.status == "completed" and run.exit_code == 0:
+        return {"state": "done", "title": title, "text": f"Undone (run #{run_id})."}
+    if run is not None and run.status in ("completed", "failed", "cancelled", "expired"):
+        return {"state": "failed", "title": title, "text": f"An undo was sent but did not succeed (run #{run_id})."}
+    return {"state": "waiting", "title": title, "text": f"An undo was sent and has not finished (run #{run_id})."}
+
+
+def _rollouts(db: Session, org: int, hosts: dict[int, str], since: dt.datetime, until: dt.datetime) -> list[dict]:
+    """Staged rollouts that changed one of these computers shortly before or during the incident."""
+    rows = db.query(Rollout).filter(Rollout.org_id == org, Rollout.action != "rollback",
+                                    Rollout.ring_started_at >= since).order_by(Rollout.id.desc()).limit(200).all()
+    found = []
+    for r in rows:
+        runs = _json(r.runs)
+        mine = {int(k): v for k, v in runs.items() if v and int(k) in hosts}
+        if not mine:
+            continue
+        ran = db.query(ScriptRun.device_id).filter(ScriptRun.org_id == org, ScriptRun.id.in_(list(mine.values())), ScriptRun.status == "completed",
+                                                   ScriptRun.exit_code == 0, ScriptRun.created_at <= until).all()
+        where = sorted(hosts[d] for (d,) in ran if d in hosts)
+        if not where:
+            continue
+        title = f"Rollout \u201c{r.name}\u201d on {', '.join(where[:5])}"
+        back = db.query(Rollout).filter(Rollout.org_id == org, Rollout.rollback_of == r.id).first()
+        if back is None:
+            found.append({"state": "available", "title": title, "text": "Can be rolled back under Software."})
+            continue
+        sent = _json(back.runs)
+        results = []
+        for device_id in mine:
+            run_id = sent.get(str(device_id))
+            run = db.query(ScriptRun).filter(ScriptRun.id == run_id, ScriptRun.org_id == org).first() if run_id else None
+            if run is None:
+                results.append("failed")
+            elif run.status == "completed" and run.exit_code == 0:
+                results.append("done")
+            else:
+                results.append("failed" if run.status in ("completed", "failed", "cancelled", "expired") else "waiting")
+        if "failed" in results:
+            found.append({"state": "failed", "title": title, "text": f"Rolled back by rollout #{back.id}, but not every computer here was reversed."})
+        elif "waiting" in results:
+            found.append({"state": "waiting", "title": title, "text": f"Rollback rollout #{back.id} has not finished."})
+        else:
+            found.append({"state": "done", "title": title, "text": f"Rolled back by rollout #{back.id}."})
+    return found
+
+
+def _changes(db: Session, org: int, hosts: dict[int, str], since: dt.datetime, until: dt.datetime) -> list[dict]:
+    """Change requests carried out on these computers: their rollback is a written plan a person follows."""
+    rows = db.query(ChangeRequest).filter(ChangeRequest.org_id == org, ChangeRequest.implemented_at >= since,
+                                          ChangeRequest.implemented_at <= until).order_by(ChangeRequest.id).limit(200).all()
+    found = []
+    for ch in rows:
+        try:
+            touched = {int(x) for x in json.loads(ch.device_ids or "[]")} & set(hosts)
+        except (ValueError, TypeError):
+            continue
+        if not touched:
+            continue
+        title = f"Change \u201c{ch.title}\u201d on {', '.join(sorted(hosts[i] for i in touched)[:5])}"
+        plan = (ch.rollback_plan or "").strip()
+        if ch.status == "rolled_back":
+            found.append({"state": "done", "title": title, "text": "Recorded as rolled back."})
+        elif plan:
+            found.append({"state": "manual", "title": title, "text": f"Rollback plan: {plan}"[:900]})
+        else:
+            found.append({"state": "none", "title": title, "text": "No rollback plan was recorded."})
+    return found
+
+
 def build(db: Session, incident: AlertIncident) -> dict:
     org = incident.org_id
     alerts = db.query(Alert).filter(Alert.incident_id == incident.id, Alert.org_id == org).all()
@@ -146,6 +226,10 @@ def build(db: Session, incident: AlertIncident) -> dict:
         actions += [_grant(g, hosts[g.target_id], emails) for g in grants]
     actions.sort(key=lambda a: a["at"])
 
+    rollback = [x for x in (_undo_of_fix(db, f, hosts.get(f.device_id, "")) for f in fixes) if x]
+    if hosts:
+        rollback += _rollouts(db, org, hosts, first - BEFORE_CHANGE, end) + _changes(db, org, hosts, first - BEFORE_CHANGE, end)
+
     ticket_ids = {a["ticket_id"] for a in actions if a["ticket_id"]}
     matches = [Ticket.id.in_(ticket_ids)]
     if hosts:
@@ -159,7 +243,7 @@ def build(db: Session, incident: AlertIncident) -> dict:
     return {
         "affected": {"clients": clients, "computers": [{"id": d.id, "hostname": d.hostname, "status": d.status} for d in sorted(devices, key=lambda d: d.hostname)],
                      "summary": impact["summary"], "services": impact["services"]},
-        "actions": actions, "actions_truncated": truncated,
+        "actions": actions, "actions_truncated": truncated, "rollback": rollback,
         "tickets": [{"id": t.id, "title": t.title, "status": t.status} for t in tickets],
         "receipts": _receipts(db, incident, start, {f.id for f in fixes}),
         "verdict": _verdict(incident, uncleared, actions),

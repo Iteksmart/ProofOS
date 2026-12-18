@@ -5,6 +5,7 @@ const when = (v) => new Date(v).toLocaleString([], { dateStyle: "medium", timeSt
 const clock = (v) => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const KIND = { alert: "Alert", action: "Automatic fix", log: "Error log", slo: "Service objective" };
 const STATE = { checked: "Checked and passed", failed: "Did not work", ran: "Ran, not checked", waiting: "In progress", none: "" };
+const UNDO = { available: "Can be reversed", done: "Reversed", failed: "Reversal did not work", waiting: "Reversing now", manual: "Reversed by hand", none: "No rollback plan" };
 const RECEIPT = { "incident.opened": "Incident opened", "incident.assigned": "Assigned", "incident.acked": "Someone took it", "incident.resolved": "Incident resolved",
   "incident.alert_removed": "Alert marked unrelated", "autofix.started": "Fix started", "autofix.fixed": "Fix finished", "autofix.failed": "Fix did not work",
   "autofix.declined": "Fix declined", "autofix.undo": "Fix undone" };
@@ -31,6 +32,11 @@ function Actions({ story }) {
       <small style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{STATE[x.state] ? `${STATE[x.state]}. ` : ""}{x.result}</small>
     </li>)}</ol> : <p className="ops-muted">Nothing has been run on these computers through ProofOS since the first alert.</p>}
     {story.actions_truncated && <p className="ops-muted">Only the first 200 jobs are shown.</p>}
+    <h5>Rolling it back</h5>
+    {story.rollback.length ? <ul className="contact-list" aria-label="Rolling it back">{story.rollback.map((x, n) => <li key={n}>
+      <strong style={{ overflowWrap: "anywhere" }}>{x.title}</strong>
+      <small style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{UNDO[x.state]}. {x.text}</small>
+    </li>)}</ul> : <p className="ops-muted">No automatic fix, rollout or change on these computers from around this time has a rollback to show.</p>}
   </section>;
 }
 
@@ -84,6 +90,8 @@ function Detail({ api, id, canWork, onChanged }) {
       {d.causes?.length ? <ol className="contact-list" aria-label="Likely causes">{d.causes.map((c, n) => <li key={n}>
         <strong style={{ overflowWrap: "anywhere" }}>{n + 1}. {c.title}</strong>
         <small>{c.confidence} · {c.why}</small>
+        {c.checks?.length > 0 && <small style={{ overflowWrap: "anywhere" }}>Check next:
+          <ul>{c.checks.map((x) => <li key={x}>{x}</li>)}</ul></small>}
       </li>)}</ol> : <p className="ops-muted">Nothing on record points to a cause. ProofOS looks for switch failures at the same location, failures in things these computers depend on, and recent changes or jobs.</p>}
     </div>
     {d.load.length > 0 && <div>
