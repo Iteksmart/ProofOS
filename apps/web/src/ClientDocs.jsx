@@ -37,15 +37,18 @@ function Editor({ initial, people, onSave, onCancel }) {
 function LinkForm({ doc, targets, onSave, onCancel }) {
   const [devices, setDevices] = useState(doc.links.devices.map((d) => d.id));
   const [services, setServices] = useState(doc.links.services.map((s) => s.id));
+  const [sites, setSites] = useState(doc.links.sites.map((s) => s.id));
   const [error, setError] = useState("");
   const flip = (list, set, id) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   async function save(e) {
     e.preventDefault(); setError("");
-    try { await onSave(devices, services); } catch (x) { setError(x.message); }
+    try { await onSave(devices, services, sites); } catch (x) { setError(x.message); }
   }
-  const empty = !targets.devices.length && !targets.services.length;
+  const empty = !targets.devices.length && !targets.services.length && !targets.sites.length;
   return <form aria-label="Link this page" onSubmit={save} style={{ display: "grid", gap: 8, marginTop: 8 }}>
-    {empty ? <p className="ops-muted">This client has no computers or services to link to yet.</p> : <>
+    {empty ? <p className="ops-muted">This client has no computers, services or sites to link to yet.</p> : <>
+      {targets.sites.length > 0 && <fieldset><legend>Sites (every computer there)</legend>{targets.sites.map((s) => <label key={s.id} style={{ display: "block" }}>
+        <input type="checkbox" checked={sites.includes(s.id)} onChange={() => flip(sites, setSites, s.id)} /> {s.name}</label>)}</fieldset>}
       {targets.devices.length > 0 && <fieldset><legend>Computers</legend>{targets.devices.map((d) => <label key={d.id} style={{ display: "block" }}>
         <input type="checkbox" checked={devices.includes(d.id)} onChange={() => flip(devices, setDevices, d.id)} /> {d.name}</label>)}</fieldset>}
       {targets.services.length > 0 && <fieldset><legend>Services</legend>{targets.services.map((s) => <label key={s.id} style={{ display: "block" }}>
@@ -110,20 +113,20 @@ export default function ClientDocs({ api, customerId, ticket }) {
     {data.docs.length > 0 && <ul className="contact-list">{data.docs.map((d) => <li key={d.id}>
       <strong>{d.title}</strong>
       <small>{[statusLine(d), d.owner ? `Owner: ${d.owner}` : ""].filter(Boolean).join(" ")}</small>
-      {d.relevant && <small><strong>Linked to this ticket's computer</strong></small>}
-      {(d.links.devices.length > 0 || d.links.services.length > 0) && <small>Applies to: {[...d.links.devices, ...d.links.services].map((x) => x.name).join(", ")}</small>}
+      {d.relevant && <small><strong>Applies to this ticket's computer</strong></small>}
+      {(d.links.devices.length > 0 || d.links.services.length > 0 || d.links.sites.length > 0) && <small>Applies to: {[...d.links.sites, ...d.links.devices, ...d.links.services].map((x) => x.name).join(", ")}</small>}
       <button type="button" className="ops-link" aria-expanded={shown === d.id} onClick={() => setShown(shown === d.id ? null : d.id)}>{shown === d.id ? "Close" : "Read"}</button>
       {shown === d.id && editing?.id !== d.id && <div>
         <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{d.body}</p>
         {data.can_edit && <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
           <button type="button" className="ops-link" onClick={() => act(() => api(`/v1/client-docs/${d.id}/verify`, json("POST", { version: d.version })))}>This is still right</button>
           <button type="button" className="ops-link" onClick={() => setEditing(d)}>Edit</button>
-          <button type="button" className="ops-link" onClick={() => setLinking(linking === d.id ? null : d.id)}>Link to computers or services</button>
+          <button type="button" className="ops-link" onClick={() => setLinking(linking === d.id ? null : d.id)}>Link to computers, services or sites</button>
           {data.can_delete && !ticket && <button type="button" className="ops-link" onClick={async () => { if (await askConfirm(`Delete "${d.title}" for ${data.client.name}? This cannot be undone.`)) act(() => api(`/v1/client-docs/${d.id}`, { method: "DELETE" })); }}>Delete</button>}
         </div>}
       </div>}
       {linking === d.id && <LinkForm key={d.id} doc={d} targets={data.targets} onCancel={() => setLinking(null)}
-        onSave={async (devices, services) => { await api(`/v1/client-docs/${d.id}/links`, json("PUT", { devices, services })); setLinking(null); await load(); }} />}
+        onSave={async (devices, services, sites) => { await api(`/v1/client-docs/${d.id}/links`, json("PUT", { devices, services, sites })); setLinking(null); await load(); }} />}
       {editing?.id === d.id && <Editor key={`${d.id}-${d.version}`} initial={editing} people={data.people} onSave={save} onCancel={() => setEditing(null)} />}
     </li>)}</ul>}
     {editing && !editing.id && <Editor key={editing.title || "blank"} initial={editing} people={data.people} onSave={save} onCancel={() => setEditing(null)} />}

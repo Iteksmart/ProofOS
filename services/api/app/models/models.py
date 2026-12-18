@@ -1729,7 +1729,7 @@ class ClientReportIssue(Base):
 
 
 class ClientDocLink(Base):
-    """A documentation page that applies to one computer or one service."""
+    """A documentation page that applies to one computer, one service or one of the client's sites."""
 
     __tablename__ = "client_doc_links"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -1737,6 +1737,7 @@ class ClientDocLink(Base):
     doc_id: Mapped[int] = mapped_column(ForeignKey("client_docs.id", ondelete="CASCADE"), index=True)
     device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True)
     node_id: Mapped[int | None] = mapped_column(ForeignKey("service_nodes.id", ondelete="CASCADE"), nullable=True, index=True)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sites.id", name="fk_client_doc_links_site", ondelete="CASCADE"), nullable=True, index=True)
 
 
 class ClientDoc(Base):

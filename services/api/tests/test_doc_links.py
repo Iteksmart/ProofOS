@@ -26,8 +26,45 @@ def _service(c, name, device_id=None):
     return r.json()["id"]
 
 
-def _link(c, doc, devices=(), services=()):
-    return c.put(f"/v1/client-docs/{doc}/links", json={"devices": list(devices), "services": list(services)})
+def _link(c, doc, devices=(), services=(), sites=()):
+    return c.put(f"/v1/client-docs/{doc}/links", json={"devices": list(devices), "services": list(services), "sites": list(sites)})
+
+
+def _site(c, client_id, name):
+    r = c.post(f"/v1/customers/{client_id}/sites", json={"name": name})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _move(c, client_id, device, site):
+    r = c.put(f"/v1/customers/{client_id}/devices/{device}/site", json={"site_id": site})
+    assert r.status_code == 200, r.text
+
+
+def test_a_site_page_shows_on_every_computer_at_that_site_only(auth_client):
+    c, org_id, _ = auth_client
+    acme = _client(c, "Acme")
+    north, south = _site(c, acme, "North office"), _site(c, acme, "South office")
+    a, b = _device(c, org_id, "A-01", acme), _device(c, org_id, "B-01", acme)
+    _move(c, acme, a, north)
+    _move(c, acme, b, south)
+    doc = _doc(c, acme, "North office Wi-Fi")
+    assert _link(c, doc, sites=[north]).json()["links"]["sites"] == [{"id": north, "name": "North office"}]
+    assert c.get(f"/v1/client-docs/computers/{a}").json()["docs"][0]["because"] == ["linked to the site North office"]
+    assert c.get(f"/v1/client-docs/computers/{b}").json()["docs"] == []
+    _move(c, acme, b, north)
+    assert len(c.get(f"/v1/client-docs/computers/{b}").json()["docs"]) == 1
+
+
+def test_another_clients_site_is_refused_and_removing_a_site_drops_its_links(auth_client):
+    c, org_id, _ = auth_client
+    acme, globex = _client(c, "Acme"), _client(c, "Globex")
+    mine, theirs = _site(c, acme, "Main"), _site(c, globex, "Their office")
+    doc = _doc(c, acme)
+    assert _link(c, doc, sites=[theirs]).status_code == 422
+    assert _link(c, doc, sites=[mine]).status_code == 200
+    assert c.delete(f"/v1/customers/{acme}/sites/{mine}").status_code in (200, 204)
+    assert c.get(f"/v1/client-docs/clients/{acme}").json()["docs"][0]["links"]["sites"] == []
 
 
 def test_a_page_shows_on_its_computer_and_on_services_running_there(auth_client):
@@ -66,7 +103,7 @@ def test_linking_replaces_and_can_be_cleared(auth_client):
     _link(c, doc, devices=[a])
     assert _link(c, doc, devices=[b]).json()["links"]["devices"] == [{"id": b, "name": "B-01"}]
     assert c.get(f"/v1/client-docs/computers/{a}").json()["docs"] == []
-    assert _link(c, doc).json()["links"] == {"devices": [], "services": []}
+    assert _link(c, doc).json()["links"] == {"devices": [], "services": [], "sites": []}
 
 
 def test_cannot_link_to_another_clients_computer_or_service(auth_client):
@@ -77,7 +114,7 @@ def test_cannot_link_to_another_clients_computer_or_service(auth_client):
     doc = _doc(c, acme)
     for r in (_link(c, doc, devices=[theirs]), _link(c, doc, services=[their_service])):
         assert r.status_code == 422 and "Acme" in r.text
-    assert c.get(f"/v1/client-docs/clients/{acme}").json()["targets"] == {"devices": [], "services": []}
+    assert c.get(f"/v1/client-docs/clients/{acme}").json()["targets"] == {"devices": [], "services": [], "sites": []}
 
 
 def test_deleting_a_page_removes_its_links(auth_client):

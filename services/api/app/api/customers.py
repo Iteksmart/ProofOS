@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import PortalLink, Contact, Contract, Customer, Device, Invoice, PatchPolicy, Site, Ticket
+from app.models.models import ClientDocLink, PortalLink, Contact, Contract, Customer, Device, Invoice, PatchPolicy, Site, Ticket
 
 router = APIRouter()
 
@@ -242,6 +242,7 @@ def remove_site(customer_id: int, site_id: int, db: Session = Depends(get_db), u
     c = _load(db, user, customer_id)
     row = _site(db, c.id, site_id)
     db.query(Device).filter(Device.org_id == user.org_id, Device.site_id == row.id).update({Device.site_id: None}, synchronize_session=False)
+    db.query(ClientDocLink).filter(ClientDocLink.org_id == user.org_id, ClientDocLink.site_id == row.id).delete(synchronize_session=False)
     db.delete(row)
     emit(db, "customer.site.removed", {"customer_id": c.id, "site_id": site_id}, actor_of(user), {"org_id": user.org_id}, {"reason": "remove site"})
     return {"ok": True}

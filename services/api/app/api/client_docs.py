@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
-from app.models.models import ClientDoc, ClientDocLink, Customer, Device, ServiceNode, Ticket, User
+from app.models.models import ClientDoc, ClientDocLink, Customer, Device, ServiceNode, Site, Ticket, User
 
 router = APIRouter()
 STAFF = {"admin", "manager", "engineer"}
@@ -52,6 +52,7 @@ class VerifyIn(BaseModel):
 class LinksIn(BaseModel):
     devices: list[int] = Field(default_factory=list, max_length=100)
     services: list[int] = Field(default_factory=list, max_length=100)
+    sites: list[int] = Field(default_factory=list, max_length=100)
 
 
 def _aware(t: dt.datetime | None) -> dt.datetime | None:
@@ -89,17 +90,22 @@ def _targets(db: Session, org_id: int, customer: Customer) -> dict:
     devices = db.query(Device.id, Device.hostname).filter(Device.org_id == org_id, Device.customer_id == customer.id).order_by(Device.hostname).all()
     ids = [i for i, _ in devices]
     nodes = db.query(ServiceNode).filter(ServiceNode.org_id == org_id, or_(ServiceNode.device_id.in_(ids), ServiceNode.device_id.is_(None)) if ids else ServiceNode.device_id.is_(None)).order_by(ServiceNode.name).all()
-    return {"devices": [{"id": i, "name": h} for i, h in devices], "services": [{"id": n.id, "name": n.name} for n in nodes]}
+    sites = db.query(Site.id, Site.name).filter(Site.org_id == org_id, Site.customer_id == customer.id).order_by(Site.name).all()
+    return {"devices": [{"id": i, "name": h} for i, h in devices], "services": [{"id": n.id, "name": n.name} for n in nodes],
+            "sites": [{"id": i, "name": n} for i, n in sites]}
 
 
 def _link_names(db: Session, org_id: int, doc_ids: list[int]) -> dict[int, dict]:
-    found: dict[int, dict] = {i: {"devices": [], "services": []} for i in doc_ids}
+    found: dict[int, dict] = {i: {"devices": [], "services": [], "sites": []} for i in doc_ids}
     if not doc_ids:
         return found
     links = db.query(ClientDocLink).filter(ClientDocLink.org_id == org_id, ClientDocLink.doc_id.in_(doc_ids)).all()
     hosts = dict(db.query(Device.id, Device.hostname).filter(Device.org_id == org_id, Device.id.in_({l.device_id for l in links if l.device_id})).all()) if links else {}
     names = dict(db.query(ServiceNode.id, ServiceNode.name).filter(ServiceNode.org_id == org_id, ServiceNode.id.in_({l.node_id for l in links if l.node_id})).all()) if links else {}
+    places = dict(db.query(Site.id, Site.name).filter(Site.org_id == org_id, Site.id.in_({l.site_id for l in links if l.site_id})).all()) if links else {}
     for link in links:
+        if link.site_id in places:
+            found[link.doc_id]["sites"].append({"id": link.site_id, "name": places[link.site_id]})
         if link.device_id in hosts:
             found[link.doc_id]["devices"].append({"id": link.device_id, "name": hosts[link.device_id]})
         if link.node_id in names:
@@ -121,10 +127,15 @@ def _listing(db: Session, user, customer: Customer, device_id: int | None = None
 
 
 def _attached(db: Session, org_id: int, device_ids: list[int], node_ids: list[int] | None = None) -> list[dict]:
-    """Pages linked to these computers, to services running on them, or to these services."""
+    """Pages linked to these computers, to the sites they are at, to services running on them, or to these services."""
     on_them = [n for (n,) in db.query(ServiceNode.id).filter(ServiceNode.org_id == org_id, ServiceNode.device_id.in_(device_ids)).all()] if device_ids else []
     wanted = set(on_them) | set(node_ids or [])
+    at = db.query(Device.site_id, Device.customer_id).filter(Device.org_id == org_id, Device.id.in_(device_ids), Device.site_id.isnot(None)).all() if device_ids else []
+    # A computer moved to another client can still carry the old site, so the site must belong to its current client.
+    places = {s.id: s.name for s in db.query(Site).filter(Site.org_id == org_id, Site.id.in_([i for i, _ in at])).all() if (s.id, s.customer_id) in set(at)} if at else {}
     cond = []
+    if places:
+        cond.append(ClientDocLink.site_id.in_(places))
     if device_ids:
         cond.append(ClientDocLink.device_id.in_(device_ids))
     if wanted:
@@ -142,7 +153,7 @@ def _attached(db: Session, org_id: int, device_ids: list[int], node_ids: list[in
         doc = docs.get(link.doc_id)
         if doc is None:
             continue
-        why = f"linked to {hosts[link.device_id]}" if link.device_id in hosts else f"linked to the service {names[link.node_id]}" if link.node_id in names else ""
+        why = f"linked to {hosts[link.device_id]}" if link.device_id in hosts else f"linked to the service {names[link.node_id]}" if link.node_id in names else f"linked to the site {places[link.site_id]}" if link.site_id in places else ""
         entry = out.setdefault(doc.id, {**_out(doc, people, now), "because": []})
         if why and why not in entry["because"]:
             entry["because"].append(why)
@@ -209,13 +220,14 @@ def set_links(doc_id: int, payload: LinksIn, db: Session = Depends(get_db), user
     row = _own(db, user, doc_id)
     customer = db.get(Customer, row.customer_id)
     allowed = _targets(db, user.org_id, customer)
-    ok_devices, ok_services = {d["id"] for d in allowed["devices"]}, {s["id"] for s in allowed["services"]}
-    devices, services = sorted(set(payload.devices)), sorted(set(payload.services))
-    if set(devices) - ok_devices or set(services) - ok_services:
-        raise HTTPException(status_code=422, detail=f"A page for {customer.name} can only be linked to {customer.name}'s own computers and services.")
+    ok_devices, ok_services, ok_sites = ({x["id"] for x in allowed[k]} for k in ("devices", "services", "sites"))
+    devices, services, sites = sorted(set(payload.devices)), sorted(set(payload.services)), sorted(set(payload.sites))
+    if set(devices) - ok_devices or set(services) - ok_services or set(sites) - ok_sites:
+        raise HTTPException(status_code=422, detail=f"A page for {customer.name} can only be linked to {customer.name}'s own computers, services and sites.")
     db.query(ClientDocLink).filter(ClientDocLink.doc_id == row.id).delete(synchronize_session=False)
-    db.add_all([ClientDocLink(org_id=user.org_id, doc_id=row.id, device_id=i) for i in devices] + [ClientDocLink(org_id=user.org_id, doc_id=row.id, node_id=i) for i in services])
-    emit(db, "client.doc.linked", {"doc_id": row.id, "devices": devices, "services": services}, actor_of(user), {"org_id": user.org_id}, {"reason": "client documentation"})
+    db.add_all([ClientDocLink(org_id=user.org_id, doc_id=row.id, device_id=i) for i in devices] + [ClientDocLink(org_id=user.org_id, doc_id=row.id, node_id=i) for i in services]
+               + [ClientDocLink(org_id=user.org_id, doc_id=row.id, site_id=i) for i in sites])
+    emit(db, "client.doc.linked", {"doc_id": row.id, "devices": devices, "services": services, "sites": sites}, actor_of(user), {"org_id": user.org_id}, {"reason": "client documentation"})
     db.commit()
     return {"links": _link_names(db, user.org_id, [row.id])[row.id]}
 
