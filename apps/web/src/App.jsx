@@ -43,6 +43,7 @@ import { PowerPage } from "./Power";
 import { DefencePage } from "./Defence";
 import { MigratePage } from "./Migrate";
 import { PlaybooksPage } from "./Playbooks";
+import Provisioning from "./Provisioning.jsx";
 import { MfaCard, MfaGate, RecordingRetention } from "./Mfa";
 import { Icon } from "./icons";
 import { DEVICE_TYPES, errorText, formatApiError, safeJsonParse } from "./shared";
@@ -2006,6 +2007,7 @@ export default function App() {
           passwordForm={passwordForm} setPasswordForm={setPasswordForm} changePassword={changePassword} passwordNotice={passwordNotice}
           pushToken={pushToken} setPushToken={setPushToken} pushTokens={pushTokens} pushResult={pushResult} setPushResult={setPushResult} loadPush={loadPush} />}
         {view === "admin" && <MfaCard api={api} isAdmin={claims.role === "admin"} roster={["admin", "manager"].includes(claims.role)} />}
+        {view === "admin" && !isHome && claims.role === "admin" && <Provisioning api={api} reload={load} />}
         {view === "admin" && !isHome && claims.role === "admin" && <RecordingRetention api={api} />}
         {view === "audit" && (
           <>

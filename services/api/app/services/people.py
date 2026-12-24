@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.proof import emit
 from app.core.security import hash_password
-from app.models.models import AccessGrant, OnCallShift, Org, PushDevice, RemoteSession, Ticket, User, WebPushSubscription
+from app.models.models import AccessGrant, OnCallShift, Org, PushDevice, RemoteSession, ScimGroupMember, Ticket, User, WebPushSubscription
 
 log = logging.getLogger("proofos.people")
 REMOVED_DOMAIN = "removed.invalid"  # .invalid can never receive mail (RFC 2606)
@@ -77,28 +77,28 @@ def end_duties(db: Session, target: User) -> list[str]:
     return notes
 
 
-def deactivate(db: Session, target: User, who: dict, by: str) -> list[str]:
+def deactivate(db: Session, target: User, who: dict, by: str, reason: str = "administrator turned the account off") -> list[str]:
     target.disabled_at = target.disabled_at or _now()
     end_sessions(target)
     db.commit()  # the way in closes first; the clean-up below may talk to other systems
     notes = end_privileges(db, target, who, by) + end_duties(db, target)
-    emit(db, "user.deactivated", {"id": target.id, "email": target.email}, who, {"org_id": target.org_id}, {"reason": "administrator turned the account off"})
+    emit(db, "user.deactivated", {"id": target.id, "email": target.email}, who, {"org_id": target.org_id}, {"reason": reason})
     return notes
 
 
-def activate(db: Session, target: User, who: dict) -> None:
+def activate(db: Session, target: User, who: dict, reason: str = "administrator turned the account back on") -> None:
     target.disabled_at = None
     db.commit()
-    emit(db, "user.reactivated", {"id": target.id, "email": target.email}, who, {"org_id": target.org_id}, {"reason": "administrator turned the account back on"})
+    emit(db, "user.reactivated", {"id": target.id, "email": target.email}, who, {"org_id": target.org_id}, {"reason": reason})
 
 
-def change_role(db: Session, target: User, role: str, who: dict, by: str) -> list[str]:
+def change_role(db: Session, target: User, role: str, who: dict, by: str, reason: str = "administrator changed the role") -> list[str]:
     before, target.role = target.role, role
     end_sessions(target)
     db.commit()
     notes = end_privileges(db, target, who, by)
     emit(db, "user.role.changed", {"id": target.id, "email": target.email, "from": before, "to": role}, who, {"org_id": target.org_id},
-         {"reason": "administrator changed the role"})
+         {"reason": reason})
     return notes
 
 
@@ -116,6 +116,11 @@ def remove(db: Session, target: User, who: dict, by: str) -> list[str]:
         t.assignee = ""
     if tickets:
         notes.append(f"{len(tickets)} open ticket(s) are now unassigned.")
+    if target.scim_state in ("active", "off"):
+        notes.append("Remove them at your identity provider too, or it may add them again.")
+    db.query(ScimGroupMember).filter(ScimGroupMember.user_id == target.id).delete(synchronize_session=False)
+    target.scim_state = target.scim_external_id = target.display_name = target.given_name = target.family_name = ""
+    target.role_from_groups = False
     target.email = f"removed-{target.id}@{REMOVED_DOMAIN}"  # frees the address for a new account
     target.hashed_password = hash_password(secrets.token_urlsafe(32))
     target.totp_enabled, target.totp_secret_enc, target.totp_recovery, target.totp_last_step = False, "", "[]", 0

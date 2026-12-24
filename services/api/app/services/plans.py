@@ -47,7 +47,7 @@ FEATURES = {
     "security": ("professional", "Device posture, secure workspaces and just-in-time access"),
     "telemetry": ("assured", "Logs, metrics, traces and custom dashboards"),
     "compliance": ("professional", "Compliance audits and reports"),
-    "sso": ("professional", "Single sign-on (SAML)"),
+    "sso": ("professional", "Single sign-on (SAML) and user provisioning (SCIM)"),
     "timestamps": ("assured", "Independent RFC 3161 timestamps of the proof chain"),
 }
 MONTHLY_MINIMUM = 99.0

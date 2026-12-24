@@ -73,6 +73,9 @@ class UserOut(BaseModel):
     email: str
     role: str
     disabled_at: datetime | None = None
+    display_name: str = ""
+    scim_state: str = ""  # "" | active | off | deleted | gone: what an identity provider did last
+    role_from_groups: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

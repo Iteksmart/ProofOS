@@ -29,6 +29,7 @@ from app.api import power as power_api
 from app.api import defence as defence_api
 from app.api import investigations
 from app.api import plans as plans_api
+from app.api import scim as scim_api
 from app.api import connectors
 from app.services import metrics
 from app.services import plans as plans_svc
@@ -355,6 +356,8 @@ async def lifespan(app: FastAPI):
     yield
     broadcast.cancel()
     leader.cancel()
+    await asyncio.gather(leader, return_exceptions=True)
+    await asyncio.to_thread(push_bridge.stop_leading)  # the next process need not wait for the lock to expire
     await asyncio.to_thread(metrics.flush)
 
 
@@ -435,6 +438,9 @@ async def kill_switch_handler(request: Request, exc: Exception):
     from fastapi.responses import JSONResponse
 
     return JSONResponse(status_code=409, content={"ok": False, "error": str(exc)})
+
+
+app.add_exception_handler(scim_api.ScimError, scim_api.scim_error)
 
 
 @app.get("/health")
@@ -581,6 +587,7 @@ app.include_router(remote.router, prefix="/v1/remote", tags=["remote"], dependen
 app.include_router(patches.router, prefix="/v1/patches", tags=["patches"])
 app.include_router(push.router, prefix="/v1/push", tags=["push"])
 app.include_router(sso.router, prefix="/v1/sso", tags=["sso"])
+app.include_router(scim_api.router, prefix="/v1/scim", tags=["provisioning"])
 app.include_router(ops.router, prefix="/v1/ops", tags=["ops"])
 app.include_router(enclaves.router, prefix="/v1/enclaves", tags=["enclaves"], dependencies=[Depends(plans_svc.gate("security"))])
 app.include_router(changes.router, prefix="/v1/changes", tags=["changes"], dependencies=[Depends(plans_svc.gate("psa"))])

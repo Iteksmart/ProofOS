@@ -68,6 +68,49 @@ class User(Base):
     disabled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # permanent; always disabled too
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    display_name: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    given_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    family_name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    scim_external_id: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    # What the identity provider did last: "" = not managed by one | active |
+    # off, deleted = turned off by it | gone = deleted by it, but an administrator had already turned them off
+    scim_state: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    role_from_groups: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class ScimConnection(Base):
+    """A workspace's identity provider (Entra ID, Okta, ...) that adds and turns off people."""
+
+    __tablename__ = "scim_connections"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), unique=True, index=True)
+    token_sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    default_role: Mapped[str] = mapped_column(String(50), default="viewer", server_default="viewer")
+    created_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    problem: Mapped[str] = mapped_column(String(500), default="", server_default="")  # the last thing ProofOS refused
+    problem_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ScimGroup(Base):
+    """A group the identity provider sent. An administrator may give it a ProofOS role."""
+
+    __tablename__ = "scim_groups"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    external_id: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    display_name: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(50), default="", server_default="")  # "" = gives no role
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ScimGroupMember(Base):
+    __tablename__ = "scim_group_members"
+    __table_args__ = (UniqueConstraint("group_id", "user_id", name="uq_scim_group_member"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("scim_groups.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
 
 class Device(Base):

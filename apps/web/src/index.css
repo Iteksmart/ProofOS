@@ -876,6 +876,13 @@ tr.row-selected td { background: var(--acc-soft); }
 .admin-users .person-row { flex-wrap: wrap; }
 .person-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .person-actions select { width: auto; min-height: 32px; }
+.provisioning { display: grid; gap: 12px; justify-items: start; }
+.provisioning > * { margin: 0; }
+.provisioning > .admin-users, .provisioning > .ops-note, .provisioning > .ops-error, .provisioning > label { width: 100%; }
+.provisioning label { display: grid; gap: 6px; font-size: 12px; color: var(--tx-dim); max-width: 640px; }
+.provisioning input, .provisioning select { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--tx-strong); font-size: 13px; }
+.provisioning label input { width: 100%; }
+.provisioning label select { width: auto; justify-self: start; min-width: 160px; }
 .admin-users li small, .admin-approvals li small { display: block; color: var(--tx-dim); font-size: 11.5px; }
 .admin-add { display: grid; gap: 10px; margin-top: 12px; }
 .admin-add button { justify-self: start; }

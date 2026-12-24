@@ -30,7 +30,7 @@ You can also fetch ProofOS's SP metadata at `GET /v1/sso/sp-metadata` and paste 
 ## 3. Map users
 
 The SAML assertion's email (`NameID` or the `email` attribute) must match a ProofOS user.
-Create users in **Admin → Users** (or via `POST /v1/auth/users`) with the same email.
+Create users in **Admin → Users** (or via `POST /v1/auth/users`) with the same email, or let Okta do it: see `PROVISIONING.md`.
 
 ## 4. Verify
 

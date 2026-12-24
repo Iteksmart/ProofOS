@@ -144,6 +144,16 @@ def try_lead() -> bool:
     return False
 
 
+def stop_leading() -> None:
+    """Give the scheduler lock back at shutdown, but only if this process still holds it."""
+    if not enabled():
+        return
+    try:
+        client().eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0", 1, LEADER_KEY, PROCESS_ID)
+    except Exception as exc:  # noqa: BLE001 - it expires by itself
+        log.warning("scheduler lock was not released: %s", exc)
+
+
 def _deliver_event(payload: dict) -> None:
     from app.core import pubsub
 

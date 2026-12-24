@@ -56,7 +56,8 @@ log = logging.getLogger(__name__)
 
 
 def _user_out(u: User) -> dict:
-    return {"id": u.id, "org_id": u.org_id, "email": u.email, "role": u.role, "disabled_at": u.disabled_at}
+    return {"id": u.id, "org_id": u.org_id, "email": u.email, "role": u.role, "disabled_at": u.disabled_at,
+            "display_name": u.display_name, "scim_state": u.scim_state, "role_from_groups": u.role_from_groups}
 
 
 @router.post("/orgs", response_model=OrgOut, status_code=201)
@@ -239,6 +240,8 @@ def _colleague(db: Session, user: User, user_id: int) -> User:
 @router.patch("/users/{user_id}/role")
 def set_role(user_id: int, payload: RoleIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     target = _colleague(db, user, user_id)
+    if target.role_from_groups:
+        raise HTTPException(status_code=409, detail="Their role comes from a group at your identity provider. Change the group there, or its role under Provisioning.")
     notes = [] if target.role == payload.role else people.change_role(db, target, payload.role, actor_of(user), user.email)
     return {**_user_out(target), "notes": notes}
 
@@ -254,7 +257,11 @@ def deactivate_user(user_id: int, db: Session = Depends(get_db), user=Depends(ge
 @router.post("/users/{user_id}/activate")
 def activate_user(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     target = _colleague(db, user, user_id)
+    if target.disabled_at and target.scim_state == "off":
+        raise HTTPException(status_code=409, detail="Your identity provider turned this person off. Turn them on there.")
     if target.disabled_at:
+        if target.scim_state in ("deleted", "gone"):  # no longer known to the identity provider: managed by hand from now on
+            target.scim_state = ""
         people.activate(db, target, actor_of(user))
     return {**_user_out(target), "notes": []}
 
