@@ -4,8 +4,8 @@
   python build.py --check    # fail if the published build differs from the source
   python build.py --binary   # also build a standalone executable with PyInstaller
 
-The archive is byte-for-byte reproducible (sorted entries, fixed timestamps),
-so anyone can rebuild it from source and compare the SHA-256 the server signs.
+The archive is byte-for-byte reproducible on any system (sorted entries, fixed timestamps, no compression: zlib
+versions pack the same input differently), so anyone can rebuild it from source and compare the SHA-256 the server signs.
 """
 from __future__ import annotations
 
@@ -31,13 +31,14 @@ EPOCH = (2026, 1, 1, 0, 0, 0)
 
 def build() -> bytes:
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as zf:
         files = sorted(p for p in PACKAGE.rglob("*.py") if "__pycache__" not in p.parts)
         entries = [("__main__.py", b"from proofos_agent.cli import main\nmain()\n")]
         entries += [(p.relative_to(HERE).as_posix(), p.read_bytes().replace(b"\r\n", b"\n")) for p in files]
         for name, data in entries:
             info = zipfile.ZipInfo(name, date_time=EPOCH)
-            info.compress_type = zipfile.ZIP_DEFLATED
+            info.compress_type = zipfile.ZIP_STORED
+            info.create_system = 3  # otherwise Windows and Linux builds differ
             info.external_attr = 0o644 << 16
             zf.writestr(info, data)
     return SHEBANG + buffer.getvalue()

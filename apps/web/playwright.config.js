@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   testDir: "./e2e",
-  globalSetup: "./e2e/global-setup.js",
   timeout: 60000,
   retries: 0,
   workers: 1,
@@ -22,7 +21,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      // Reset the database before the server opens it; a later delete fails on Windows while the file is in use.
+      // Reset the database here and nowhere else. Playwright starts this server before any global setup, so a reset there
+      // deletes the database under the running server (Windows refuses; Linux allows it, and every test then fails).
       command: "python -c \"import os; [os.remove(f) for f in ('e2e.db', 'e2e.db-journal') if os.path.exists(f)]\" && python -m uvicorn app.main:app --host 127.0.0.1 --port 8018",
       cwd: fileURLToPath(new URL("../../services/api", import.meta.url)),
       url: "http://127.0.0.1:8018/health",
