@@ -64,6 +64,9 @@ class User(Base):
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     totp_last_step: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # a code works once
     totp_recovery: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # sha256 of unused recovery codes
+    session_epoch: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # raised to end every open session
+    disabled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    removed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # permanent; always disabled too
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

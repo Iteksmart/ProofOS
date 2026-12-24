@@ -733,12 +733,13 @@ export default function App() {
       return;
     }
     try {
-      await api("/v1/auth/password", {
+      const changed = await api("/v1/auth/password", {
         method: "POST",
         body: JSON.stringify({ current_password: passwordForm.current_password || null, new_password: passwordForm.new_password }),
       });
+      localStorage.setItem("proofos_token", changed.access_token); // the old one stopped working everywhere
       setPasswordForm({ current_password: "", new_password: "", confirm_password: "" });
-      setPasswordNotice("Password updated. Use it next time you sign in with email and password.");
+      setPasswordNotice("Password updated. Your other devices were signed out.");
     } catch (error) {
       setErr(error.message);
     }

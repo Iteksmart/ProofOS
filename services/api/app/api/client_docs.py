@@ -67,7 +67,7 @@ def _require(user, roles: set[str]) -> None:
 def _check(db: Session, user, payload: DocIn) -> None:
     if _SECRET.search(payload.title) or _SECRET.search(payload.body):
         raise HTTPException(status_code=422, detail="This looks like it contains a password or key. Save that in the Vault and write which Vault entry to use here.")
-    if payload.owner_id is not None and not db.query(User.id).filter(User.id == payload.owner_id, User.org_id == user.org_id, User.role.in_(STAFF)).first():
+    if payload.owner_id is not None and not db.query(User.id).filter(User.id == payload.owner_id, User.org_id == user.org_id, User.disabled_at.is_(None), User.role.in_(STAFF)).first():
         raise HTTPException(status_code=422, detail="The owner must be a technician in this workspace.")
 
 
@@ -82,7 +82,7 @@ def _out(row: ClientDoc, people: dict[int, str], now: dt.datetime) -> dict:
 
 
 def _people(db: Session, org_id: int) -> dict[int, str]:
-    return dict(db.query(User.id, User.email).filter(User.org_id == org_id, User.role.in_(STAFF)).all())
+    return dict(db.query(User.id, User.email).filter(User.org_id == org_id, User.disabled_at.is_(None), User.role.in_(STAFF)).all())
 
 
 def _targets(db: Session, org_id: int, customer: Customer) -> dict:

@@ -101,7 +101,7 @@ def sweep(
         subject = f"Weekly home digest for {org.name}"
 
         user_stmt = select(User).where(
-            User.org_id == org.id,
+            User.org_id == org.id, User.disabled_at.is_(None),
             User.role == "admin",
         )
         users = db.execute(user_stmt).scalars().all()

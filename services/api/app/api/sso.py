@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.proof import emit
-from app.core.security import actor_of, create_access_token, get_current_user
+from app.core.security import actor_of, user_token, get_current_user
 from app.models.models import SsoConfig, User
 from app.schemas.schemas import SsoConfigIn, SsoConfigOut
 from app.services import google_sso
@@ -130,10 +130,12 @@ async def acs(request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == email).first()
     if not user:
         raise HTTPException(status_code=403, detail=f"No ProofOS user for {email} — ask an admin to create it first")
+    if user.disabled_at is not None:
+        raise HTTPException(status_code=403, detail="This account is turned off. Ask your administrator.")
     cfg = db.query(SsoConfig).filter(SsoConfig.org_id == user.org_id).first()
     if cfg is not None and not cfg.enabled:
         raise HTTPException(status_code=403, detail="Single sign-on is turned off for this workspace")
-    token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "saml"})
+    token = user_token(user, "saml")
     emit(db, "auth.saml_sso", {"email": email, "nameid": auth.get_nameid()}, actor_of(user), {"org_id": user.org_id}, {"reason": "SAML SSO login"})
     if settings.web_url:
         return RedirectResponse(f"{settings.web_url.rstrip('/')}/app?sso_token={token}")
@@ -204,7 +206,9 @@ def google_callback(request: Request, code: str | None = None, state: str | None
             redirect.delete_cookie(_GOOGLE_STATE_COOKIE, path="/v1/sso/google/callback")
             return redirect
         return _sso_error(f"There is no ProofOS account for {email}. Ask your administrator to add you.")
-    token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "google"})
+    if user.disabled_at is not None:
+        return _sso_error("This account is turned off. Ask your administrator.")
+    token = user_token(user, "google")
     emit(db, "auth.google_sso", {"email": email, "sub": claims.get("sub")}, actor_of(user), {"org_id": user.org_id}, {"reason": "Google SSO login"})
     if settings.web_url:
         redirect = RedirectResponse(f"{settings.web_url.rstrip('/')}/app#sso_token={token}")
@@ -255,5 +259,5 @@ def google_signup(payload: GoogleSignupIn, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == claims["email"]).first()
     emit(db, "auth.google_signup", {"email": claims["email"], "org_id": user.org_id}, actor_of(user), {"org_id": user.org_id},
          {"reason": "new workspace created with Google sign-in"})
-    token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "google"})
+    token = user_token(user, "google")
     return {"access_token": token, "org": result["org"], "user": result["user"]}

@@ -143,7 +143,7 @@ const system = [
 const user = `Task: ${b.task}\nInstructions: ${b.instructions || 'Analyse and recommend next steps.'}\nData:\n${JSON.stringify(b.data).slice(0, 60000)}`;
 // Nemotron reasons aloud unless told not to; its own switch goes first and alone, plus the /no_think marker.
 const long = ['marketing_week', 'ceo_report'].includes(b.task);
-return [{ json: { valid: true, task: b.task, request: { model: '""" + MODEL + r"""', temperature: 0.2, max_tokens: long ? 8000 : 4000,
+return [{ json: { valid: true, task: b.task, request: { model: '""" + MODEL + r"""', no_fallback: true, temperature: 0.2, max_tokens: long ? 8000 : 4000,
   messages: [{ role: 'system', content: 'detailed thinking off' }, { role: 'system', content: system }, { role: 'user', content: user + '\n/no_think' }] } } }];
 """
 ENGINE_PARSE = r"""

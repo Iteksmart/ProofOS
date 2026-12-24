@@ -454,16 +454,21 @@ def agent_card():
     }
 
 
-def _ws_mfa_ok(claims: dict) -> bool:
-    if claims.get("auth_method", "password") != "password":
-        return True
+WS_RECHECK_SECONDS = 20
+
+
+def _ws_session_ok(claims: dict) -> bool:
+    """The same rules as an ordinary request: a live session, and a second factor where the workspace requires one."""
     from app.core.db import SessionLocal
+    from app.core.security import session_ok
     from app.models.models import Org, User
 
     sub_ = str(claims["sub"])
     with SessionLocal() as db:
         user = db.get(User, int(sub_)) if sub_.isdigit() else db.query(User).filter(User.email == sub_).first()
-        if user is None or user.totp_enabled:
+        if not session_ok(user, claims):
+            return False
+        if user.totp_enabled or claims.get("auth_method", "password") != "password":
             return True
         org = db.get(Org, user.org_id)
         return not (org and org.require_mfa)
@@ -478,17 +483,30 @@ async def ws_events(ws: WebSocket):
         org_id = claims.get("org_id")
         if not isinstance(org_id, int) or org_id < 1 or not claims.get("sub"):
             raise ValueError("missing user or organization claim")
-        if claims.get("purpose") or not await asyncio.to_thread(_ws_mfa_ok, claims):
+        if claims.get("purpose") or not await asyncio.to_thread(_ws_session_ok, claims):
             raise ValueError("not an accepted sign-in")
     except Exception:
         await ws.close(code=1008)
         return
     await ws.accept()
     _ws_subscribers[ws] = org_id
+
+    async def watch_session():
+        while True:
+            await asyncio.sleep(WS_RECHECK_SECONDS)
+            if not await asyncio.to_thread(_ws_session_ok, claims):
+                _ws_subscribers.pop(ws, None)  # no more events, even if closing is slow
+                await ws.close(code=1008)
+                return
+
+    watcher = asyncio.create_task(watch_session())
     try:
         while True:
             await ws.receive_text()
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        watcher.cancel()
         _ws_subscribers.pop(ws, None)
 
 

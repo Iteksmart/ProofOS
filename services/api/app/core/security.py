@@ -45,6 +45,17 @@ def decode_token(token: str) -> dict:
     return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algo])
 
 
+def session_ok(user, claims: dict) -> bool:
+    """False once the person was turned off or removed, or their sessions were ended after this token was issued."""
+    return user is not None and user.disabled_at is None and int(claims.get("sv") or 0) == int(user.session_epoch or 0)
+
+
+def user_token(user, auth_method: str) -> str:
+    """The only way to sign a person in: the token is tied to their current session number."""
+    return create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id,
+                                              "auth_method": auth_method, "sv": int(user.session_epoch or 0)})
+
+
 def _password_version(user) -> str:
     return hmac.new(
         settings.jwt_secret.encode(), user.hashed_password.encode(), hashlib.sha256
@@ -133,6 +144,8 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         user = db.query(User).filter(User.email == str(sub)).first()
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
+    if not session_ok(user, claims):
+        raise HTTPException(status_code=401, detail="Your session has ended. Sign in again.")
     _require_second_factor(user, claims, request, db)
     _refuse_read_only(user, request)
     return user
@@ -151,7 +164,8 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)):
         return None
     from app.models.models import User
 
-    return db.query(User).filter(User.id == int(sub)).first()
+    user = db.query(User).filter(User.id == int(sub)).first()
+    return user if session_ok(user, claims) else None
 
 
 def require_role(*roles: str):

@@ -70,3 +70,10 @@ is unreachable, the response carries `"engine":"heuristic"` and a `"fallback_rea
 See [OmniRoute's docs](https://github.com/cheaper-inference/OmniRoute) and
 [OpenRouter's docs](https://openrouter.ai/docs) for terms, limits, and free-tier
 eligibility.
+
+## iTechSmart bridge: no stand-in models
+
+With `AI_PROVIDER=bridge`, every request carries `"no_fallback": true`. The bridge then asks NVIDIA only; if NVIDIA does
+not answer it returns 503, and ProofOS uses its rule-based answer or says the AI is unavailable. ProofOS also refuses an
+answer that names any other backend. `AI_BRIDGE_ALLOW_FALLBACK=1` switches this off, which lets other companies' free
+models receive prompts that can contain client data.

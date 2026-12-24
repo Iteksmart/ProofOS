@@ -236,7 +236,7 @@ def send_onboarding(db: Session, org_id: int, template: str) -> dict:
         return {"sent": False, "reason": "opted out"}
     if db.query(OnboardingEmail.id).filter(OnboardingEmail.org_id == org_id, OnboardingEmail.template == template).first():
         return {"sent": False, "reason": "already sent"}
-    admin = db.query(User).filter(User.org_id == org_id, User.role == "admin").order_by(User.id).first()
+    admin = db.query(User).filter(User.org_id == org_id, User.disabled_at.is_(None), User.role == "admin").order_by(User.id).first()
     if admin is None or not admin.email or admin.email.lower().endswith(PLACEHOLDER_DOMAINS):
         return {"sent": False, "reason": "no real admin email"}
     subject, body = TEMPLATES[template]

@@ -30,7 +30,7 @@ def session_approval(db, org_id, user_id, device_id, capability, ticket_id=None)
         if grant.expires_at and utc(grant.expires_at) > datetime.now(timezone.utc):
             return "approved", grant
     role = db.query(User.role).filter(User.id == user_id).scalar()
-    other = db.query(User.id).filter(User.org_id == org_id, User.id != user_id, User.role.in_(["admin", "manager"])).first()
+    other = db.query(User.id).filter(User.org_id == org_id, User.disabled_at.is_(None), User.id != user_id, User.role.in_(["admin", "manager"])).first()
     if role in {"admin", "manager"} and not other:
         return "single_operator", None
     raise HTTPException(status_code=403, detail=f"{CAPABILITY_NAMES[capability]} access needs a time-limited grant approved by a second admin or manager")

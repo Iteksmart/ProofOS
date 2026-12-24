@@ -78,7 +78,7 @@ def _aware(value: dt.datetime | None) -> dt.datetime | None:
 
 
 def _admin_email(db: Session, org_id: int) -> str:
-    u = db.query(User).filter(User.org_id == org_id, User.role == "admin").order_by(User.id).first()
+    u = db.query(User).filter(User.org_id == org_id, User.disabled_at.is_(None), User.role == "admin").order_by(User.id).first()
     return u.email if u else ""
 
 

@@ -37,7 +37,7 @@ def run_audit(db: Session, org_id: int, kind: str) -> tuple[list[dict], float]:
     devices = db.query(Device).filter(Device.org_id == org_id).all()
     tickets = db.query(Ticket).filter(Ticket.org_id == org_id).all()
     alerts = db.query(Alert).filter(Alert.org_id == org_id).all()
-    users = db.query(User).filter(User.org_id == org_id).all()
+    users = db.query(User).filter(User.org_id == org_id, User.disabled_at.is_(None)).all()
     automations = db.query(Automation).filter(Automation.org_id == org_id).all()
     # The ledger is one global hash chain, so links are only contiguous across
     # all tenants; verify the whole chain and report this org's records.

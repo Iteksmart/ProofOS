@@ -9,6 +9,15 @@ os.environ.setdefault("PROOF_SIGNING_SEED_HEX", "00" * 32)
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine, event
+
+
+@event.listens_for(Engine, "connect")
+def _fast_throwaway_database(connection, _record):
+    """Test databases are rebuilt for every test, so waiting for each write to reach the disk only costs time."""
+    if type(connection).__module__.startswith("sqlite3"):
+        connection.execute("PRAGMA synchronous=OFF")
+        connection.execute("PRAGMA journal_mode=MEMORY")
 
 
 @pytest.fixture()

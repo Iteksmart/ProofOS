@@ -63,12 +63,12 @@ def build(db: Session, org_id: int, days: int = 90) -> dict:
 
     # MFA coverage of users (current state).
     total_users = db.execute(
-        select(func.count(User.id)).where(User.org_id == org_id)
+        select(func.count(User.id)).where(User.org_id == org_id, User.disabled_at.is_(None))
     ).scalar() or 0
     if total_users:
         mfa_enabled = db.execute(
             select(func.count(User.id))
-            .where(User.org_id == org_id, User.totp_enabled.is_(True))
+            .where(User.org_id == org_id, User.disabled_at.is_(None), User.totp_enabled.is_(True))
         ).scalar() or 0
         mfa: dict | str = {
             "total_users": int(total_users),

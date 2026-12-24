@@ -52,7 +52,7 @@ def access_map(days: int = 30, db: Session = Depends(get_db), user=Depends(get_c
         raise HTTPException(status_code=403, detail="admins, managers and auditors only")
     org = user.org_id
     now = dt.datetime.now(dt.timezone.utc)
-    users = db.query(User).filter(User.org_id == org).order_by(User.role, User.email).all()
+    users = db.query(User).filter(User.org_id == org, User.disabled_at.is_(None)).order_by(User.role, User.email).all()
     devices = db.query(Device).filter(Device.org_id == org).all()
     dev_by_id = {d.id: d for d in devices}
     services = db.query(ServiceNode).filter(ServiceNode.org_id == org).all()

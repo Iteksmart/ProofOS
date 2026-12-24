@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PY = sys.executable
@@ -74,16 +75,55 @@ def migration_check() -> tuple[bool, str]:
     return True, "upgrade, check, downgrade and re-upgrade passed"
 
 
+API_PARTS = 4
+
+
+def api_tests() -> tuple[bool, str]:
+    """The API tests in parts that run side by side, each with its own database, temp folder and coverage file.
+    Every test file is in exactly one part; coverage is judged on all parts together."""
+    api = ROOT / "services" / "api"
+    files = sorted((api / "tests").rglob("test_*.py"), key=lambda f: -f.stat().st_size)
+    parts: list[list[str]] = [[] for _ in range(API_PARTS)]
+    for i, f in enumerate(files):  # largest first, dealt back and forth, so the parts take about as long
+        lap, pos = divmod(i, API_PARTS)
+        parts[pos if lap % 2 == 0 else API_PARTS - 1 - pos].append(f.relative_to(api).as_posix())
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        def one(n: int) -> tuple[bool, str]:
+            here = pathlib.Path(tmp, str(n))
+            here.mkdir()
+            env = {"DATABASE_URL": f"sqlite:///{(here / 'test.db').as_posix()}", "COVERAGE_FILE": str(pathlib.Path(tmp, f".coverage.{n}")),
+                   "PYTEST_DEBUG_TEMPROOT": str(here)}
+            return run([PY, "-m", "pytest", "-q", "-p", "no:warnings", "-p", "no:cacheprovider", "--tb=short", "--cov=app", "--cov-report=", *parts[n]], api, env)
+
+        with ThreadPoolExecutor(API_PARTS) as pool:
+            results = list(pool.map(one, range(API_PARTS)))
+        bad = [out for ok, out in results if not ok]
+        if bad:
+            return False, "\n".join(bad)
+        env = {"COVERAGE_FILE": str(pathlib.Path(tmp, ".coverage"))}
+        ok, out = run([PY, "-m", "coverage", "combine", tmp], api, env)
+        if ok:
+            ok, out = run([PY, "-m", "coverage", "report", "--fail-under=70", "--format=total"], api, env)
+        passed = sum(int(m[1]) for _, o in results if (m := re.search(r"(\d+) passed", o)))
+        skipped = sum(int(m[1]) for _, o in results if (m := re.search(r"(\d+) skipped", o)))
+        return ok, f"{passed} passed, {skipped} skipped in {len(files)} files; coverage {out.splitlines()[-1] if out else '?'}%"
+
+
 def _all(results) -> tuple[bool, str]:
     """Run several checks; pass only if every one passes."""
     results = list(results)
     return all(ok for ok, _ in results), " | ".join(detail.splitlines()[-1] if detail else "" for _, detail in results)
 
 
+# Known flaws accepted for now, each with the reason. Remove an entry as soon as a fixed version exists.
+# CVE-2026-137940 (pillow 13.0.0, newest, no fix on 24 Dec 2026): a crash in ImageMath on a crafted TIFF. Pillow is only
+# here because reportlab needs it; ProofOS opens no images and never calls ImageMath.
+ACCEPTED = ["--ignore-vuln", "CVE-2026-137940"]
+
 GATES = {
     "secrets": secret_scan,
     "migrations": migration_check,
-    "api": lambda: run([PY, "-m", "pytest", "-q", "-p", "no:warnings", "--cov=app", "--cov-fail-under=70"], ROOT / "services" / "api"),
+    "api": api_tests,
     "proof": lambda: run([PY, "-m", "pytest", "-q", "-p", "no:warnings"], ROOT / "services" / "proof"),
     "mcp": lambda: run([PY, "-m", "pytest", "packages/mcp/tests", "-q", "-p", "no:warnings"], ROOT),
     "agent": lambda: run([PY, "-m", "pytest", "apps/agent/tests", "-q", "-p", "no:warnings", "-p", "no:cacheprovider"], ROOT),
@@ -91,9 +131,9 @@ GATES = {
     "web-build": lambda: run([NPM, "run", "build", "--workspace", "@proofos/web"], ROOT),
     "web-unit": lambda: run([NPM, "test", "--workspace", "@proofos/web"], ROOT),
     # Lock files are exact pins (Linux container builds), so they are checked as listed, without installing.
-    "pip-audit-locks": lambda: _all(run([PY, "-m", "pip_audit", "--no-deps", "--disable-pip", "-r", lock], ROOT)
+    "pip-audit-locks": lambda: _all(run([PY, "-m", "pip_audit", "--no-deps", "--disable-pip", *ACCEPTED, "-r", lock], ROOT)
                                     for lock in ("services/api/requirements.lock", "services/proof/requirements.lock")),
-    "pip-audit": lambda: run([PY, "-m", "pip_audit", "-r", "services/api/requirements.txt", "-r", "apps/agent/requirements.txt",
+    "pip-audit": lambda: run([PY, "-m", "pip_audit", *ACCEPTED, "-r", "services/api/requirements.txt", "-r", "apps/agent/requirements.txt",
                               "-r", "services/proof/requirements.txt", "-r", "packages/mcp/requirements.txt"], ROOT),
     "npm-audit": lambda: run([NPM, "audit", "--omit=dev"], ROOT),
     "sbom": lambda: run([PY, "scripts/sbom.py", "--check"], ROOT),
@@ -124,7 +164,7 @@ def main() -> int:
         if not ok:
             failed.append(name)
     report["passed"] = not failed
-    out = ROOT / "scripts" / "ci-reports" / f"{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}-{commit}.json"
+    out = ROOT / "scripts" / "ci-reports" / f"{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}-{commit}{'-' + gates[0] if args.only else ''}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"\n{'ALL GATES PASSED' if not failed else 'FAILED: ' + ', '.join(failed)}  ->  {out.relative_to(ROOT)}")

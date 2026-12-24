@@ -91,7 +91,7 @@ def list_tickets(
 def ticket_form_options(db: Session = Depends(get_db), user=Depends(get_current_user)):
     if user.role not in TICKET_STAFF:
         raise HTTPException(status_code=403, detail="ticket staff only")
-    owners = db.query(User.email).filter(User.org_id == user.org_id, User.role.in_(TICKET_STAFF)).order_by(User.email).all()
+    owners = db.query(User.email).filter(User.org_id == user.org_id, User.disabled_at.is_(None), User.role.in_(TICKET_STAFF)).order_by(User.email).all()
     customers_available = includes(org_plan(db, user.org_id), "psa")
     customers = (db.query(Customer.id, Customer.name).filter(Customer.org_id == user.org_id)
                  .order_by(Customer.name, Customer.id).all()) if customers_available else []
@@ -158,7 +158,7 @@ def create_ticket(payload: TicketCreate, db: Session = Depends(get_db), user=Dep
     _validate_device_scope(db, payload.org_id, payload.device_id)
     _validate_customer_scope(db, payload.org_id, payload.customer_id)
     assignee = payload.assignee.strip()
-    if assignee and not db.query(User.id).filter(User.org_id == payload.org_id, User.email == assignee,
+    if assignee and not db.query(User.id).filter(User.org_id == payload.org_id, User.disabled_at.is_(None), User.email == assignee,
                                                 User.role.in_(TICKET_STAFF)).first():
         raise HTTPException(status_code=422, detail="Choose a ticket owner from this workspace.")
     customer_id = payload.customer_id
@@ -222,7 +222,7 @@ def update_ticket(tid: int, payload: TicketUpdate, db: Session = Depends(get_db)
 
         evaluate(db, t.org_id, f"ticket.{t.status}", {"ticket_id": t.id, "priority": t.priority, "status": t.status})
     if payload.assignee and payload.assignee.strip() and payload.assignee.strip() != t.assignee and not db.query(User.id).filter(
-            User.org_id == t.org_id, User.email == payload.assignee.strip(), User.role.in_(TICKET_STAFF)).first():
+            User.org_id == t.org_id, User.disabled_at.is_(None), User.email == payload.assignee.strip(), User.role.in_(TICKET_STAFF)).first():
         raise HTTPException(status_code=422, detail="Choose a ticket owner from this workspace.")
     for field in ("title", "body", "priority", "assignee", "due_at", "category"):
         val = getattr(payload, field)

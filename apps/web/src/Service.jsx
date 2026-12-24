@@ -10,6 +10,7 @@ import { TicketAssist } from "./Psa";
 import { KnowledgeSuggestions } from "./Controls";
 import { DEVICE_TYPES, relative, toDate, when } from "./shared";
 import { AiModelSettings } from "./Vybe";
+import People from "./People.jsx";
 
 const STATUS_LABEL = { open: "Open", in_progress: "In progress", pending: "Waiting", resolved: "Resolved", closed: "Closed", cancelled: "Cancelled" };
 const statusTone = (s) => ({ open: "warn", in_progress: "neutral", pending: "neutral", resolved: "good", closed: "good", cancelled: "neutral" }[s] || "neutral");
@@ -314,14 +315,14 @@ export function AdminPage(props) {
     pushToken, setPushToken, pushTokens, pushResult, setPushResult, loadPush } = props;
   const admin = ["admin", "manager"].includes(claims?.role);
   const pending = approvals.filter((a) => a.status === "pending");
-  const roleHelp = { admin: "Everything, including users and the kill switch", manager: "Operate and approve; manage users",
+  const roleHelp = { admin: "Everything, including users and the kill switch", manager: "Operate and approve; add people",
     engineer: "Day-to-day work; needs approval for privileged actions", auditor: "Read-only, including evidence and recordings", viewer: "Read-only dashboards" };
 
   return (
     <div className="ops-page">
       <PageHead eyebrow="Platform" title="Admin" description="People and roles, approvals waiting on a human, the emergency automation stop, and your own sign-in." />
       <Metrics items={[
-        ["People", users.length, `${users.filter((u) => ["admin", "manager"].includes(u.role)).length} can approve`],
+        ["People", users.filter((u) => !u.disabled_at).length, `${users.filter((u) => !u.disabled_at && ["admin", "manager"].includes(u.role)).length} can approve`],
         ["Waiting for approval", pending.length, pending.length ? "Review below" : "Nothing waiting"],
         ["Endpoints", devices.length, `${devices.filter((d) => d.agent_version).length} with an agent`],
         ["Automation", killSwitch?.engaged ? "Frozen" : "Running", killSwitch?.engaged ? "Kill switch engaged" : "Kill switch off"],
@@ -331,15 +332,14 @@ export function AdminPage(props) {
         <AiModelSettings api={api} isAdmin={claims?.role === "admin"} />
         <section className="card ops-section" aria-label="Users">
           <h2 className="ops-section-title">People and roles</h2>
-          {users.length ? <ul className="admin-users">{users.map((u) => <li key={u.id}><span><strong>{u.email}</strong><small>{roleHelp[u.role] || ""}</small></span><Status tone={["admin", "manager"].includes(u.role) ? "good" : "neutral"}>{u.role}</Status>{claims.role === "admin" && String(u.id) !== String(claims.sub) && <button type="button" className="ops-link" onClick={async () => { if (await askConfirm(`Turn off multi-factor sign-in for ${u.email}? Do this only if they lost their authenticator.`)) runAction(() => api(`/v1/auth/users/${u.id}/mfa-reset`, { method: "POST", body: "{}" }), "Multi-factor sign-in reset."); }}>Reset MFA</button>}</li>)}</ul>
-            : <p className="ops-muted">No users yet.</p>}
-          {users.length < 2 && <p className="ops-note">Add a second admin or manager: approvals, terminal access and change sign-off need two people.</p>}
+          <People api={api} claims={claims} users={users} roleHelp={roleHelp} load={load} />
+          {users.filter((u) => !u.disabled_at).length < 2 && <p className="ops-note">Add a second admin or manager: approvals, terminal access and change sign-off need two people.</p>}
           {admin && <form className="admin-add" onSubmit={(e) => { e.preventDefault(); runAction(async () => { await api("/v1/auth/users", { method: "POST", body: JSON.stringify({ org_id: orgId, ...newUser }) }); setNewUser({ email: "", password: "", role: "engineer" }); load(); }, "User added."); }}>
             <h3 className="ops-section-title">Add a person</h3>
             <label>Email<input type="email" required placeholder="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /></label>
             <label>Temporary password<PasswordInput type="password" required minLength={8} autoComplete="new-password" placeholder="password (min 8)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></label>
             <label>Role<select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
-              {Object.keys(roleHelp).map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}</select></label>
+              {Object.keys(roleHelp).filter((r) => r !== "admin" || claims.role === "admin").map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}</select></label>
             <small className="ops-muted">{roleHelp[newUser.role]}</small>
             <button className="ops-button primary" type="submit">Add user</button>
           </form>}

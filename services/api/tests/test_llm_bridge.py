@@ -1,7 +1,9 @@
 """ProofOS AI via the iTechSmart bridge: no key needed, and answers are labelled by what REALLY served them."""
 import httpx
+import pytest
 
-from app.services.llm import OpenAICompatClient
+from app.services import llm
+from app.services.llm import AiUnavailable, OpenAICompatClient
 
 
 def _client(handler):
@@ -32,11 +34,46 @@ def test_label_is_nemotron_only_when_nvidia_served_it():
     assert c.identity() == {"engine": "nemotron-via-bridge", "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
 
 
-def test_fallback_answer_is_not_labelled_nemotron():
+def test_the_bridge_is_told_not_to_use_a_stand_in_model():
+    import json
+
+    sent = []
+
+    def handler(req: httpx.Request):
+        sent.append(json.loads(req.content))
+        return httpx.Response(200, json=_reply("nvidia"))
+    _client(handler).chat([{"role": "user", "content": "hi"}])
+    list(_client(handler).chat_stream([{"role": "user", "content": "hi"}]))
+    assert [b["no_fallback"] for b in sent] == [True, True]
+
+
+@pytest.mark.parametrize("backend", ["omniroute", "opencode", "ollama", None])
+def test_an_answer_from_a_stand_in_model_is_refused(backend):
+    c = _client(lambda r: httpx.Response(200, json=_reply(backend)))
+    with pytest.raises(AiUnavailable):
+        c.chat([{"role": "user", "content": "hi"}])
+    with pytest.raises(AiUnavailable):
+        list(c.chat_stream([{"role": "user", "content": "hi"}]))
+
+
+def test_stand_ins_can_be_allowed_and_are_then_labelled_truthfully(monkeypatch):
+    monkeypatch.setattr(llm.settings, "ai_bridge_allow_fallback", True)
     c = _client(lambda r: httpx.Response(200, json=_reply("ollama")))
-    c.chat([{"role": "user", "content": "hi"}])
+    assert c.chat([{"role": "user", "content": "hi"}]) == "hello"
     ident = c.identity()
     assert ident["engine"] == "bridge-fallback-ollama" and "not Nemotron" in ident["model"]
+
+
+def test_other_providers_are_not_sent_the_flag():
+    import json
+
+    seen = {}
+
+    def handler(req: httpx.Request):
+        seen.update(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "x"}}]})
+    OpenAICompatClient(base_url="http://x/v1", api_key="k", model="m", provider="openai", transport=httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])
+    assert "no_fallback" not in seen
 
 
 def test_other_providers_unchanged():

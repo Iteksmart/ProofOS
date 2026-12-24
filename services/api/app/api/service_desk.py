@@ -189,7 +189,7 @@ def dispatch(db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Open tickets by owner, unassigned first, with who is on call and what each person has logged today."""
     _require(user, STAFF, "staff only")
     now = _now()
-    staff = db.query(User).filter(User.org_id == user.org_id, User.role.in_(STAFF)).order_by(User.email).all()
+    staff = db.query(User).filter(User.org_id == user.org_id, User.disabled_at.is_(None), User.role.in_(STAFF)).order_by(User.email).all()
     on_call = {uid for (uid,) in db.query(OnCallShift.user_id).filter(OnCallShift.org_id == user.org_id, OnCallShift.starts_at <= now, OnCallShift.ends_at > now)}
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     logged: dict[int, int] = {}

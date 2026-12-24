@@ -129,7 +129,7 @@ def sweep(db: Session, client: httpx.Client | None = None) -> int:
             db.commit()
             continue
         subs = db.query(WebPushSubscription).filter(WebPushSubscription.org_id == org_id).all()
-        roles = {u.id: u.role for u in db.query(User).filter(User.org_id == org_id)}
+        roles = {u.id: u.role for u in db.query(User).filter(User.org_id == org_id, User.disabled_at.is_(None))}
         alerts = (db.query(Alert).filter(Alert.org_id == org_id, Alert.id > st.last_alert_id, Alert.severity == "critical", Alert.acked.is_(False))
                   .order_by(Alert.id).limit(10).all())
         approvals = (db.query(Approval).filter(Approval.org_id == org_id, Approval.id > st.last_approval_id, Approval.status == "pending")

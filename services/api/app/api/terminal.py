@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
-from app.core.security import decode_token, get_current_user
+from app.core.security import decode_token, get_current_user, session_ok
 from app.models.models import Device, Org, RemoteSession, User
 from app.services import agent_jobs, push_bridge
 from app.services.privileged import grant_is_live, terminal_approval
@@ -99,8 +99,8 @@ def _authorize(token: str, session_token: str, device_id: int):
             raise PermissionError("not a sign-in token")
         user = db.query(User).filter(User.id == int(claims.get("sub", 0))).first() if str(claims.get("sub", "")).isdigit() \
             else db.query(User).filter(User.email == claims.get("sub")).first()
-        if not user or user.role not in STAFF:
-            raise PermissionError("staff role required")
+        if not session_ok(user, claims) or user.role not in STAFF:
+            raise PermissionError("a live staff session is required")
         if not user.totp_enabled and claims.get("auth_method", "password") == "password" and db.get(Org, user.org_id).require_mfa:
             raise PermissionError("multi-factor sign-in required")
         s = db.query(RemoteSession).filter(RemoteSession.token == session_token).first()
@@ -111,7 +111,7 @@ def _authorize(token: str, session_token: str, device_id: int):
         if not includes(org_plan(db, s.org_id), "remote"):
             raise PermissionError("remote access needs the Professional plan")
         mode, grant = terminal_approval(db, s.org_id, user.id, device_id)
-        return {"session_id": s.id, "org_id": s.org_id, "user_email": user.email, "user_id": user.id,
+        return {"session_id": s.id, "org_id": s.org_id, "user_email": user.email, "user_id": user.id, "claims": claims,
                 "approval": mode, "grant_id": grant.id if grant else None,
                 "approver_id": grant.approver_id if grant else None}
 
@@ -187,16 +187,21 @@ async def terminal_socket(ws: WebSocket, device_id: int):
             pass
         live.done.set()
 
-    def still_granted() -> bool:
+    def why_stop() -> str:
         with SessionLocal() as db:
-            return grant_is_live(db, info["grant_id"])
+            person = db.get(User, info["user_id"])
+            if not session_ok(person, info["claims"]) or person.role not in STAFF:
+                return "this person's access was ended"
+            if info["grant_id"] and not grant_is_live(db, info["grant_id"]):
+                return "access grant expired or was revoked"
+        return ""
 
-    async def watch_grant():
-        """Revoking or expiring the grant ends the live session."""
+    async def watch_access():
+        """Ending the person's access, or revoking or expiring the grant, ends the live session."""
         while not live.done.is_set():
             await asyncio.sleep(GRANT_RECHECK_SECONDS)
-            if not await asyncio.to_thread(still_granted):
-                live.exit_reason = "access grant expired or was revoked"
+            if reason := await asyncio.to_thread(why_stop):
+                live.exit_reason = reason
                 try:
                     await ws.send_text(json.dumps({"type": "exit", "reason": live.exit_reason}))
                 except Exception:  # noqa: BLE001
@@ -204,11 +209,10 @@ async def terminal_socket(ws: WebSocket, device_id: int):
                 live.done.set()
 
     reader = asyncio.create_task(pump_browser())
-    watcher = asyncio.create_task(watch_grant()) if info["grant_id"] else None
+    watcher = asyncio.create_task(watch_access())
     await live.done.wait()
     reader.cancel()
-    if watcher:
-        watcher.cancel()
+    watcher.cancel()
     agent_jobs.hub.notify(device_id, {"type": "term.close", "session": info["session_id"]})
     LIVE.pop(info["session_id"], None)
     await asyncio.to_thread(_finish, info, live, started)

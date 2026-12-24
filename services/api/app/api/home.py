@@ -262,7 +262,7 @@ def ask_for_help(payload: HelpIn, db: Session = Depends(get_db)):
         from app.services.billing_jobs import _send
 
         if get_settings().smtp_host:
-            for (email,) in db.query(User.email).filter(User.org_id == org.id, User.role == "admin").all():
+            for (email,) in db.query(User.email).filter(User.org_id == org.id, User.disabled_at.is_(None), User.role == "admin").all():
                 _send(email, f"{who} is asking for help", text)
     except Exception as exc:  # noqa: BLE001 - the alert is already raised
         logging.getLogger("proofos.home").warning("help email failed: %s", type(exc).__name__)

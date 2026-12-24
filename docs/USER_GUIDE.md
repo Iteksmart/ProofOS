@@ -795,6 +795,16 @@ tab or search **Proof**.
 **Admin → People and roles → Add a person**: email, a temporary password (they should change
 it), and a role (section 1). Add a second admin or manager so approvals work.
 
+**Changing or ending someone's access** (admins only, next to each person). Every one of these signs the person out at once:
+
+- **Role**: pick a new one. It applies straight away.
+- **Sign out everywhere**: for a lost laptop or phone. They can sign in again.
+- **Turn off**: they cannot sign in until you press **Turn on**. Temporary approvals, remote sessions, on-call shifts and alerts to them end.
+- **Remove**: permanent. Their open tickets become unassigned. Their time entries, approvals and signed records stay.
+
+You cannot change your own access; ask another admin. Changing your password signs out your other devices. If the person
+knew passwords stored in the Vault, change those passwords too: ProofOS cannot take back something they have seen.
+
 ### 14.2 Approvals
 
 Actions proposed by the AI copilot or automations wait under **Approvals** until someone

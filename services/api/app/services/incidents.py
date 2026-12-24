@@ -50,7 +50,7 @@ def _place(db: Session, scope: str) -> str:
 
 def on_call_user(db: Session, org_id: int, now: dt.datetime) -> User | None:
     return (db.query(User).join(OnCallShift, OnCallShift.user_id == User.id)
-            .filter(OnCallShift.org_id == org_id, User.org_id == org_id, OnCallShift.starts_at <= now, OnCallShift.ends_at > now)
+            .filter(OnCallShift.org_id == org_id, User.org_id == org_id, User.disabled_at.is_(None), OnCallShift.starts_at <= now, OnCallShift.ends_at > now)
             .order_by(OnCallShift.starts_at.desc(), OnCallShift.id.desc()).first())
 
 

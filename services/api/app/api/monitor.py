@@ -213,7 +213,7 @@ def set_escalation(payload: EscalationIn, db: Session = Depends(get_db), user=De
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
     email = payload.email.strip().lower()
-    if email and not db.query(User.id).filter(User.org_id == user.org_id, func.lower(User.email) == email).first():
+    if email and not db.query(User.id).filter(User.org_id == user.org_id, User.disabled_at.is_(None), func.lower(User.email) == email).first():
         raise HTTPException(status_code=422, detail="the email must belong to someone in this workspace")
     org = db.get(Org, user.org_id)
     if payload.after_minutes and not org.escalate_after_minutes:
@@ -237,7 +237,7 @@ def _utc(value: dt.datetime) -> dt.datetime:
 @router.get("/oncall")
 def list_oncall(db: Session = Depends(get_db), user=Depends(get_current_user)):
     now = dt.datetime.now(dt.timezone.utc)
-    people = {u.id: u.email for u in db.query(User).filter(User.org_id == user.org_id).order_by(User.email).all()}
+    people = {u.id: u.email for u in db.query(User).filter(User.org_id == user.org_id, User.disabled_at.is_(None)).order_by(User.email).all()}
     rows = db.query(OnCallShift).filter(OnCallShift.org_id == user.org_id, OnCallShift.ends_at > now).order_by(OnCallShift.starts_at).limit(200).all()
     shifts = [{"id": s.id, "user_id": s.user_id, "email": people.get(s.user_id, "removed user"), "starts_at": _utc(s.starts_at),
                "ends_at": _utc(s.ends_at), "active": _utc(s.starts_at) <= now} for s in rows]
@@ -253,7 +253,7 @@ def add_oncall(payload: ShiftIn, db: Session = Depends(get_db), user=Depends(get
         raise HTTPException(status_code=422, detail="the shift must end after it starts")
     if end - start > dt.timedelta(days=7):
         raise HTTPException(status_code=422, detail="one shift can be at most 7 days")
-    found = db.query(User.id).filter(User.org_id == user.org_id, User.id.in_(payload.user_ids)).count()
+    found = db.query(User.id).filter(User.org_id == user.org_id, User.disabled_at.is_(None), User.id.in_(payload.user_ids)).count()
     if found != len(set(payload.user_ids)):
         raise HTTPException(status_code=422, detail="everyone on call must belong to this workspace")
     for week in range(payload.weeks):

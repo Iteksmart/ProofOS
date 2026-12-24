@@ -28,6 +28,10 @@ SYSTEM_PROMPT = (
 )
 
 
+class AiUnavailable(RuntimeError):
+    """The chosen model did not answer. Callers use their rule-based answer, or say the AI is unavailable."""
+
+
 class OpenAICompatClient:
     """Thin OpenAI-compatible chat client (OmniRoute, OpenRouter, and similar)."""
 
@@ -53,7 +57,7 @@ class OpenAICompatClient:
         # the bridge authenticates to NVIDIA itself, so it needs no key from us
         return bool(self.base_url) and (bool(self.api_key) or self.provider == "bridge")
 
-    # which backend REALLY answered the last chat (bridge only: it silently falls back to other models when NVIDIA fails)
+    # which backend REALLY answered the last chat (bridge only: it can answer with other models when that is allowed)
     last_backend: str | None = None
 
     def identity(self) -> dict:
@@ -63,6 +67,17 @@ class OpenAICompatClient:
                 return {"engine": "nemotron-via-bridge", "model": self.model}
             return {"engine": f"bridge-fallback-{self.last_backend or 'unknown'}", "model": "unknown (the bridge used a fallback model, not Nemotron)"}
         return {"engine": self.provider, "model": self.model}
+
+    def _no_stand_in(self) -> bool:
+        return self.provider == "bridge" and not settings.ai_bridge_allow_fallback
+
+    def _check_backend(self, data: dict) -> None:
+        """The bridge is asked not to use a stand-in model; an answer from one is refused as well, in case it did."""
+        if self.provider != "bridge":
+            return
+        self.last_backend = (data.get("x_bridge") or {}).get("backend")
+        if self._no_stand_in() and self.last_backend != "nvidia":
+            raise AiUnavailable("Nemotron did not answer, and other models are not allowed to see workspace data")
 
     def _headers(self) -> dict:
         h = {"Content-Type": "application/json"}
@@ -80,12 +95,13 @@ class OpenAICompatClient:
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens
+        if self._no_stand_in():
+            payload["no_fallback"] = True
         with httpx.Client(transport=self._transport, timeout=self.timeout) as client:
             r = client.post(f"{self.base_url}/chat/completions", headers=self._headers(), json=payload)
             r.raise_for_status()
             data = r.json()
-        if self.provider == "bridge":
-            self.last_backend = (data.get("x_bridge") or {}).get("backend")
+        self._check_backend(data)
         return data["choices"][0]["message"]["content"].strip()
 
     def chat_stream(self, messages: list[dict], model: str | None = None, max_tokens: int | None = None):
@@ -98,12 +114,15 @@ class OpenAICompatClient:
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens
+        if self._no_stand_in():
+            payload["no_fallback"] = True
         with httpx.Client(transport=self._transport, timeout=self.timeout) as client:
             with client.stream("POST", f"{self.base_url}/chat/completions", headers=self._headers(), json=payload) as r:
                 r.raise_for_status()
                 if "text/event-stream" not in r.headers.get("content-type", ""):
                     # The gateway ignored "stream": answer arrives whole.
                     data = _json.loads(r.read())
+                    self._check_backend(data)
                     yield data["choices"][0]["message"]["content"]
                     return
                 for line in r.iter_lines():

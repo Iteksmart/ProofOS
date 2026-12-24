@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     # iTechSmart AI bridge (AI_PROVIDER=bridge): OpenAI-compatible, holds the NVIDIA key itself, so ProofOS needs NO key.
     ai_bridge_url: str = os.getenv("AI_BRIDGE_URL", "http://host.docker.internal:8089")
     ai_bridge_model: str = os.getenv("AI_BRIDGE_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")
+    # Off: if NVIDIA does not answer, the AI is unavailable. On: the bridge may send the prompt, client data included, to
+    # other companies' free models. Leave it off anywhere real client data is used.
+    ai_bridge_allow_fallback: bool = os.getenv("AI_BRIDGE_ALLOW_FALLBACK", "").lower() in {"1", "true", "yes"}
     # OpenRouter (https://openrouter.ai) — OpenAI-compatible, free-tier models use the ":free" suffix.
     openrouter_url: str = os.getenv("OPENROUTER_URL", "https://openrouter.ai/api/v1")
     openrouter_api_key: str = os.getenv("OPENROUTER_API_KEY", "")

@@ -65,7 +65,7 @@ def sweep(db: Session, now: dt.datetime | None = None) -> int:
                 except Exception as exc:  # noqa: BLE001
                     log.warning("escalation of alert %s to %s failed: %s", a.id, conn.kind, type(exc).__name__)
         on_call = [email for (email,) in db.query(User.email).join(OnCallShift, OnCallShift.user_id == User.id).filter(
-            OnCallShift.org_id == org.id, User.org_id == org.id, OnCallShift.starts_at <= now, OnCallShift.ends_at > now).all()]
+            OnCallShift.org_id == org.id, User.org_id == org.id, User.disabled_at.is_(None), OnCallShift.starts_at <= now, OnCallShift.ends_at > now).all()]
         for recipient in sorted({e.lower() for e in [org.escalate_email, *on_call] if e}):
             try:
                 _email(recipient, f"ProofOS: {len(due)} alert(s) not acknowledged",
@@ -75,7 +75,7 @@ def sweep(db: Session, now: dt.datetime | None = None) -> int:
         # phones too: the people named or on call, or everyone subscribed when none of them is
         subs = db.query(WebPushSubscription).filter(WebPushSubscription.org_id == org.id).all()
         wanted = {e.lower() for e in [org.escalate_email, *on_call] if e}
-        ids = {i for (i, email) in db.query(User.id, User.email).filter(User.org_id == org.id).all() if email.lower() in wanted}
+        ids = {i for (i, email) in db.query(User.id, User.email).filter(User.org_id == org.id, User.disabled_at.is_(None)).all() if email.lower() in wanted}
         for sub in [s for s in subs if s.user_id in ids] or subs:
             try:
                 webpush.send(db, sub, {"title": "Alert not acknowledged", "body": due[0].message[:180], "tag": f"escalated-{due[0].id}", "url": "/app?m=alerts"})

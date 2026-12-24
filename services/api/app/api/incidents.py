@@ -55,7 +55,7 @@ def listing(status: Literal["open", "resolved"] = "open", db: Session = Depends(
 @router.get("/{incident_id}")
 def detail(incident_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     row = _own(db, incident_id, user)
-    people = [{"id": u.id, "email": u.email} for u in db.query(User).filter(User.org_id == user.org_id, User.role.in_(STAFF)).order_by(User.email)]
+    people = [{"id": u.id, "email": u.email} for u in db.query(User).filter(User.org_id == user.org_id, User.disabled_at.is_(None), User.role.in_(STAFF)).order_by(User.email)]
     story = incident_story.build(db, row) if user.role in STAFF else None  # names approvers and reasons: staff only
     return {**_out(db, row), "people": people, "story": story, "causes": incident_causes.rank(db, row), **svc.timeline(db, row)}
 
@@ -79,7 +79,7 @@ class AssignIn(BaseModel):
 @router.post("/{incident_id}/assign")
 def assign(incident_id: int, payload: AssignIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     row = _open(db, incident_id, user)
-    person = db.query(User).filter(User.id == payload.user_id, User.org_id == user.org_id, User.role.in_(STAFF)).first()
+    person = db.query(User).filter(User.id == payload.user_id, User.org_id == user.org_id, User.disabled_at.is_(None), User.role.in_(STAFF)).first()
     if person is None:
         raise HTTPException(status_code=422, detail="Choose a technician in this workspace.")
     row.assigned_user_id, row.notified_at = person.id, dt.datetime.now(dt.timezone.utc)

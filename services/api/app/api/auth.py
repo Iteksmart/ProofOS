@@ -16,12 +16,12 @@ from app.core.proof import emit
 from app.core.security import (
     SlidingWindowLimiter,
     actor_of,
-    create_access_token,
     decode_token,
     get_current_user,
     hash_password,
     rate_limit_password_reset,
     rate_limit_login,
+    user_token,
     verify_password_reset_token,
     verify_password,
 )
@@ -41,7 +41,9 @@ from app.schemas.schemas import (
 )
 
 settings = get_settings()
-from app.services import totp, vault
+from app.services import people, totp, vault
+
+TURNED_OFF = "This account is turned off. Ask your administrator."
 
 router = APIRouter()
 
@@ -54,7 +56,7 @@ log = logging.getLogger(__name__)
 
 
 def _user_out(u: User) -> dict:
-    return {"id": u.id, "org_id": u.org_id, "email": u.email, "role": u.role}
+    return {"id": u.id, "org_id": u.org_id, "email": u.email, "role": u.role, "disabled_at": u.disabled_at}
 
 
 @router.post("/orgs", response_model=OrgOut, status_code=201)
@@ -134,6 +136,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user=Depends
         raise HTTPException(status_code=404, detail="org not found")
     if payload.role not in {"admin", "manager", "engineer", "auditor", "viewer"}:
         raise HTTPException(status_code=400, detail=f"invalid role: {payload.role}")
+    if payload.role == "admin" and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin can add another admin.")
     new_user = User(
         org_id=payload.org_id,
         email=email,
@@ -160,11 +164,11 @@ def login(payload: LoginIn, db: Session = Depends(get_db), _rl: None = Depends(r
     user = db.query(User).filter(func.lower(User.email) == email).first()
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="bad credentials")
+    if user.disabled_at is not None:
+        raise HTTPException(status_code=403, detail=TURNED_OFF)
     if user.totp_enabled:
         _second_factor(db, user, payload.code)
-    token = create_access_token(
-        str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "password"}
-    )
+    token = user_token(user, "password")
     emit(
         db,
         "auth.login",
@@ -189,9 +193,11 @@ def change_password(payload: PasswordChangeIn, request: Request, db: Session = D
         if not payload.current_password or not verify_password(payload.current_password, user.hashed_password):
             raise HTTPException(status_code=400, detail="current password is incorrect")
     user.hashed_password = hash_password(payload.new_password)
+    people.end_sessions(user)
     db.commit()
     emit(db, "auth.password.changed", {"user_id": user.id}, actor_of(user), {"org_id": user.org_id}, {"reason": "user changed password"})
-    return {"ok": True, "detail": "password updated"}
+    # Every other device is signed out; this one goes on with a new token.
+    return {"ok": True, "detail": "password updated", "access_token": user_token(user, auth_method)}
 
 
 @router.get("/me", response_model=UserOut)
@@ -205,7 +211,70 @@ def list_users(org_id: int, db: Session = Depends(get_db), user=Depends(get_curr
         raise HTTPException(status_code=403, detail="admin/manager only")
     if user.org_id != org_id:
         raise HTTPException(status_code=403, detail="org scope mismatch")
-    return db.query(User).filter(User.org_id == org_id).order_by(User.id.asc()).all()
+    return db.query(User).filter(User.org_id == org_id, User.removed_at.is_(None)).order_by(User.id.asc()).all()
+
+
+# ------------------------------------------------------------------ changing and ending a colleague's access
+class RoleIn(BaseModel):
+    role: str = Field(pattern="^(admin|manager|engineer|auditor|viewer)$")
+
+
+def _colleague(db: Session, user: User, user_id: int) -> User:
+    """The person to change, for an admin of the same workspace. Changes in one workspace run one at a time, so two
+    admins cannot turn each other off and leave nobody in charge."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="admin only")
+    db.query(Org).filter(Org.id == user.org_id).with_for_update().one()
+    db.refresh(user)
+    if user.role != "admin" or user.disabled_at is not None:
+        raise HTTPException(status_code=403, detail="admin only")
+    target = db.query(User).filter(User.id == user_id, User.org_id == user.org_id, User.removed_at.is_(None)).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="user not found")
+    if target.id == user.id:
+        raise HTTPException(status_code=400, detail="You cannot change your own access. Ask another admin.")
+    return target
+
+
+@router.patch("/users/{user_id}/role")
+def set_role(user_id: int, payload: RoleIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    target = _colleague(db, user, user_id)
+    notes = [] if target.role == payload.role else people.change_role(db, target, payload.role, actor_of(user), user.email)
+    return {**_user_out(target), "notes": notes}
+
+
+@router.post("/users/{user_id}/deactivate")
+def deactivate_user(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Turn the account off at once. It can be turned back on."""
+    target = _colleague(db, user, user_id)
+    notes = [] if target.disabled_at else people.deactivate(db, target, actor_of(user), user.email)
+    return {**_user_out(target), "notes": notes}
+
+
+@router.post("/users/{user_id}/activate")
+def activate_user(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    target = _colleague(db, user, user_id)
+    if target.disabled_at:
+        people.activate(db, target, actor_of(user))
+    return {**_user_out(target), "notes": []}
+
+
+@router.post("/users/{user_id}/end-sessions")
+def end_user_sessions(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Sign a colleague out everywhere, for example after a lost laptop. They can sign in again."""
+    target = _colleague(db, user, user_id)
+    people.end_sessions(target)
+    db.commit()
+    notes = people.end_privileges(db, target, actor_of(user), user.email)
+    emit(db, "user.sessions.ended", {"id": target.id, "email": target.email}, actor_of(user), {"org_id": user.org_id}, {"reason": "signed out everywhere by an administrator"})
+    return {**_user_out(target), "notes": notes}
+
+
+@router.delete("/users/{user_id}")
+def remove_user(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Permanent: closes every way in and frees the email address. Their work history stays."""
+    target = _colleague(db, user, user_id)
+    return {"removed": target.id, "notes": people.remove(db, target, actor_of(user), user.email)}
 
 
 @router.post("/bootstrap", response_model=dict, status_code=201)
@@ -255,7 +324,7 @@ def bootstrap(payload: WorkspaceBootstrap, db: Session = Depends(get_db)):
         sales.link_signup(db, org, user.email)  # a lead who signs up becomes a customer; their sales emails stop
     except Exception:  # noqa: BLE001 - sign-up must never fail because of sales bookkeeping
         db.rollback()
-    token = create_access_token(str(user.id), {"email": user.email, "role": user.role, "org_id": user.org_id, "auth_method": "bootstrap"})
+    token = user_token(user, "bootstrap")
     result: dict = {"org": {"id": org.id, "name": org.name}, "user": _user_out(user), "access_token": token}
     if not payload.password:
         result["initial_password"] = initial_password  # returned once; UI must show it immediately
@@ -273,7 +342,7 @@ def request_password_reset(
     if not email_delivery_configured():
         raise HTTPException(status_code=503, detail="Password reset email is unavailable until SMTP is configured.")
     user = db.query(User).filter(func.lower(User.email) == str(payload.email).lower()).first()
-    if user:
+    if user and user.disabled_at is None:
         try:
             send_password_reset_email(user)
         except Exception:
@@ -298,10 +367,11 @@ def reset_password(
     if claims.get("purpose") != "password_reset" or not str(claims.get("sub", "")).isdigit():
         raise HTTPException(status_code=400, detail="Password reset link is invalid or expired.")
     user = db.query(User).filter(User.id == int(claims["sub"])).first()
-    if not user or not verify_password_reset_token(payload.token, user):
+    if not user or user.disabled_at is not None or not verify_password_reset_token(payload.token, user):
         raise HTTPException(status_code=400, detail="Password reset link is invalid or expired.")
 
     user.hashed_password = hash_password(payload.new_password)
+    people.end_sessions(user)
     emit(
         db,
         "auth.password.reset",
@@ -358,7 +428,7 @@ def mfa_coverage(db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Who in the workspace has multi-factor sign-in on, for the people who decide whether to require it."""
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
-    rows = db.query(User.email, User.totp_enabled).filter(User.org_id == user.org_id).order_by(User.email).all()
+    rows = db.query(User.email, User.totp_enabled).filter(User.org_id == user.org_id, User.disabled_at.is_(None)).order_by(User.email).all()
     return [{"email": email, "enabled": bool(on)} for email, on in rows]
 
 
@@ -434,7 +504,7 @@ def mfa_reset(user_id: int, db: Session = Depends(get_db), user=Depends(get_curr
     """For a lost phone: an administrator turns a colleague's second factor off so they can set it up again."""
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="admin only")
-    target = db.query(User).filter(User.id == user_id, User.org_id == user.org_id).first()
+    target = db.query(User).filter(User.id == user_id, User.org_id == user.org_id, User.removed_at.is_(None)).first()
     if target is None:
         raise HTTPException(status_code=404, detail="user not found")
     if target.id == user.id:
