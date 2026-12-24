@@ -357,8 +357,8 @@ async def lifespan(app: FastAPI):
     broadcast.cancel()
     leader.cancel()
     await asyncio.gather(leader, return_exceptions=True)
-    await asyncio.to_thread(push_bridge.stop_leading)  # the next process need not wait for the lock to expire
-    await asyncio.to_thread(metrics.flush)
+    push_bridge.stop_leading()  # the next process need not wait for the lock to expire
+    metrics.flush()
 
 
 from app.services.kill_switch import KillSwitchEngaged
