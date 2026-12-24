@@ -2,9 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please report security issues privately through GitHub: open the repository's
-**Security** tab and choose **Report a vulnerability**. Do not open a public
-issue for a security problem.
+Please email **iteksmart@gmail.com** with "Security" in the subject. Do not open
+a public issue for a security problem. The same contact is published at
+https://proofos.itechsmart.dev/.well-known/security.txt.
 
 Include what you found, how to reproduce it, and the version or commit you
 tested. We aim to:

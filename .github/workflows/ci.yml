@@ -98,6 +98,8 @@ jobs:
         run: npm run build --workspace @proofos/web
       - name: Test web components
         run: npm test --workspace @proofos/web
+      - name: Check the web server's addresses (real image, stand-in API)
+        run: python3 scripts/web_routes_check.py
 
   dependency-audit:
     name: Dependency vulnerability audit

@@ -137,6 +137,7 @@ GATES = {
                               "-r", "services/proof/requirements.txt", "-r", "packages/mcp/requirements.txt"], ROOT),
     "npm-audit": lambda: run([NPM, "audit", "--omit=dev"], ROOT),
     "sbom": lambda: run([PY, "scripts/sbom.py", "--check"], ROOT),
+    "web-routes": lambda: run([PY, "scripts/web_routes_check.py"], ROOT),  # needs Docker
     "e2e": lambda: run([NPX, "playwright", "test"], ROOT / "apps" / "web", timeout=3600),
 }
 DEFAULT = [g for g in GATES if g != "e2e"]

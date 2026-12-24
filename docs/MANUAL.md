@@ -449,7 +449,10 @@ VM control commands are generated per hypervisor and run through the agent:
 
 ### 12.2 Monitoring the platform
 
-- `GET /health` — liveness.
+- `GET /health` — the API is up and reaches its database.
+- `GET /ready` — 200 only when the API can do its whole job: database, schema version and Redis. 503 names what failed.
+  Point an uptime monitor or load balancer here.
+- `GET /metrics` — Prometheus format; see "Metrics" in `docs/PRODUCTION.md`.
 - `GET /v1/analytics/apm` — request latency (enable `APM_ENABLED=true`).
 - Container healthchecks are defined in Compose.
 

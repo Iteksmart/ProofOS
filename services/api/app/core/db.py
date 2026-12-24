@@ -54,6 +54,16 @@ def init_db() -> None:
         Base.metadata.create_all(bind=engine)
         return
 
+    actual, expected = schema_revisions()
+    if actual != expected:
+        raise RuntimeError(
+            f"Database schema revision {actual or 'unversioned'} does not match application head {expected}; "
+            "run `python -m alembic upgrade head` before starting ProofOS."
+        )
+
+
+def schema_revisions() -> tuple[str | None, str | None]:
+    """The database's schema revision, and the one this code needs."""
     from alembic.config import Config
     from alembic.runtime.migration import MigrationContext
     from alembic.script import ScriptDirectory
@@ -63,11 +73,7 @@ def init_db() -> None:
     expected = scripts.get_current_head()
     with engine.connect() as connection:
         actual = MigrationContext.configure(connection).get_current_revision()
-    if actual != expected:
-        raise RuntimeError(
-            f"Database schema revision {actual or 'unversioned'} does not match application head {expected}; "
-            "run `python -m alembic upgrade head` before starting ProofOS."
-        )
+    return actual, expected
 
 
 def check_db() -> bool:

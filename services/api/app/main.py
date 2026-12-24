@@ -30,6 +30,7 @@ from app.api import defence as defence_api
 from app.api import investigations
 from app.api import plans as plans_api
 from app.api import connectors
+from app.services import metrics
 from app.services import plans as plans_svc
 from app.api import access, dashboards, software, fleet, recovery, telemetry, topology
 from app.api import billing, customers, home, patching, thresholds
@@ -91,7 +92,9 @@ async def _status_sync_loop() -> None:
 
             await asyncio.to_thread(sweep)  # never on the event loop: it walks every device
             needs_cmdb_backfill = False
+            metrics.job_ran("status_sync")
         except Exception as e:  # noqa: BLE001
+            metrics.job_failed("status_sync")
             log.warning("status sync error: %s", e)
 
 
@@ -110,7 +113,9 @@ async def _patch_policy_loop() -> None:
                     db.close()
 
             await asyncio.to_thread(policies)
+            metrics.job_ran("patch_policies")
         except Exception as e:  # noqa: BLE001
+            metrics.job_failed("patch_policies")
             log.warning("patch policy scheduler error: %s", e)
 
 
@@ -132,7 +137,9 @@ async def _anchor_loop() -> None:
                 await asyncio.to_thread(anchor_now, db)
             finally:
                 db.close()
+            metrics.job_ran("proof_anchor")
         except Exception as e:  # noqa: BLE001 - an unreachable authority must not stop the API
+            metrics.job_failed("proof_anchor")
             log.warning("proof anchoring failed: %s", e)
 
 
@@ -158,7 +165,9 @@ async def _vulnerability_loop() -> None:
                 await asyncio.to_thread(queue_daily)
                 next_daily = time.monotonic() + hours * 3600
             await asyncio.to_thread(vulnerability_jobs.dispatch)
+            metrics.job_ran("vulnerabilities")
         except Exception as e:  # noqa: BLE001 - provider outages must not stop schedulers
+            metrics.job_failed("vulnerabilities")
             log.warning("vulnerability job scheduler failed: %s", e)
 
 
@@ -179,7 +188,9 @@ async def _security_monitor_loop() -> None:
             reviewed = await asyncio.to_thread(security_monitor.sweep, db)
             if reviewed:
                 log.info("security monitor reviewed %s workspace(s)", reviewed)
+            metrics.job_ran("security_monitor")
         except Exception as e:  # noqa: BLE001 - the monitor must keep running
+            metrics.job_failed("security_monitor")
             db.rollback()
             log.warning("security monitor sweep failed: %s", e)
         finally:
@@ -199,7 +210,9 @@ async def _slo_loop() -> None:
         try:
             for org_id in {o for (o,) in db.query(ServiceSlo.org_id).distinct().all()}:
                 await asyncio.to_thread(check, db, org_id)
+            metrics.job_ran("slos")
         except Exception as e:  # noqa: BLE001
+            metrics.job_failed("slos")
             db.rollback()
             log.warning("SLO evaluation failed: %s", e)
         finally:
@@ -255,8 +268,10 @@ async def _monitor_loop() -> None:
 
                 remote_support.close_stale(db)  # before retention: links whose time or approval ran out
                 retention.sweep(db)  # old terminal recordings, and signed records of access that expired
+                metrics.job_ran("sweeps")
             except Exception as exc:  # noqa: BLE001
                 db.rollback()
+                metrics.job_failed("sweeps")
                 log.warning("rollout sweep failed: %s", exc)
             for m in monitoring.due(db):
                 try:
@@ -271,7 +286,9 @@ async def _monitor_loop() -> None:
         await asyncio.sleep(15)
         try:
             await asyncio.to_thread(sweep)
+            metrics.job_ran("monitors")
         except Exception as e:  # noqa: BLE001
+            metrics.job_failed("monitors")
             log.warning("monitor scheduler error: %s", e)
 
 
@@ -295,7 +312,9 @@ async def _defence_loop() -> None:
         tick += 1
         try:
             await asyncio.to_thread(work, tick % 120 == 0)
+            metrics.job_ran("defence")
         except Exception as e:  # noqa: BLE001
+            metrics.job_failed("defence")
             log.warning("defence loop failed: %s", e)
 
 
@@ -329,12 +348,14 @@ async def lifespan(app: FastAPI):
     from app.services import push_bridge
 
     push_bridge.start()
+    metrics.start()
     broadcast = asyncio.create_task(_broadcast_loop())
     leader = asyncio.create_task(_scheduler_leader())
     log.info("ProofOS API ready env=%s db_ok=%s", settings.api_env, check_db())
     yield
     broadcast.cancel()
     leader.cancel()
+    await asyncio.to_thread(metrics.flush)
 
 
 from app.services.kill_switch import KillSwitchEngaged
@@ -352,8 +373,13 @@ app = FastAPI(
 class LogMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         start = time.perf_counter()
-        resp = await call_next(request)
+        try:
+            resp = await call_next(request)
+        except Exception:  # answered with a 500 further out
+            metrics.request_done(request.method, metrics.route_name(request.scope), 500, time.perf_counter() - start)
+            raise
         dur = (time.perf_counter() - start) * 1000
+        metrics.request_done(request.method, metrics.route_name(request.scope), resp.status_code, dur / 1000)
         log.info("%s %s -> %s (%.1fms)", request.method, request.url.path, resp.status_code, dur)
         if settings.apm_enabled:
             try:
@@ -424,6 +450,27 @@ def health():
         status_code=503,
         media_type="application/json",
     )
+
+
+@app.api_route("/ready", methods=["GET", "HEAD"])
+def ready():
+    """200 only when this process can do its whole job; 503 names what is missing."""
+    from fastapi.responses import JSONResponse
+
+    from app.services import readiness
+
+    checks = readiness.checks()
+    ok = all(checks.values())
+    return JSONResponse(status_code=200 if ok else 503, headers={"Cache-Control": "no-store"},
+                        content={"ok": ok, "status": "ready" if ok else "not_ready", "checks": {k: "ok" if v else "failed" for k, v in checks.items()}})
+
+
+@app.get("/metrics", dependencies=[Depends(automation_api.require_scope("health"))])
+def prometheus_metrics():
+    """Prometheus format. Needs an automation key with the "health" scope; the public website does not forward it."""
+    from fastapi.responses import PlainTextResponse
+
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/")

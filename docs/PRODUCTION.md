@@ -90,7 +90,7 @@ docker compose -f infra/docker-compose.yml -f infra/docker-compose.production.ym
   proof service uses the ledger table managed by the API migrations and will fail
   startup if it is missing.
 - The web image is a multi-stage build. Nginx serves static assets and proxies
-  `/v1/*`, `/v1/ws/*`, and `/health` to the API. Keep `VITE_API_URL` empty so
+  `/v1/*`, `/v1/ws/*`, `/health`, and `/ready` to the API. Keep `VITE_API_URL` empty so
   browser requests and WebSockets stay same-origin; this avoids baking a
   developer's `localhost` address into a public build.
 - Configure the outer TLS proxy to route the full host to web port 5280 (PROOFOS_WEB_PORT), permit
@@ -100,7 +100,28 @@ docker compose -f infra/docker-compose.yml -f infra/docker-compose.production.ym
   Compose subnet/IP together if it conflicts with your network.
 - Containers run as a non-root user with `HEALTHCHECK`s.
 
-The web proxy exposes the database-aware API health at `https://proofos.example.com/health`.
+The web proxy exposes the database-aware API health at `https://proofos.example.com/health`, and
+`https://proofos.example.com/ready`, which also fails when the schema version is wrong or Redis is away.
+Addresses the site does not have return 404: plain JSON under `/api`, `/v2` and similar, a short page elsewhere.
+A new page that the app itself serves must be added to the list in `apps/web/nginx.conf`
+(`python scripts/web_routes_check.py` checks every address against the real image).
+
+### Metrics
+
+`GET /metrics` on the API port gives request counts and times by route, dependency state, computers by status, unfinished
+script runs, unacknowledged alerts, and when each background job last ran. Totals cover all API processes. The web proxy
+answers 404 for it on purpose, so scrape the API directly. It needs an automation key with the `health` scope: put
+`prometheus|health|<SHA-256 of a long random token>` in `PROOFOS_AUTOMATION_KEYS`, and the token itself in Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: proofos
+    authorization: { credentials_file: /etc/prometheus/proofos.token }
+    static_configs: [{ targets: ["127.0.0.1:8000"] }]
+```
+
+Worth an alert: `proofos_dependency_up == 0`; `rate(proofos_http_requests_total{status=~"5.."}[5m]) > 0`; and
+`time() - proofos_background_job_last_run_timestamp_seconds{job="monitors"} > 300`.
 The API sets `Strict-Transport-Security` only when `ENV=production`. MeshCentral's
 web and agent ports are loopback-bound by default; publish the agent port only on
 the protected interface required by your fleet and firewall it to expected agent traffic.

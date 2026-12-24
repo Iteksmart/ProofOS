@@ -1,0 +1,6 @@
+# How to report a security problem in ProofOS. Please do not test against other people's workspaces.
+Contact: mailto:iteksmart@gmail.com
+Expires: 2027-12-01T00:00:00Z
+Preferred-Languages: en
+Canonical: https://proofos.itechsmart.dev/.well-known/security.txt
+Policy: https://github.com/Iteksmart/ProofOS/blob/main/SECURITY.md
