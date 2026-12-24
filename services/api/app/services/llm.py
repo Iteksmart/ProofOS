@@ -79,6 +79,24 @@ class OpenAICompatClient:
         if self._no_stand_in() and self.last_backend != "nvidia":
             raise AiUnavailable("Nemotron did not answer, and other models are not allowed to see workspace data")
 
+    def _bridge_options(self) -> dict:
+        """What only the bridge understands. The deadline makes it stop just before this client gives up, so it never
+        holds a slot for an answer nobody reads, and its reason for failing still arrives."""
+        if self.provider != "bridge":
+            return {}
+        return {"deadline_seconds": max(self.timeout - 5, 5), **({"no_fallback": True} if self._no_stand_in() else {})}
+
+    def _raise_for_status(self, r: httpx.Response) -> None:
+        """The bridge says why it refused (busy, too long, NVIDIA down); pass that on instead of a bare status code."""
+        if self.provider == "bridge" and r.status_code >= 400:
+            r.read()
+            try:
+                reason = str(r.json()["error"]["message"])[:300]
+            except (ValueError, KeyError, TypeError):
+                reason = f"the AI bridge returned HTTP {r.status_code}"
+            raise AiUnavailable(reason)
+        r.raise_for_status()
+
     def _headers(self) -> dict:
         h = {"Content-Type": "application/json"}
         if self.api_key:
@@ -95,11 +113,10 @@ class OpenAICompatClient:
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens
-        if self._no_stand_in():
-            payload["no_fallback"] = True
+        payload.update(self._bridge_options())
         with httpx.Client(transport=self._transport, timeout=self.timeout) as client:
             r = client.post(f"{self.base_url}/chat/completions", headers=self._headers(), json=payload)
-            r.raise_for_status()
+            self._raise_for_status(r)
             data = r.json()
         self._check_backend(data)
         return data["choices"][0]["message"]["content"].strip()
@@ -114,11 +131,10 @@ class OpenAICompatClient:
         }
         if max_tokens:
             payload["max_tokens"] = max_tokens
-        if self._no_stand_in():
-            payload["no_fallback"] = True
+        payload.update(self._bridge_options())
         with httpx.Client(transport=self._transport, timeout=self.timeout) as client:
             with client.stream("POST", f"{self.base_url}/chat/completions", headers=self._headers(), json=payload) as r:
-                r.raise_for_status()
+                self._raise_for_status(r)
                 if "text/event-stream" not in r.headers.get("content-type", ""):
                     # The gateway ignored "stream": answer arrives whole.
                     data = _json.loads(r.read())

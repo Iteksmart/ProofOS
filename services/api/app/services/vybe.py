@@ -427,7 +427,7 @@ def transform_script(text: str, mode: str, to_os: str, org_id: int | None = None
         "review": "Review this script like a senior engineer: bugs, edge cases, security problems, missing error handling, and idempotency. "
                   "List findings by severity, then give a corrected version in ONE fenced code block.",
     }[mode]
-    out = client.chat([{"role": "user", "content": f"{ask_for}\n\n----\n{text[:40000]}\n----\nStart your reply with FINAL ANSWER:"}], max_tokens=3000)
+    out = client.chat([{"role": "user", "content": f"{ask_for}\n\n----\n{text}\n----\nStart your reply with FINAL ANSWER:"}], max_tokens=3000)
     body = final_text(out) or out
     m = re.search(r"```[a-zA-Z0-9]*\n(.*?)```", body, re.S)
     code = m.group(1).strip() if m else ""

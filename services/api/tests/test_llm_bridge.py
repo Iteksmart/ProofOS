@@ -64,6 +64,40 @@ def test_stand_ins_can_be_allowed_and_are_then_labelled_truthfully(monkeypatch):
     assert ident["engine"] == "bridge-fallback-ollama" and "not Nemotron" in ident["model"]
 
 
+def test_the_bridge_is_told_how_long_we_will_wait():
+    import json
+
+    sent = {}
+
+    def handler(req: httpx.Request):
+        sent.update(json.loads(req.content))
+        return httpx.Response(200, json=_reply("nvidia"))
+    c = _client(handler)
+    c.chat([{"role": "user", "content": "hi"}])
+    assert sent["deadline_seconds"] == c.timeout - 5
+
+
+@pytest.mark.parametrize("status,body,reason", [
+    (413, {"error": {"message": "the request is 300,000 characters; the limit is 200,000. Nothing was sent."}}, "the limit is 200,000"),
+    (503, {"error": {"message": "the AI is busy with other requests; try again shortly", "code": "busy"}}, "busy"),
+    (502, None, "HTTP 502")])
+def test_the_reason_the_bridge_gives_is_passed_on(status, body, reason):
+    c = _client(lambda r: httpx.Response(status, json=body) if body else httpx.Response(status, text="bad gateway"))
+    with pytest.raises(AiUnavailable, match=reason):
+        c.chat([{"role": "user", "content": "hi"}])
+    with pytest.raises(AiUnavailable, match=reason):
+        list(c.chat_stream([{"role": "user", "content": "hi"}]))
+
+
+def test_a_long_script_reaches_the_model_whole(monkeypatch):
+    from app.services import vybe
+
+    seen = []
+    monkeypatch.setattr(llm, "get_llm_client", lambda org_id=None: _client(lambda r: (seen.append(r.content.decode()), httpx.Response(200, json=_reply("nvidia")))[1]))
+    vybe.transform_script("#" * 45000 + "LAST-LINE", "explain", "linux")
+    assert "LAST-LINE" in seen[0]
+
+
 def test_other_providers_are_not_sent_the_flag():
     import json
 
@@ -73,7 +107,7 @@ def test_other_providers_are_not_sent_the_flag():
         seen.update(json.loads(req.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": "x"}}]})
     OpenAICompatClient(base_url="http://x/v1", api_key="k", model="m", provider="openai", transport=httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])
-    assert "no_fallback" not in seen
+    assert "no_fallback" not in seen and "deadline_seconds" not in seen
 
 
 def test_other_providers_unchanged():

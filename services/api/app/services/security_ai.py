@@ -162,7 +162,7 @@ def assess(db: Session, org_id: int, device_id: int | None = None, facts: dict |
     if client is not None:
         for attempt in range(2):  # one retry: the model or the bridge occasionally fails once
             try:
-                text = client.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(facts, default=str)[:60000]}], max_tokens=6000)
+                text = client.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": json.dumps(facts, default=str)}], max_tokens=6000)
                 result = _clean(_last_json(text or ""), facts)
                 ident = client.identity()
                 engine, model = ident.get("engine"), ident.get("model")

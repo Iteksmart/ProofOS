@@ -77,3 +77,7 @@ With `AI_PROVIDER=bridge`, every request carries `"no_fallback": true`. The brid
 not answer it returns 503, and ProofOS uses its rule-based answer or says the AI is unavailable. ProofOS also refuses an
 answer that names any other backend. `AI_BRIDGE_ALLOW_FALLBACK=1` switches this off, which lets other companies' free
 models receive prompts that can contain client data.
+
+The bridge answers four requests at a time, keeps system instructions separate from user text, and reports NVIDIA's own
+token counts (totals on its `/health`). It never shortens a prompt for NVIDIA: over 200,000 characters it returns 413 and
+sends nothing. ProofOS shows the reason the bridge gives, and tells it when to give up (`deadline_seconds`).
