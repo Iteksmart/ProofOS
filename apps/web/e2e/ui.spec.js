@@ -247,3 +247,42 @@ test("VMs + patches + onboarding + consulting + audit", async ({ page }) => {
   await expect(page.getByText(/score|findings/i)).toBeVisible({ timeout: 15000 });
   expect(errors).toEqual([]);
 });
+
+test("a screen that cannot be downloaded says so and can be tried again", async ({ page, context }) => {
+  await context.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));  // no fetching ahead
+  await bootstrap(page);
+  const asked = [];
+  page.on("request", (r) => { if (/\/assets\/.*\.js/.test(r.url())) asked.push(r.url()); });
+  await page.route(/\/assets\/Agents-.*\.js/, (route) => route.abort());
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await expect(page.getByText("This part of ProofOS did not load")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Devices", exact: true })).toBeVisible();  // the rest keeps working
+  await page.unroute(/\/assets\/Agents-.*\.js/);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("This part of ProofOS did not load")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /agent/i }).first()).toBeVisible();
+  expect(asked.some((u) => u.includes("/Power-"))).toBe(false);  // screens nobody opened are not fetched on this connection
+});
+
+test("other screens are fetched in the background, so they still open with the files gone", async ({ page }) => {
+  const errors = trackErrors(page);
+  const fetched = page.waitForResponse(/\/assets\/Playbooks-.*\.js/);  // near the end of the list
+  await bootstrap(page);
+  await fetched;
+  await page.waitForLoadState("networkidle");
+  await page.route(/\/assets\/.*\.js/, (route) => route.fulfill({ status: 404, body: "" }));  // what a new release does
+  for (const [name, heading] of [["Agents", /agent/i], ["Tickets", /ticket/i]]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
+  }
+  await expect(page.getByText("This part of ProofOS did not load")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("the client portal and public pages do not download the console", async ({ page }) => {
+  const asked = [];
+  page.on("request", (r) => { if (/\/assets\/.*\.js/.test(r.url())) asked.push(r.url()); });
+  for (const path of ["/portal", "/verify/none", "/help", "/report"]) { await page.goto(path); await page.waitForLoadState("networkidle"); }
+  expect(asked.some((u) => /\/assets\/VerifyPage-/.test(u))).toBe(true);
+  expect(asked.some((u) => /\/assets\/App-/.test(u))).toBe(false);
+});

@@ -43,7 +43,8 @@ export default defineConfig({
       timeout: 90000,
     },
     {
-      command: `npm run dev -- --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
+      // The built files, as released: screens are separate downloads there, which the development server does not show.
+      command: `npm run build -- --outDir dist-e2e --emptyOutDir && npm run preview -- --outDir dist-e2e --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
       url: process.env.PROOFOS_E2E_WEB_URL,
       env: {
         ...process.env,

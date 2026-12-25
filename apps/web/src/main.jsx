@@ -1,12 +1,16 @@
-import ReportView from "./ReportView";
 import UpdateNotice from "./UpdateNotice.jsx";
-import VerifyPage from "./VerifyPage.jsx";
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
-import { PortalApp } from "./Assurance";
-import HelpPage from "./HelpPage.jsx";
+import { page } from "./loadPage.jsx";
 import "./index.css";
+
+// Someone opening a report, a proof link or the client portal downloads only that page, not the whole console.
+const only = { background: false };
+const App = page(() => import("./App"), "default", only);
+const PortalApp = page(() => import("./Assurance"), "PortalApp", only);
+const HelpPage = page(() => import("./HelpPage.jsx"), "default", only);
+const ReportView = page(() => import("./ReportView"), "default", only);
+const VerifyPage = page(() => import("./VerifyPage.jsx"), "default", only);
 
 class ErrorBoundary extends React.Component {
   constructor(props) {

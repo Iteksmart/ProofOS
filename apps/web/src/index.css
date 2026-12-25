@@ -438,6 +438,9 @@ main > * { animation: fade-in 0.22s ease both; }
 .ops-empty p { color: var(--tx-dim); font-size: 12px; max-width: 560px; line-height: 1.8; margin: 8px auto 0; }
 .ops-note { background: var(--acc-soft); border: 1px solid var(--acc-line); color: var(--tx-strong); border-radius: 10px; padding: 14px 18px; font-size: 12px; line-height: 1.7; }
 .ops-muted { font-size: 11px; color: var(--tx-dim); line-height: 1.7; }
+/* Shown only when a screen takes long enough to notice. */
+.part-loading { padding: 24px; animation: part-loading 0s .4s both; }
+@keyframes part-loading { from { visibility: hidden; } to { visibility: visible; } }
 .ops-section-title { font-size: 14px; font-weight: 600; color: var(--w); margin-bottom: 10px; }
 .ops-section-stack { display: grid; gap: 22px; }
 .ops-inline-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--tx-dim); }
