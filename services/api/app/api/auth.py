@@ -41,7 +41,7 @@ from app.schemas.schemas import (
 )
 
 settings = get_settings()
-from app.services import people, saml, totp, vault
+from app.services import passkeys, people, saml, totp, vault
 
 TURNED_OFF = "This account is turned off. Ask your administrator."
 
@@ -510,7 +510,7 @@ def mfa_disable(payload: MfaEnableIn, db: Session = Depends(get_db), user=Depend
 
 @router.post("/users/{user_id}/mfa-reset")
 def mfa_reset(user_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """For a lost phone: an administrator turns a colleague's second factor off so they can set it up again."""
+    """For a lost phone: an administrator turns a colleague's second factor off and removes their passkeys, so they can set both up again."""
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="admin only")
     target = db.query(User).filter(User.id == user_id, User.org_id == user.org_id, User.removed_at.is_(None)).first()
@@ -518,5 +518,8 @@ def mfa_reset(user_id: int, db: Session = Depends(get_db), user=Depends(get_curr
         raise HTTPException(status_code=404, detail="user not found")
     if target.id == user.id:
         raise HTTPException(status_code=400, detail="turn your own off with your password and a code")
+    removed = passkeys.remove_all(db, target.id)
     _clear_mfa(db, target, user, "reset by an administrator")
-    return {"enabled": False}
+    if removed:
+        emit(db, "auth.passkey.removed", {"user_id": target.id, "count": removed}, actor_of(user), {"org_id": target.org_id}, {"reason": "reset by an administrator"})
+    return {"enabled": False, "notes": [f"{removed} passkey(s) removed."] if removed else []}

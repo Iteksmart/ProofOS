@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 // 5184 and 5390 fell inside Windows reserved port ranges; override with PROOFOS_E2E_WEB_PORT if 15390 is taken.
 const WEB_PORT = process.env.PROOFOS_E2E_WEB_PORT || "15390";
 process.env.PROOFOS_E2E_WEB_URL = `http://127.0.0.1:${WEB_PORT}`;
+const APP_URL = `http://localhost:${WEB_PORT}`; // the same server by name: browsers refuse passkeys on a bare IP address
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({
@@ -17,7 +18,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
     reducedMotion: "reduce",
     // Tests reach every view from the sidebar, so show all tools (users start with the everyday set).
-    storageState: { cookies: [], origins: [{ origin: process.env.PROOFOS_E2E_WEB_URL, localStorage: [{ name: "proofos_nav_all", value: "1" }] }] },
+    storageState: { cookies: [], origins: [process.env.PROOFOS_E2E_WEB_URL, APP_URL].map((origin) => ({ origin, localStorage: [{ name: "proofos_nav_all", value: "1" }] })) },
   },
   webServer: [
     {
@@ -33,7 +34,7 @@ export default defineConfig({
         PROOF_SIGNING_SEED_HEX: "00".repeat(32),
         ENV: "development",
         ALLOW_BOOTSTRAP: "true",
-        WEB_URL: process.env.PROOFOS_E2E_WEB_URL, // sign-in at a provider returns here
+        WEB_URL: APP_URL, // sign-in at a provider returns here, and passkeys belong to it
         PROOFOS_PLATFORM_ADMINS: "plans-operator@e2e-test.dev",
         GOOGLE_CLIENT_ID: "",
         GOOGLE_CLIENT_SECRET: "",

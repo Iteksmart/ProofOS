@@ -48,7 +48,7 @@ export default function People({ api, claims, users, roleHelp, load }) {
                   {byProvider ? null : off
                     ? <button type="button" className="ops-link" disabled={wait} onClick={() => run(u, "", "/activate", "POST", `${u.email} can sign in again.`)}>Turn on</button>
                     : <>
-                      <button type="button" className="ops-link" disabled={wait} onClick={() => run(u, `Turn off multi-factor sign-in for ${u.email}? Do this only if they lost their authenticator.`, "/mfa-reset", "POST", "Multi-factor sign-in reset.")}>Reset MFA</button>
+                      <button type="button" className="ops-link" disabled={wait} onClick={() => run(u, `Turn off multi-factor sign-in for ${u.email} and remove their passkeys? Do this if they lost a device. They sign in with their password and set both up again.`, "/mfa-reset", "POST", "Multi-factor sign-in reset.")}>Reset MFA and passkeys</button>
                       <button type="button" className="ops-link" disabled={wait} onClick={() => run(u, `Sign ${u.email} out on every device? Open remote sessions and temporary access end too. They can sign in again.`, "/end-sessions", "POST", `${u.email} is signed out everywhere.`)}>Sign out everywhere</button>
                       <button type="button" className="ops-link" disabled={wait} onClick={() => run(u, `Turn off ${u.email}? They are signed out now and cannot sign in until you turn them back on. Their on-call shifts and alerts end.`, "/deactivate", "POST", `${u.email} is turned off.`)}>Turn off</button>
                     </>}

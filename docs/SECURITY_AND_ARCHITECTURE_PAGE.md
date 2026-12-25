@@ -26,7 +26,7 @@ that records have not been altered since they were signed. It is not an independ
 ## Protecting your account and data
 
 - Passwords are stored as bcrypt hashes. You can add an authenticator-app code to password sign-in, and require it
-  for your whole workspace. Single sign-on is
+  for your whole workspace. You can also sign in with a passkey, which a fake sign-in page cannot use. Single sign-on is
   available on plans that include it.
 - Stored secrets are encrypted at rest.
 - Each workspace's data is separated, and that separation is tested automatically.

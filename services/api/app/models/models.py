@@ -78,6 +78,32 @@ class User(Base):
     role_from_groups: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
+class Passkey(Base):
+    """A public key a person signs in with. See services/passkeys.py."""
+
+    __tablename__ = "passkeys"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    credential_id: Mapped[str] = mapped_column(String(1400), unique=True, index=True)  # base64url, like the next two
+    user_handle: Mapped[str] = mapped_column(String(64))
+    public_key: Mapped[str] = mapped_column(Text)  # SubjectPublicKeyInfo
+    algorithm: Mapped[int] = mapped_column(Integer)
+    sign_count: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    name: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    synced: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # kept in an Apple, Google or password-manager account
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PasskeyChallenge(Base):
+    """A random value waiting to be signed, for a few minutes and once. Only its hash is kept."""
+
+    __tablename__ = "passkey_challenges"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # who is adding a passkey; empty for a sign-in
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
 class ScimConnection(Base):
     """A workspace's identity provider (Entra ID, Okta, ...) that adds and turns off people."""
 

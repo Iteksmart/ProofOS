@@ -17,7 +17,7 @@ Legend: ✅ product control with evidence · 🟡 partly in place · ⬜ company
 | CC3 Risk assessment | Annual risk assessment, fraud risk, change in risks | 🟡 | `docs/EXECUTION_TRACKER.md` gap assessment | Formal yearly risk register with owners (company) |
 | CC4 Monitoring of controls | Controls reviewed and tested; deficiencies tracked | 🟡 | 13 release gates, `scripts/ci-reports/*.json`; proof chain verification | Quarterly control review on a calendar (company) |
 | CC5 Control activities | Policies turned into procedures | 🟡 | Runbooks in `docs/PRODUCTION.md`, `docs/SETUP.md` | Procedures for access review, onboarding/offboarding (company) |
-| CC6.1 Logical access | Unique accounts, least privilege, MFA | 🟡 | Roles (admin, manager, engineer, auditor, viewer); SSO (SAML, Google) | Enforce MFA through the identity provider; no built-in TOTP yet (product) |
+| CC6.1 Logical access | Unique accounts, least privilege, MFA | 🟡 | Roles (admin, manager, engineer, auditor, viewer); SSO (SAML per workspace, Google); authenticator codes that an administrator can require; passkeys | Turn the requirement on for your own workspace |
 | CC6.2–6.3 Provisioning and removal | Joiners/leavers handled; periodic access review | 🟡 | Users and roles API; every change is a proof record | Quarterly access review export (product) and procedure (company) |
 | CC6.6 Boundary protection | Network controls, encryption in transit | ✅ | Internal Docker networks; loopback-only ports; HSTS and CSP in production; firewall lockdown script | — |
 | CC6.7 Data in transit and at rest | TLS; encrypted backups | ✅ | TLS proxy in production; encrypted base backups and WAL to B2 with retention lock | Encrypt the PostgreSQL and ClickHouse volumes on the production host (company) |

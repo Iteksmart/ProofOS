@@ -29,6 +29,7 @@ from app.api import power as power_api
 from app.api import defence as defence_api
 from app.api import investigations
 from app.api import plans as plans_api
+from app.api import passkeys as passkeys_api
 from app.api import scim as scim_api
 from app.api import connectors
 from app.services import metrics
@@ -564,6 +565,7 @@ async def ws_events(ws: WebSocket):
 
 
 app.include_router(auth.router, prefix="/v1/auth", tags=["auth"])
+app.include_router(passkeys_api.router, prefix="/v1/auth/passkeys", tags=["auth"])
 app.include_router(proof.router, prefix="/v1/proof", tags=["proof"])
 app.include_router(migrate.router, prefix="/v1/migrate", tags=["migrate"])
 app.include_router(m365_api.router, prefix="/v1/m365", tags=["m365"])

@@ -3,10 +3,11 @@ import { inflateRawSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { test, expect } from "@playwright/test";
 
+const APP = process.env.PROOFOS_E2E_WEB_URL.replace("127.0.0.1", "localhost"); // the WEB_URL of the test server
 const API_DIR = fileURLToPath(new URL("../../../services/api", import.meta.url));
 const idp = (command, input) => execFileSync("python", ["tests/saml_idp.py", command], { cwd: API_DIR, input: input ? JSON.stringify(input) : undefined }).toString();
 
-test("an admin connects a provider, tests it, requires it, and a colleague signs in with it", async ({ page, baseURL }) => {
+test("an admin connects a provider, tests it, requires it, and a colleague signs in with it", async ({ page }) => {
   const tag = `${Date.now()}`;
   const admin = `sso-admin-${tag}@e2e-test.dev`;
   const colleague = `sso-pat-${tag}@e2e-test.dev`;
@@ -33,7 +34,7 @@ test("an admin connects a provider, tests it, requires it, and a colleague signs
     await route.fulfill({ contentType: "text/html", body: `<form method="post" action="${here.acs_url}"><input name="SAMLResponse" value="${reply}"><input name="RelayState" value="proofos"></form><script>document.forms[0].submit()</script>` });
   });
 
-  await page.goto("/app");
+  await page.goto(`${APP}/app`);
   await page.getByLabel("Email", { exact: true }).fill(admin);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -41,7 +42,7 @@ test("an admin connects a provider, tests it, requires it, and a colleague signs
   const card = page.getByRole("region", { name: "Single sign-on" });
   await card.getByRole("button", { name: "Set up single sign-on" }).click();
   here = { acs_url: await card.getByLabel(/^Reply URL/).inputValue(), entity_id: await card.getByLabel(/^Identifier/).inputValue() };
-  expect(here.acs_url).toContain(`${baseURL}/v1/sso/saml/`);
+  expect(here.acs_url).toContain(`${APP}/v1/sso/saml/`);
   await card.getByLabel("Or paste the metadata XML").fill("not metadata");
   await card.getByRole("button", { name: "Save provider" }).click();
   await expect(card.getByRole("alert")).toContainText("The provider was not saved");

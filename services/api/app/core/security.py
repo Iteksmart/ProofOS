@@ -99,7 +99,7 @@ def _bearer_token(request: Request) -> str | None:
 # simulations that change nothing, asking for access, and the two actions that check a scoped access grant themselves.
 READ_ONLY_ROLES = {"viewer", "auditor"}
 _READ_ONLY_MAY = re.compile(
-    r"^/v1/(auth/password|auth/mfa/(setup|enable|disable)|push/.+|access|vybe/ask(/stream)?|automations/simulate|continuum/what-if|audits/run|devices/\d+/command|secrets/\d+/reveal)$")
+    r"^/v1/(auth/password|auth/mfa/(setup|enable|disable)|auth/passkeys(/.+)?|push/.+|access|vybe/ask(/stream)?|automations/simulate|continuum/what-if|audits/run|devices/\d+/command|secrets/\d+/reveal)$")
 
 
 def _refuse_read_only(user, request: Request) -> None:

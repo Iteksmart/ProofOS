@@ -412,6 +412,12 @@ addresses to the provider, save the provider's metadata, test the sign-in, then 
 
 Full steps: `docs/SINGLE_SIGN_ON.md`.
 
+### 10.3 Passkeys
+
+Nothing to install. Passkeys are tied to the host name in `WEB_URL`, which must be https with a name, not an IP address
+(`http://localhost` works for development). **Changing that host name makes every existing passkey stop working**; people
+sign in another way and add new ones.
+
 ---
 
 ## 11. Remote Control & Virtualization

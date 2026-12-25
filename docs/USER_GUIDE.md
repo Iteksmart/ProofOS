@@ -407,6 +407,20 @@ name. **Requiring it:** once it is on for your own account, an
 administrator can tick **Require it for everyone**. Anyone signing in with a password then has to set it up before they can
 do anything else, including in sessions that are already open. This also affects scripts that sign in with a password.
 
+### 3.18i-1 Passkeys
+
+A passkey lets you sign in with your fingerprint, face, device PIN or a security key instead of a password. Open **Admin**,
+find **Passkeys** and choose **Add a passkey**. If you signed in with a password you enter it once more, then your device
+asks for its usual check. Next time choose **Continue with a passkey**; you do not type your email.
+
+- It works only on the real ProofOS address, so a fake sign-in page cannot use it.
+- It counts as multi-factor sign-in: no code is asked for, also where the workspace requires one.
+- ProofOS stores a public key. Your fingerprint or face never leaves your device.
+- Your other ways to sign in keep working. You can have up to 10 passkeys; add one on a second device in case you lose the first.
+- **Lost a device?** Remove its passkey from the same card. An administrator can do it for a colleague with **Reset MFA and
+  passkeys**.
+- Where the workspace requires single sign-on, passkeys are only for administrators.
+
 ### 3.18j Importing ticket history
 
 On the import page, choose a ticket CSV exported from ConnectWise, Autotask, NinjaOne or another help desk, press **Check

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.proof import emit
 from app.core.security import hash_password
 from app.models.models import AccessGrant, OnCallShift, Org, PushDevice, RemoteSession, ScimGroupMember, Ticket, User, WebPushSubscription
+from app.services import passkeys
 
 log = logging.getLogger("proofos.people")
 REMOVED_DOMAIN = "removed.invalid"  # .invalid can never receive mail (RFC 2606)
@@ -118,6 +119,7 @@ def remove(db: Session, target: User, who: dict, by: str) -> list[str]:
         notes.append(f"{len(tickets)} open ticket(s) are now unassigned.")
     if target.scim_state in ("active", "off"):
         notes.append("Remove them at your identity provider too, or it may add them again.")
+    passkeys.remove_all(db, target.id)
     db.query(ScimGroupMember).filter(ScimGroupMember.user_id == target.id).delete(synchronize_session=False)
     target.scim_state = target.scim_external_id = target.display_name = target.given_name = target.family_name = ""
     target.role_from_groups = False
