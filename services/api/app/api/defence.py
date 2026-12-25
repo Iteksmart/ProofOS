@@ -5,6 +5,7 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -31,7 +32,11 @@ def policy_for(db: Session, org_id: int) -> SecurityPolicy:
     if p is None:
         p = SecurityPolicy(org_id=org_id, enabled=True, detail=False, logins=True, auto_response=False, watch_paths="[]")
         db.add(p)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:  # the page asks twice at once; the other request was first
+            db.rollback()
+            p = db.get(SecurityPolicy, org_id)
     return p
 
 

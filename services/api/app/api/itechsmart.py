@@ -54,7 +54,7 @@ def seal(body: dict, db: Session = Depends(get_db), user=Depends(require_role("a
     rec = db.query(ProofRecord).filter(ProofRecord.id == rid).first()
     if not rec:
         raise HTTPException(status_code=404, detail="ProofOS receipt not found")
-    if rec.org_id is not None and rec.org_id != user.org_id:
+    if rec.org_id != user.org_id:
         raise HTTPException(status_code=403, detail="receipt not in your org")
 
     # Plus only accepts categories prefixed article12_ / tenant_; scope by ProofOS org.
@@ -65,7 +65,7 @@ def seal(body: dict, db: Session = Depends(get_db), user=Depends(require_role("a
             "subject": str(rec.what)[:1900],
             "action": "seal",
             "outcome": "ok",
-            "tenant_id": str(rec.org_id if rec.org_id is not None else user.org_id),
+            "tenant_id": str(rec.org_id),
             "details": {"proofos_receipt_id": rec.id, "digest": rec.payload_digest},
         }
     )

@@ -100,8 +100,8 @@ def test_inventory_agent_auth_and_tenant_isolation(auth_client):
     assert client.get(f"/v1/devices/inventory?org_id={org_id}").json()[0]["software_count"] == 1
     other = client.post("/v1/auth/bootstrap", json={"name": "Other inventory org"}).json()
     client.headers["Authorization"] = f"Bearer {other['access_token']}"
-    assert client.get(endpoint).status_code == 403
-    assert client.delete(f"/v1/devices/{device['id']}").status_code == 403
+    assert client.get(endpoint).status_code in (403, 404)
+    assert client.delete(f"/v1/devices/{device['id']}").status_code in (403, 404)
     assert client.get(f"/v1/devices/inventory?org_id={other['org']['id']}").json() == []
 
 
@@ -165,7 +165,7 @@ def test_search_software_and_device_activity_are_scoped(auth_client):
     other = client.post("/v1/auth/bootstrap", json={"name": "Other search tenant"}).json()
     client.headers["Authorization"] = f"Bearer {other['access_token']}"
     assert client.get("/v1/search?q=searchable").json() == []
-    assert client.get(f"/v1/devices/{device['id']}/activity").status_code == 403
+    assert client.get(f"/v1/devices/{device['id']}/activity").status_code in (403, 404)
 
 
 def test_patch_status_waits_for_agent_result(auth_client):
@@ -456,7 +456,7 @@ def test_proof_org_scoped(auth_client):
     assert rid_b not in [p["id"] for p in r.json()]
 
     r = client.get(f"/v1/proof/verify/{rid_b}")
-    assert r.status_code == 403, r.text
+    assert r.status_code in (403, 404), r.text
     r = client.get("/v1/proof/chain")
     assert r.status_code == 200, r.text
     assert r.json()["chain_ok"] is True
@@ -684,9 +684,9 @@ def test_tenant_admin_cannot_access_other_org(auth_client):
         headers={"Authorization": f"Bearer {other_token}"},
     )
     assert created.status_code == 201
-    assert client.get(f"/v1/auth/orgs/{other_org}").status_code == 403
+    assert client.get(f"/v1/auth/orgs/{other_org}").status_code in (403, 404)
     assert client.get(f"/v1/devices?org_id={other_org}").status_code == 403
-    assert client.get(f"/v1/devices/{created.json()['id']}").status_code == 403
+    assert client.get(f"/v1/devices/{created.json()['id']}").status_code in (403, 404)
 
 def test_compliance_export(auth_client):
     client, org_id, _ = auth_client

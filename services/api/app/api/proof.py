@@ -14,6 +14,7 @@ from app.core.csv_utils import safe_cell
 from app.core.db import get_db
 from app.core.proof import decode_canonical, emit, verify, verify_chain
 from app.core.security import actor_of, get_current_user
+from app.core.workspace import whole_platform
 from app.models.models import ProofRecord
 from app.schemas.schemas import ProofEmitIn, ProofOut, ProofVerifyOut
 
@@ -67,7 +68,8 @@ def count_proofs(db: Session = Depends(get_db), user=Depends(get_current_user)):
 def chain(db: Session = Depends(get_db), user=Depends(get_current_user)):
     # The embedded ledger is one global chain. Verify the latest 500 links using
     # all records, then return only counts and broken IDs belonging to this tenant.
-    recs = list(reversed(db.query(ProofRecord).order_by(ProofRecord.created_at.desc()).limit(500).all()))
+    with whole_platform(db):
+        recs = list(reversed(db.query(ProofRecord).order_by(ProofRecord.created_at.desc()).limit(500).all()))
     result = verify_chain(recs)
     own_ids = {rec.id for rec in recs if rec.org_id == user.org_id}
     broken_own = [rid for rid in result["broken_ids"] if rid in own_ids]
@@ -82,7 +84,7 @@ def verify_proof(rid: str, db: Session = Depends(get_db), user=Depends(get_curre
     rec = db.query(ProofRecord).filter(ProofRecord.id == rid).first()
     if not rec:
         raise HTTPException(status_code=404, detail="receipt not found")
-    if rec.org_id is not None and rec.org_id != user.org_id:
+    if rec.org_id != user.org_id:
         raise HTTPException(status_code=403, detail="receipt not in your org")
     return verify(rec)
 
@@ -179,14 +181,15 @@ def compliance_report(db: Session = Depends(get_db), user=Depends(get_current_us
     # reported count after the link check. Stream just the global linkage columns.
     recs = db.query(ProofRecord).filter(ProofRecord.org_id == user.org_id).all()
     own_ids = {r.id for r in recs}
-    ledger = (db.query(ProofRecord.id, ProofRecord.prev_hash, ProofRecord.payload_digest)
-              .order_by(ProofRecord.created_at.asc(), ProofRecord.id.asc()).yield_per(500))
-    previous_digest = "0" * 64
-    broken_own = []
-    for receipt in ledger:
-        if receipt.prev_hash != previous_digest and receipt.id in own_ids:
-            broken_own.append(receipt.id)
-        previous_digest = receipt.payload_digest
+    with whole_platform(db):
+        ledger = (db.query(ProofRecord.id, ProofRecord.prev_hash, ProofRecord.payload_digest)
+                  .order_by(ProofRecord.created_at.asc(), ProofRecord.id.asc()).yield_per(500))
+        previous_digest = "0" * 64
+        broken_own = []
+        for receipt in ledger:
+            if receipt.prev_hash != previous_digest and receipt.id in own_ids:
+                broken_own.append(receipt.id)
+            previous_digest = receipt.payload_digest
     verified = invalid = unchecked = 0
     for r in recs:
         sig = verify(r)["checks"]["signature_valid"]
@@ -218,7 +221,7 @@ def anchor_proof(rid: str, db: Session = Depends(get_db), user=Depends(get_curre
     rec = db.query(ProofRecord).filter(ProofRecord.id == rid).first()
     if not rec:
         raise HTTPException(status_code=404, detail="receipt not found")
-    if rec.org_id is not None and rec.org_id != user.org_id:
+    if rec.org_id != user.org_id:
         raise HTTPException(status_code=403, detail="receipt not in your org")
     if rec.anchored:
         return {"id": rec.id, "anchored": True, "commitment": rec.anchor_commitment}
@@ -235,8 +238,7 @@ def anchor_proof(rid: str, db: Session = Depends(get_db), user=Depends(get_curre
 def emit_proof(body: ProofEmitIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     if user.role not in {"admin", "manager"}:  # a hand-written record is signed like any other evidence
         raise HTTPException(status_code=403, detail="admin/manager only")
-    where = dict(body.where or {})
-    where.setdefault("org_id", user.org_id)
+    where = {**(body.where or {}), "org_id": user.org_id}  # nobody signs into another workspace's record
     return emit(
         db,
         body.what,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -50,7 +51,11 @@ def test_terminal_relay_records_and_receipts(auth_client):
             assert json.loads(browser.receive_text()) == {"type": "exit", "reason": "shell exited"}
         assert json.loads(agent_ws.receive_text()) == {"type": "term.close", "session": session["session_id"]}
 
-    rec = c.get(f"/v1/remote/{session['session_id']}/recording").json()
+    for _ in range(50):  # the recording is saved just after the socket closes
+        rec = c.get(f"/v1/remote/{session['session_id']}/recording").json()
+        if rec.get("status") == "ended":
+            break
+        time.sleep(0.1)
     assert rec["status"] == "ended" and rec["recording_complete"] is True and len(rec["transcript_sha256"]) == 64
     assert [(e["d"], e["data"]) for e in rec["events"]] == [("in", "uptime\r"), ("out", "up 3 days\r\n")]
     assert rec["bytes_in"] == 7 and rec["bytes_out"] == 11

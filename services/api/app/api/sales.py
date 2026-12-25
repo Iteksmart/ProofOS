@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, _login_rate_limit_key, get_current_user
+from app.core.workspace import unbind
 from app.models.models import OnboardingEmail, SalesEmail, SalesLead
 from app.services import sales
 
@@ -118,9 +119,10 @@ def _is_owner(user) -> bool:
     return user.email.lower() in allowed
 
 
-def require_owner(user=Depends(get_current_user)):
+def require_owner(user=Depends(get_current_user), db: Session = Depends(get_db)):
     if not _is_owner(user):
         raise HTTPException(status_code=403, detail="only the ProofOS operator can see sales")
+    unbind(db)  # leads belong to ProofOS, not to a workspace
     return user
 
 

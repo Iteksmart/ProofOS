@@ -127,7 +127,7 @@ def _queue(db: Session, r: Rollout, device: Device, actor: dict) -> ScriptRun | 
 
 
 def start_ring(db: Session, r: Rollout, index: int, actor: dict) -> dict:
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, r.org_id)
     rings = json.loads(r.rings)
     runs = json.loads(r.runs or "{}")
     devices = {d.id: d for d in db.query(Device).filter(Device.org_id == r.org_id, Device.id.in_(rings[index])).all()}

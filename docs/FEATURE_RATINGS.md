@@ -125,7 +125,7 @@ Checked on the live public site, `https://proofos.itechsmart.dev`, with `scripts
 | Just-in-time access grants (command, vault, terminal) | 8 | Credential injection so engineers never see secrets; scheduled grants. |
 | Vault | 7 | Automatic secret rotation for common systems (AD, local admin). |
 | Vulnerability matching (OSV + CISA KEV) | 7.5 | Advisories on CISA's Known Exploited Vulnerabilities list are flagged, counted and listed first, with the federal fix-by date and ransomware use; filter to exploited only; the AI security review ranks them first. Catalogue fetched daily with an offline fallback (live: catalogue 2026.11.30). Pending patches shown beside findings. For 9: Windows and macOS coverage (Linux distributions only today) and one-click fix through a staged rollout. |
-| Kill switch | 8 | Scope by customer or device group, not only global. |
+| Kill switch | 8 | One per workspace; add scope by customer or device group. |
 | SSO (SAML, Google), passkeys, SCIM provisioning | 8 | Run SAML and SCIM against live Entra ID and Okta tenants; add OIDC. |
 
 ## Evidence and compliance

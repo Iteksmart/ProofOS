@@ -21,6 +21,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 from sqlalchemy.orm import Session
 
 from app.core.proof import canonical
+from app.core.workspace import whole_platform
 from app.models.models import ProofAnchor, ProofRecord
 
 # FreeTSA root CA (valid to 2041). Override with PROOF_TSA_TRUSTED_ROOTS.
@@ -37,10 +38,11 @@ def trusted_roots() -> set[str]:
 
 
 def chain_head(db: Session) -> dict | None:
-    last = db.query(ProofRecord).order_by(ProofRecord.created_at.desc(), ProofRecord.id.desc()).first()
-    if not last:
-        return None
-    return {"chain_head": last.payload_digest, "last_record_id": last.id, "record_count": db.query(ProofRecord).count()}
+    with whole_platform(db):  # one chain runs through every workspace
+        last = db.query(ProofRecord.id, ProofRecord.payload_digest).order_by(ProofRecord.created_at.desc(), ProofRecord.id.desc()).first()
+        if not last:
+            return None
+        return {"chain_head": last.payload_digest, "last_record_id": last.id, "record_count": db.query(ProofRecord).count()}
 
 
 def imprint_for(head: dict) -> bytes:
@@ -156,7 +158,8 @@ def verify_anchor(db: Session, anchor: ProofAnchor) -> dict:
     """Re-check the token, and that the anchored head is still in the ledger unaltered."""
     head = {"chain_head": anchor.chain_head, "last_record_id": anchor.last_record_id, "record_count": anchor.record_count}
     result = verify_token(base64.b64decode(anchor.token), imprint_for(head))
-    record = db.get(ProofRecord, anchor.last_record_id)
+    with whole_platform(db):
+        record = db.query(ProofRecord.payload_digest).filter(ProofRecord.id == anchor.last_record_id).first()
     result["checks"]["head_still_in_ledger"] = bool(record and record.payload_digest == anchor.chain_head)
     result["verified"] = all(result["checks"].values())
     return result

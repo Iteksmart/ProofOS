@@ -25,6 +25,7 @@ class _Query:
 
 class _Db:
     def __init__(self, tickets=(), proofs=()):
+        self.info = {}
         self._rows = {Ticket: list(tickets), ProofRecord: list(proofs)}
 
     def query(self, model):

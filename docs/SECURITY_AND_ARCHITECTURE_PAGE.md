@@ -29,7 +29,8 @@ that records have not been altered since they were signed. It is not an independ
   for your whole workspace. You can also sign in with a passkey, which a fake sign-in page cannot use. Single sign-on is
   available on plans that include it.
 - Stored secrets are encrypted at rest.
-- Each workspace's data is separated, and that separation is tested automatically.
+- Each workspace's data is separated twice: by the application, and again by rules in the database that hide and refuse
+  other workspaces' rows. Both are tested automatically.
 - Viewer and auditor roles cannot change anything, apart from their own sign-in and notification settings, access
   requests and grants an administrator approved.
 - Each endpoint has its own credential.

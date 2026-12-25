@@ -65,13 +65,13 @@ def bulk_action(payload: BulkIn, db: Session = Depends(get_db), user=Depends(get
         raise HTTPException(status_code=404, detail="one or more devices are not in this organization")
     if payload.action != "create_ticket":
         from app.services import kill_switch
-        kill_switch.require_disengaged(db)
+        kill_switch.require_disengaged(db, user.org_id)
     if payload.action == "run_script":
         script = db.query(Script).filter(Script.id == payload.script_id, Script.org_id == user.org_id).first()
         if not script:
             raise HTTPException(status_code=404, detail="script not found in organization")
         from app.services import kill_switch
-        kill_switch.require_disengaged(db)
+        kill_switch.require_disengaged(db, user.org_id)
 
     from app.api.scripts import queue_run
     from app.api.tickets import create_ticket
@@ -116,7 +116,7 @@ def discover(payload: DiscoverIn, db: Session = Depends(get_db), user=Depends(ge
         raise HTTPException(status_code=404, detail="device not found in organization")
     from app.models.models import ScriptRun
     from app.services import kill_switch
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, user.org_id)
     if payload.cidr:
         try:
             name, body = discovery.SWEEP_SCRIPT, discovery.sweep_command(payload.cidr)

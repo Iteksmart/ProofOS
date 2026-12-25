@@ -6,6 +6,7 @@ import datetime as dt
 from sqlalchemy.orm import Session
 
 from app.core.proof import verify_chain
+from app.core.workspace import whole_platform
 from app.models.models import Alert, Automation, Audit, AuditFinding, Device, OnboardingStep, ProofRecord, Ticket, User
 
 SEVERITY_PENALTY = {"critical": 20, "high": 10, "medium": 5, "low": 2, "info": 1}
@@ -41,7 +42,8 @@ def run_audit(db: Session, org_id: int, kind: str) -> tuple[list[dict], float]:
     automations = db.query(Automation).filter(Automation.org_id == org_id).all()
     # The ledger is one global hash chain, so links are only contiguous across
     # all tenants; verify the whole chain and report this org's records.
-    ledger = db.query(ProofRecord).order_by(ProofRecord.created_at.asc()).all()
+    with whole_platform(db):  # one chain runs through every workspace
+        ledger = db.query(ProofRecord).order_by(ProofRecord.created_at.asc()).all()
     proofs = [p for p in ledger if p.org_id == org_id]
     steps = db.query(OnboardingStep).filter(OnboardingStep.org_id == org_id).all()
 

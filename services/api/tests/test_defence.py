@@ -147,7 +147,7 @@ def test_automatic_containment_only_when_every_guardrail_holds(auth_client, monk
 
     def run(device, nemotron=VERDICT_HIGH, kill=False):
         monkeypatch.setattr(llm, "get_llm_client", lambda *a, **k: FakeLLM(nemotron) if nemotron else None)
-        monkeypatch.setattr(secrespond.kill_switch, "engaged", lambda db: kill)
+        monkeypatch.setattr(secrespond.kill_switch, "engaged", lambda db, org_id: kill)
         d, agent = _dev(c, org_id, device[0], *device[1:])
         iid = _send(c, d, agent, attack_events())["new_incidents"][0]
         with SessionLocal() as db:
@@ -184,3 +184,24 @@ def test_policy_is_signed_and_detail_needs_the_notice(auth_client):
     org2 = c.post("/v1/auth/bootstrap", json={"name": "Defence other tenant"}).json()
     h2 = {"Authorization": f"Bearer {org2['access_token']}"}
     assert c.get("/v1/defence", headers=h2).json()["policy"]["detail"] is False and c.get("/v1/defence/incidents/1", headers=h2).status_code == 404
+
+
+def test_opening_security_twice_at_once_the_first_time(auth_client, monkeypatch):
+    c, org_id, _ = auth_client
+    from app.api import defence
+    from app.core.db import SessionLocal
+    from app.models.models import SecurityPolicy
+
+    with SessionLocal() as db, SessionLocal() as other:
+        real, calls = db.get, []
+
+        def late(model, key, **kw):  # the other request creates it just after this one looked
+            if not calls:
+                calls.append(1)
+                other.add(SecurityPolicy(org_id=org_id, enabled=True, detail=True, logins=True, auto_response=False, watch_paths="[]"))
+                other.commit()
+                return None
+            return real(model, key, **kw)
+
+        monkeypatch.setattr(db, "get", late)
+        assert defence.policy_for(db, org_id).detail is True

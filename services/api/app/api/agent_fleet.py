@@ -90,7 +90,7 @@ def exec_many(payload: ExecIn, db: Session = Depends(get_db), user=Depends(get_c
     """Queue one command on many endpoints; each node gets its own signed job and run."""
     _writer(user)
     owned = _owned(db, user, payload.device_ids)
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, user.org_id)
     results = []
     script = Script(org_id=user.org_id, name=f"bulk-{int(time.time())}", body=payload.body, version="1.0.0")
     db.add(script)

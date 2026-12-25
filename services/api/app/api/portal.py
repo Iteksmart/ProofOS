@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
+from app.core.workspace import bind
 from app.models.models import Alert, Contact, Customer, Device, Invoice, Org, PortalHelpChat, PortalLink, Quote, Ticket, TicketComment
 from app.services import password_reset, portal_help
 
@@ -164,6 +165,7 @@ def portal_session(request: Request, x_portal_token: str = Header(default="", ma
     row = db.query(PortalLink).filter(PortalLink.token_hash == digest).first() if x_portal_token else None
     if not row or not hmac.compare_digest(row.token_hash, digest) or row.revoked or _aware(row.expires_at) <= dt.datetime.now(dt.timezone.utc):
         raise HTTPException(status_code=401, detail="this portal link is invalid, expired or revoked")
+    bind(db, row.org_id)
     return row
 
 

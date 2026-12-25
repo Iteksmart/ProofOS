@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.proof import emit
+from app.core.workspace import whole_platform
 from app.core.security import (
     SlidingWindowLimiter,
     actor_of,
@@ -66,21 +67,23 @@ def create_org(payload: OrgCreate, db: Session = Depends(get_db), user=Depends(g
     name = payload.name.strip()
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="workspace name must contain at least 2 characters")
-    existing = db.query(Org).filter(func.lower(Org.name) == name.lower()).first()
+    with whole_platform(db):
+        existing = db.query(Org.id).filter(func.lower(Org.name) == name.lower()).first()
     if existing:
         raise HTTPException(status_code=409, detail="workspace name is already in use")
     org = Org(name=name, plan=_default_plan())
-    db.add(org)
-    db.commit()
-    db.refresh(org)
-    emit(
-        db,
-        "org.created",
-        {"name": org.name, "id": org.id},
-        actor_of(user),
-        {"org_id": org.id},
-        {"reason": "org register"},
-    )
+    with whole_platform(db):  # the new workspace is not the caller's own
+        db.add(org)
+        db.commit()
+        db.refresh(org)
+        emit(
+            db,
+            "org.created",
+            {"name": org.name, "id": org.id},
+            actor_of(user),
+            {"org_id": org.id},
+            {"reason": "org register"},
+        )
     return org
 
 
@@ -104,7 +107,8 @@ def rename_org(payload: OrgRename, org_id: int, db: Session = Depends(get_db), u
     if not org:
         raise HTTPException(status_code=404, detail="org not found")
     name = payload.name.strip()
-    existing = db.query(Org).filter(func.lower(Org.name) == name.lower(), Org.id != org_id).first()
+    with whole_platform(db):
+        existing = db.query(Org.id).filter(func.lower(Org.name) == name.lower(), Org.id != org_id).first()
     if existing:
         raise HTTPException(status_code=409, detail="workspace name is already in use")
     old_name = org.name
@@ -130,7 +134,9 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db), user=Depends
     if user.org_id != payload.org_id:
         raise HTTPException(status_code=403, detail="org scope mismatch")
     email = str(payload.email).strip().lower()
-    if db.query(User).filter(func.lower(User.email) == email).first():
+    with whole_platform(db):
+        taken = db.query(User.id).filter(func.lower(User.email) == email).first()
+    if taken:
         raise HTTPException(status_code=400, detail="email exists")
     org = db.query(Org).filter(Org.id == payload.org_id).first()
     if not org:

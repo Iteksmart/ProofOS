@@ -271,7 +271,7 @@ def run_policy(db: Session, policy: PatchPolicy, actor: dict, force: bool = Fals
     if not force and not in_window(policy, now):
         nxt = next_window_start(policy, now)
         return {"ran": False, "reason": "outside the maintenance window", "next_window": nxt.isoformat() if nxt else None, "runs": []}
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, policy.org_id)
     devices = {d.id: d for d in _devices_in_scope(db, policy)}
     runs, skipped = [], []
     for device_id, patches in eligible(db, policy, now).items():

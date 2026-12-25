@@ -451,10 +451,10 @@ class PushDevice(Base):
 
 
 class KillSwitch(Base):
-    """Singleton row (id=1) for the emergency execution kill switch (fail-closed)."""
+    """A workspace's emergency execution kill switch (fail-closed). No row means it was never used."""
 
     __tablename__ = "kill_switch"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id", name="fk_kill_switch_org"), primary_key=True, autoincrement=False)
     engaged: Mapped[bool] = mapped_column(Boolean, default=False)
     reason: Mapped[str] = mapped_column(String(255), default="")
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

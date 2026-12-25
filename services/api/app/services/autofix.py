@@ -449,9 +449,8 @@ def sweep(db: Session) -> dict:
         except Exception:  # noqa: BLE001
             db.rollback()
             log.exception("auto-fix %s follow-up failed", fix.id)
-    if kill_switch.engaged(db):
-        return out
-    enabled = {s.org_id: s for s in db.query(AutoFixSetting).filter(AutoFixSetting.enabled.is_(True)).all()}
+    enabled = {s.org_id: s for s in db.query(AutoFixSetting).filter(AutoFixSetting.enabled.is_(True)).all()
+               if not kill_switch.engaged(db, s.org_id)}
     if not enabled:
         return out
     since = _now() - LOOKBACK

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user
+from app.core.workspace import bind
 from app.models.models import ChangeRequest, Connector, Customer, Device, ExternalLink, Script, ScriptRun, Ticket
 from app.services import active_directory, alert_channels, autotask, cloud_inventory, connectwise, generic_connectors, jira, outbound, servicenow, vault  # noqa: F401 - outbound registers listeners
 
@@ -186,6 +187,7 @@ async def pagerduty_webhook(connector_id: int, request: Request, db: Session = D
         raise HTTPException(status_code=404, detail="connector not found")
     if not alert_channels.verify_pagerduty(c, raw, request.headers.get("x-pagerduty-signature", "")):
         raise HTTPException(status_code=401, detail="invalid PagerDuty signature (add the webhook's signing secret to this connector)")
+    bind(db, c.org_id)
     try:
         payload = json.loads(raw)
         assert isinstance(payload, dict)
@@ -266,7 +268,7 @@ def sync_now(connector_id: int, db: Session = Depends(get_db), user=Depends(get_
                 raise RuntimeError("the domain controller is missing or remote execution is blocked for it")
             from app.services import kill_switch
 
-            kill_switch.require_disengaged(db)
+            kill_switch.require_disengaged(db, user.org_id)
             script = Script(org_id=user.org_id, name=active_directory.SCRIPT_NAME, body=active_directory.COLLECT_SCRIPT, version="1.0.0")
             db.add(script)
             db.flush()
@@ -304,6 +306,7 @@ def _inbound(db: Session, connector_id: int, kind: str, token: str) -> Connector
     expected = json.loads(c.config or "{}").get("inbound_token_sha256", "") if c else ""
     if not c or not token or not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), expected):
         raise HTTPException(status_code=401, detail="invalid connector token")
+    bind(db, c.org_id)
     return c
 
 
@@ -455,6 +458,7 @@ async def terraform_run_task(connector_id: int, request: Request, db: Session = 
     sig = request.headers.get("x-tfc-task-signature", "")
     if not key or not hmac.compare_digest(hmac.new(key.encode(), raw, hashlib.sha512).hexdigest(), sig):
         raise HTTPException(status_code=401, detail="invalid run task signature")
+    bind(db, c.org_id)
     p = json.loads(raw)
     if p.get("access_token") == "test-token" or p.get("stage") == "test":  # HCP Terraform's verification ping
         return {"ok": True}
@@ -464,7 +468,7 @@ async def terraform_run_task(connector_id: int, request: Request, db: Session = 
     workspace = str(p.get("workspace_name") or "")
     from app.services import kill_switch
 
-    if kill_switch.engaged(db):
+    if kill_switch.engaged(db, c.org_id):
         status, message = "failed", "ProofOS kill switch is engaged: all automated changes are frozen."
     elif json.loads(c.config).get("require_approved_change") and not p.get("is_speculative"):
         ch = _approved_change(db, c.org_id, workspace)

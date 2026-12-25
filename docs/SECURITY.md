@@ -13,6 +13,8 @@
 | Agent endpoints open to anyone | Agent requests require the matching per-device secret. There is no shared token. |
 | Cross-tenant proof leakage | Proof records carry `org_id`; list/chain/verify are org-scoped. |
 | Login brute-force | Sliding-window limiter (10/min per client), shared by every API process through Redis when `PROOFOS_PUSH_BACKEND=redis`; raw forwarded headers are not trusted. |
+| A query that forgets its workspace filter | PostgreSQL row-level security: once the caller is known, the session runs as a role that sees only that workspace's rows (`app/core/workspace.py`). Scheduled jobs and sign-in work across workspaces and are not covered; nor is telemetry in ClickHouse, which the application filters. |
+| One workspace stopping another's automation | The kill switch belongs to a workspace. Only the server setting `KILL_SWITCH` stops everyone. |
 | Cross-tenant WebSocket event leak | Every live event is filtered by the JWT organization claim; organization-less events are not sent to tenant feeds. |
 | Clickjacking / MIME sniffing / referrer leak | Security headers (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, HSTS in prod). |
 | XSS → token theft | JWT in `localStorage` is a tradeoff (see residual risks); CSP is applied via nginx (`apps/web/nginx.conf`). |

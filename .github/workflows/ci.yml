@@ -36,6 +36,40 @@ jobs:
       - name: Run tests
         run: python -m pytest -q --cov=app --cov-report=term --cov-fail-under=70
 
+  api-postgres:
+    name: API tests on PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-timeout 5s --health-retries 30
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Verify fresh database migration and model parity
+        env:
+          DATABASE_URL: postgresql+psycopg://postgres@127.0.0.1:5432/postgres
+        run: |
+          python -m alembic upgrade head
+          python -m alembic check
+          python -m alembic downgrade -1
+          python -m alembic upgrade head
+      - name: Run tests, with the row rules between workspaces
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE tests"
+          DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5432/tests python -m pytest -q
+
   proof:
     name: Proof service tests
     runs-on: ubuntu-latest

@@ -104,7 +104,7 @@ def auto_eligible(db: Session, inc: SecurityIncident, r: SecurityResponse, polic
         return False, "automatic response is off for this workspace"
     if r.action not in AUTO_ACTIONS:
         return False, f"{r.action} always needs a person"
-    if kill_switch.engaged(db):
+    if kill_switch.engaged(db, inc.org_id):
         return False, "the kill switch is engaged"
     dev = db.get(Device, inc.device_id)
     if dev is None or protected(db, dev):

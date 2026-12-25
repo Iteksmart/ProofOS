@@ -214,11 +214,13 @@ def client_for(provider: str, model: str, base_url: str, api_key: str) -> OpenAI
 
 def org_client(org_id: int) -> OpenAICompatClient | None:
     """The workspace's own provider, or None to use the platform default (Nemotron)."""
+    from app.core import workspace
     from app.core.db import SessionLocal
     from app.models.models import AiProviderSetting
     from app.services import vault
 
     with SessionLocal() as db:
+        workspace.bind(db, org_id)
         s = db.get(AiProviderSetting, org_id)
         if s is None or s.provider == "nemotron" or s.provider not in PROVIDERS or not s.key_enc:
             return None

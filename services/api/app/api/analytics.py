@@ -52,14 +52,14 @@ def remediation_stats(org_id: int, db: Session = Depends(get_db), user=Depends(g
 @router.get("/traces")
 def traces(org_id: int, limit: int = Query(100, le=500), db: Session = Depends(get_db), user=Depends(get_current_user)):
     _scope(user, org_id)
-    return db.query(TraceSpan).filter((TraceSpan.org_id == org_id) | (TraceSpan.org_id.is_(None))).order_by(TraceSpan.created_at.desc()).limit(limit).all()
+    return db.query(TraceSpan).filter(TraceSpan.org_id == org_id).order_by(TraceSpan.created_at.desc()).limit(limit).all()
 
 
 @router.get("/apm")
 def apm_summary(org_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Lightweight APM summary: request count, latency, slowest paths."""
     _scope(user, org_id)
-    spans = db.query(TraceSpan).filter((TraceSpan.org_id == org_id) | (TraceSpan.org_id.is_(None))).all()
+    spans = db.query(TraceSpan).filter(TraceSpan.org_id == org_id).all()
     if not spans:
         return {"enabled_note": "Request tracing is not switched on for this server, so there are no timings to show.", "spans": 0}
     durations = [s.duration_ms for s in spans]

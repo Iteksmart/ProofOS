@@ -111,7 +111,7 @@ def main() -> int:
             time.sleep(1)
         run(["docker", "cp", str(folder / "proofos.dump"), f"{name}:/tmp/proofos.dump"])
         restore = subprocess.run(["docker", "exec", name, "pg_restore", "-U", "proofos", "-d", "proofos", "--no-owner",
-                                  "--exit-on-error", "/tmp/proofos.dump"], capture_output=True, text=True)
+                                  "--no-privileges", "--exit-on-error", "/tmp/proofos.dump"], capture_output=True, text=True)
         report["checks"]["database_restore"] = {"ok": restore.returncode == 0, "detail": restore.stderr[-500:]}
 
         def q(sql: str) -> str:

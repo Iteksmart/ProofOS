@@ -9,7 +9,7 @@ os.environ.setdefault("PROOF_SIGNING_SEED_HEX", "00" * 32)
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, text
 
 
 @event.listens_for(Engine, "connect")
@@ -20,14 +20,36 @@ def _fast_throwaway_database(connection, _record):
         connection.execute("PRAGMA journal_mode=MEMORY")
 
 
-@pytest.fixture()
-def client():
-    from app.core.db import Base, engine
+_EMPTY = """
+DO $$ DECLARE r record; BEGIN
+  SET LOCAL session_replication_role = replica;
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP EXECUTE format('DELETE FROM %I', r.tablename); END LOOP;
+  FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' AND last_value IS NOT NULL LOOP
+    PERFORM setval(format('%I', r.sequencename)::regclass, 1, false); END LOOP;
+END $$"""
 
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+
+_built: list[bool] = []
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    from app.core.db import Base, engine
+    from app import main
     from app.main import app
 
+    if engine.dialect.name == "postgresql":  # building the tables for every test is slow there; empty them instead
+        if not _built:
+            main.init_db()
+            _built.append(True)
+        monkeypatch.setattr(main, "init_db", lambda: None)
+        with engine.begin() as connection:
+            connection.execute(text(_EMPTY))
+        with TestClient(app) as c:
+            yield c
+        return
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
     with TestClient(app) as c:
         yield c
     Base.metadata.drop_all(bind=engine)

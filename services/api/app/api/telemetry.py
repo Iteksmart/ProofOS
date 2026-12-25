@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, get_current_user
+from app.core.workspace import bind
 from app.models.models import IntegrationConnection, TelemetryEvent, TelemetryMetric
 from app.services import clickhouse_store as ch, telemetry_query, topology
 from app.services.dlp import PATTERNS
@@ -169,6 +170,7 @@ async def _ingest(connection_id: int, request: Request, db: Session, parser, roo
     token = request.headers.get("x-integration-token", "") or bearer
     if not row or not token or not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), row.token_hash):
         raise HTTPException(status_code=401, detail="invalid integration credential")
+    bind(db, row.org_id)
     if not ingest_limiter.allow(str(row.id)):
         raise HTTPException(status_code=429, detail="telemetry rate limit exceeded")
     body = bytearray()

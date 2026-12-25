@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.proof import canonical, emit, public_key_hex
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
+from app.core.workspace import bind
 from app.models.models import ClientReportIssue, Customer, ProofRecord
 from app.services import monthly_report
 
@@ -103,6 +104,7 @@ def _by_token(request: Request, x_report_token: str = Header(default="", max_len
         row = db.query(ClientReportIssue).filter(ClientReportIssue.token_hash == hashlib.sha256(x_report_token.encode()).hexdigest()).first()
     if row is None or row.revoked:
         raise HTTPException(status_code=401, detail="This report link is not valid or has been switched off.")
+    bind(db, row.org_id)
     return row
 
 

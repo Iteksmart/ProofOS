@@ -49,9 +49,12 @@ def init_db() -> None:
     # Import models so metadata registers
     import app.models.models  # noqa: F401
 
+    from app.core import workspace
+
     if not settings.is_prod:
         # Convenient local/test setup; production schema is managed by Alembic.
         Base.metadata.create_all(bind=engine)
+        workspace.install(engine)
         return
 
     actual, expected = schema_revisions()
@@ -60,6 +63,7 @@ def init_db() -> None:
             f"Database schema revision {actual or 'unversioned'} does not match application head {expected}; "
             "run `python -m alembic upgrade head` before starting ProofOS."
         )
+    workspace.install(engine)  # fails the start if the rules cannot be set, rather than running without them
 
 
 def schema_revisions() -> tuple[str | None, str | None]:

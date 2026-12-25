@@ -66,7 +66,7 @@ def request_scan(db: Session, device: Device, reason: str) -> int | None:
     from app.api.patches import queue_patch_scan
     from app.services import kill_switch
 
-    if not device.agent_exec_enabled or kill_switch.engaged(db):
+    if not device.agent_exec_enabled or kill_switch.engaged(db, device.org_id):
         return None
     queued = (db.query(ScriptRun.id).join(Script, Script.id == ScriptRun.script_id)
               .filter(ScriptRun.device_id == device.id, Script.name == "patch-scan", ScriptRun.status == "pending").first())

@@ -41,7 +41,7 @@ Legend: ✅ product control with evidence · 🟡 partly in place · ⬜ company
 
 | Criteria | ProofOS today | Gap |
 | --- | --- | --- |
-| C1.1 Identify and protect confidential data | ✅ Tenant isolation tested on every API surface; credential redaction in telemetry; vault | Data classification policy (company) |
+| C1.1 Identify and protect confidential data | ✅ Tenant isolation tested on every API surface, with PostgreSQL row-level security as a second barrier; credential redaction in telemetry; vault | Data classification policy (company) |
 | C1.2 Disposal | 🟡 Telemetry TTL; device deletion | Customer data deletion procedure on contract end (company) |
 
 ## The path to a report

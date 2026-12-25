@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.security import get_current_user
+from app.core.workspace import whole_platform
 from app.models.models import PushDevice
 from app.schemas.schemas import PushDeviceOut, PushRegister
 from app.services import fcm
@@ -22,7 +23,7 @@ def register(payload: PushRegister, db: Session = Depends(get_db), user=Depends(
     if payload.user_id != user.id and user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="cannot register a token for another user")
     _scope(user, payload.org_id)
-    existing = db.query(PushDevice).filter(PushDevice.fcm_token == payload.fcm_token).first()
+    existing = db.query(PushDevice).filter(PushDevice.org_id == user.org_id, PushDevice.fcm_token == payload.fcm_token).first()
     if existing:
         return existing
     pd = PushDevice(org_id=payload.org_id, user_id=payload.user_id, fcm_token=payload.fcm_token, platform=payload.platform)
@@ -73,7 +74,9 @@ class WebSubscribeIn(_BaseModel):
 def web_subscribe(payload: WebSubscribeIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
     if not webpush.allowed_endpoint(payload.endpoint):
         raise HTTPException(status_code=422, detail="not a known browser push service")
-    sub = db.query(WebPushSubscription).filter(WebPushSubscription.endpoint == payload.endpoint).first()
+    with whole_platform(db):  # this browser may have been signed in to another workspace before; it stops hearing from that one
+        db.query(WebPushSubscription).filter(WebPushSubscription.endpoint == payload.endpoint, WebPushSubscription.org_id != user.org_id).delete()
+    sub = db.query(WebPushSubscription).filter(WebPushSubscription.org_id == user.org_id, WebPushSubscription.endpoint == payload.endpoint).first()
     if sub is None:
         sub = WebPushSubscription(endpoint=payload.endpoint)
         db.add(sub)

@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
+from app.core.workspace import bind
 from app.models.models import Org, ScimConnection, ScimGroup, ScimGroupMember, User
 from app.services import plans, scim
 from app.services.scim import ScimError
@@ -137,6 +138,7 @@ def _provider(request: Request, db: Session = Depends(get_db)) -> ScimConnection
         raise ScimError(401, "invalid provisioning key")
     if not request_limiter.allow(str(conn.org_id)):
         raise ScimError(429, "too many requests, try again in a minute")
+    bind(db, conn.org_id)
     return conn
 
 

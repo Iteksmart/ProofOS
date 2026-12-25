@@ -63,6 +63,6 @@ def sweep(db: Session, now: dt.datetime | None = None) -> None:
     for org in db.query(Org).filter(Org.kind == "home", Org.watch_network.is_(True)).all():
         check(db, org)
         last = _aware(org.network_scanned_at)
-        if (last is None or now - last >= dt.timedelta(days=1)) and not kill_switch.engaged(db) and _queue_scan(db, org):
+        if (last is None or now - last >= dt.timedelta(days=1)) and not kill_switch.engaged(db, org.id) and _queue_scan(db, org):
             org.network_scanned_at = now
             db.commit()

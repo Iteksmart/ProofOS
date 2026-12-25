@@ -394,7 +394,7 @@ class LogMiddleware(BaseHTTPMiddleware):
 
                 db = SessionLocal()
                 try:
-                    db.add(TraceSpan(trace_id=uuid.uuid4().hex[:32], span_id=uuid.uuid4().hex[:16], name=request.url.path, method=request.method, path=request.url.path, status_code=resp.status_code, duration_ms=round(dur, 2)))
+                    db.add(TraceSpan(org_id=getattr(request.state, "org_id", None), trace_id=uuid.uuid4().hex[:32], span_id=uuid.uuid4().hex[:16], name=metrics.route_name(request.scope), method=request.method, path=metrics.route_name(request.scope), status_code=resp.status_code, duration_ms=round(dur, 2)))
                     db.commit()
                 finally:
                     db.close()

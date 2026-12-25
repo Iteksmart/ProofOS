@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.pubsub import publish
+from app.core.workspace import whole_platform
 from app.models.models import ProofRecord
 
 settings = get_settings()
@@ -91,7 +92,8 @@ def emit(
         }
         cb = canonical(body)
         digest = hashlib.sha256(cb).hexdigest()
-        prev = db.query(ProofRecord).order_by(ProofRecord.created_at.desc()).first()
+        with whole_platform(db):  # one chain runs through every workspace; only the last fingerprint is read
+            prev = db.query(ProofRecord.payload_digest).order_by(ProofRecord.created_at.desc()).first()
         prev_hash = prev.payload_digest if prev else "0" * 64
         rec_id = uuid.uuid4().hex[:32]
         priv = get_signing_key()

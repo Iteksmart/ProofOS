@@ -228,8 +228,10 @@ def prepare(db: Session, org_id: int, question: str, history: list[dict], contex
 
 def finish(org_id: int, text: str, hits: list[dict], facts: dict | None = None) -> dict:
     from app.core.db import SessionLocal
+    from app.core.workspace import bind
 
     with SessionLocal() as db:
+        bind(db, org_id)
         answer, actions = parse_actions(db, org_id, text)
     answer = ai_guard.safe_answer(answer)
     if ai_guard.suspicious(facts or {}):

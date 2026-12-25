@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.core.security import SlidingWindowLimiter, actor_of, get_current_user
 from app.core.proof import emit
+from app.core.workspace import bind
 from app.models.models import Alert, Device, EstateItem, Org
 from app.schemas.schemas import DeviceCreate
 from app.services import estate, home, home_safety, lifecycle, plans, vault
@@ -249,6 +250,7 @@ def ask_for_help(payload: HelpIn, db: Session = Depends(get_db)):
     org = db.query(Org).filter(Org.help_token_sha256 == hashlib.sha256(payload.token.encode()).hexdigest()).first()
     if not org:
         raise HTTPException(status_code=401, detail="this help link no longer works")
+    bind(db, org.id)
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
     if db.query(Alert.id).filter(Alert.org_id == org.id, Alert.kind == "home.help", Alert.created_at >= since).count() >= 5:
         raise HTTPException(status_code=429, detail="help was already asked for; please phone them")

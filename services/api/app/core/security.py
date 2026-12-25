@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_db
+from app.core.workspace import bind
 
 settings = get_settings()
 
@@ -146,6 +147,8 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="User not found")
     if not session_ok(user, claims):
         raise HTTPException(status_code=401, detail="Your session has ended. Sign in again.")
+    bind(db, user.org_id)
+    request.state.org_id = user.org_id
     _require_second_factor(user, claims, request, db)
     _refuse_read_only(user, request)
     return user
@@ -205,6 +208,8 @@ def verify_agent(request: Request, db: Session, device_id: int | None = None) ->
     dev = db.get(Device, device_id) if device_id is not None else None
     if dev is None or not dev.secret_hash or not presented or not hmac.compare_digest(hashlib.sha256(presented.encode()).hexdigest(), dev.secret_hash):
         raise HTTPException(status_code=401, detail="invalid device token")
+    bind(db, dev.org_id)
+    request.state.org_id = dev.org_id
 
 
 

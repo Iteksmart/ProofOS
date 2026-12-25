@@ -133,5 +133,5 @@ def test_only_an_implemented_change_can_be_checked_and_not_from_another_workspac
     assert c.post(f"/v1/changes/{_change(org_id, [pc], status='approved')}/postcheck").status_code == 409
     done = _change(org_id, [pc])
     b = c.post("/v1/auth/bootstrap", json={"name": "Workspace B"}).json()
-    assert c.post(f"/v1/changes/{done}/postcheck", headers={"Authorization": f"Bearer {b['access_token']}"}).status_code == 403
+    assert c.post(f"/v1/changes/{done}/postcheck", headers={"Authorization": f"Bearer {b['access_token']}"}).status_code in (403, 404)
     assert c.post("/v1/changes/999999/postcheck").status_code == 404

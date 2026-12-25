@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.proof import emit
 from app.core.security import hash_password
+from app.core.workspace import whole_platform
 from app.models.models import Org, ScimConnection, ScimGroup, ScimGroupMember, Ticket, User
 from app.services import people
 
@@ -216,7 +217,8 @@ def user(db: Session, conn: ScimConnection, user_id: str) -> User:
 def _check_email(db: Session, conn: ScimConnection, email: str, own_id: int | None = None) -> User | None:
     """Refuse an address that cannot be used. Returns a person this identity provider deleted earlier, to be brought back."""
     operators = {e.strip().lower() for e in os.getenv("PROOFOS_PLATFORM_ADMINS", "").split(",") if e.strip()}
-    taken = db.query(User).filter(func.lower(User.email) == email).first()
+    with whole_platform(db):
+        taken = db.query(User).filter(func.lower(User.email) == email).first()
     if taken is not None and taken.id == own_id:
         return None
     if taken is not None and own_id is None and taken.org_id == conn.org_id and taken.scim_state in HIDDEN:

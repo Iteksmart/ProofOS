@@ -82,7 +82,8 @@ def main() -> int:
 
     dump = target / "proofos.dump"
     with dump.open("wb") as handle:
-        subprocess.run(["docker", "exec", args.container, "pg_dump", "-U", user, "-d", db, "-Fc", "--no-owner"],
+        subprocess.run(["docker", "exec", args.container, "pg_dump", "-U", user, "-d", db, "-Fc", "--no-owner",
+                        "--no-privileges"],
                        stdout=handle, check=True)
     ledger = target / "ledger.jsonl"
     ledger.write_text(psql(args.container, user, db, LEDGER_SQL), encoding="utf-8")

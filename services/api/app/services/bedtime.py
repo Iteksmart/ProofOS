@@ -31,8 +31,6 @@ def _aware(value):
 
 def sweep(db: Session, now: dt.datetime | None = None) -> int:
     now = now or dt.datetime.now(dt.timezone.utc)
-    if kill_switch.engaged(db):
-        return 0
     queued = 0
     rows = db.query(Device, Org).join(Org, Org.id == Device.org_id).filter(
         Org.kind == "home", Device.bedtime_start >= 0, Device.status == "online", Device.agent_exec_enabled.is_(True)).all()
@@ -45,7 +43,7 @@ def sweep(db: Session, now: dt.datetime | None = None) -> int:
                 break
         else:
             snooze = _aware(device.bedtime_snooze_until)
-            if snooze and snooze > now:
+            if snooze and snooze > now or kill_switch.engaged(db, org.id):
                 continue
             script = Script(org_id=org.id, name=SCRIPT, body=command(device.os), version="1.0.0")
             db.add(script)

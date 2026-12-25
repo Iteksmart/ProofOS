@@ -16,7 +16,7 @@ from app.services import kill_switch
 def queue_command(db: Session, org_id: int, device_id: int, body: str, who: dict, approval_id: int | None = None,
                   record: bool = True, script: Script | None = None) -> ScriptRun:
     """Queue an ad-hoc shell command for a device's agent (via the script queue)."""
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, org_id)
     dev = db.query(Device).filter(Device.id == device_id, Device.org_id == org_id).first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found in organization")
@@ -46,7 +46,7 @@ def queue_command(db: Session, org_id: int, device_id: int, body: str, who: dict
 
 def execute_approval(db: Session, approval: Approval) -> dict:
     """Execute a pending approval's action. Assumes the approval is already committed."""
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, approval.org_id)
     payload = json.loads(approval.payload or "{}")
     who = {"actor_id": approval.decided_by or "approver", "actor_type": "user"}
     if approval.kind in {"command", "upgrade"}:

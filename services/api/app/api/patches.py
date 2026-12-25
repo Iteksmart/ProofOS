@@ -99,7 +99,7 @@ def deploy_patch(pid: int, db: Session = Depends(get_db), user=Depends(get_curre
         raise HTTPException(status_code=404, detail="patch not found")
     _scope(user, p.org_id)
     _require_admin(user)
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, user.org_id)
     dev = db.query(Device).filter(Device.id == p.device_id).first()
     if not dev:
         raise HTTPException(status_code=404, detail="device not found")
@@ -129,7 +129,7 @@ def scan_device(device_id: int, org_id: int, db: Session = Depends(get_db), user
 def queue_patch_scan(db: Session, dev: Device, actor: dict) -> dict:
     """Queue and audit a scan for an endpoint already authorized by the caller."""
     os_key = "windows" if (dev.os or "").lower().startswith("win") else "macos" if patching.is_mac(dev) else "linux"
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, dev.org_id)
     # The script name marks the run so the agent's result is parsed into patch records.
     script = Script(org_id=dev.org_id, name="patch-scan", body=SCAN_CMD[os_key], version="1.0.0")
     db.add(script)

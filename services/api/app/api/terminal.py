@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit
 from app.core.security import decode_token, get_current_user, session_ok
+from app.core.workspace import bind
 from app.models.models import Device, Org, RemoteSession, User
 from app.services import agent_jobs, push_bridge
 from app.services.privileged import grant_is_live, terminal_approval
@@ -101,6 +102,7 @@ def _authorize(token: str, session_token: str, device_id: int):
             else db.query(User).filter(User.email == claims.get("sub")).first()
         if not session_ok(user, claims) or user.role not in STAFF:
             raise PermissionError("a live staff session is required")
+        bind(db, user.org_id)
         if not user.totp_enabled and claims.get("auth_method", "password") == "password" and db.get(Org, user.org_id).require_mfa:
             raise PermissionError("multi-factor sign-in required")
         s = db.query(RemoteSession).filter(RemoteSession.token == session_token).first()
@@ -118,6 +120,7 @@ def _authorize(token: str, session_token: str, device_id: int):
 
 def _finish(info: dict, live: _Live, started: dt.datetime) -> None:
     with SessionLocal() as db:
+        bind(db, info["org_id"])
         s = db.get(RemoteSession, info["session_id"])
         if s is None:
             return
@@ -160,6 +163,7 @@ async def terminal_socket(ws: WebSocket, device_id: int):
            "nonce": secrets.token_hex(8)}
     agent_jobs.hub.notify(device_id, {"type": "term.open", "envelope": env, "signature": agent_jobs.sign(env)})
     with SessionLocal() as db:
+        bind(db, info["org_id"])
         emit(db, "remote.terminal.opened", {"session_id": info["session_id"], "device_id": device_id,
              "approval": info["approval"], "grant_id": info["grant_id"], "approver_id": info["approver_id"]},
              {"actor_id": info["user_email"], "actor_type": "user"}, {"org_id": info["org_id"], "device_id": device_id},
@@ -189,6 +193,7 @@ async def terminal_socket(ws: WebSocket, device_id: int):
 
     def why_stop() -> str:
         with SessionLocal() as db:
+            bind(db, info["org_id"])
             person = db.get(User, info["user_id"])
             if not session_ok(person, info["claims"]) or person.role not in STAFF:
                 return "this person's access was ended"

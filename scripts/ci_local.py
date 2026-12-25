@@ -76,17 +76,57 @@ def migration_check() -> tuple[bool, str]:
 
 
 API_PARTS = 4
+PG_PARTS = 6
+
+
+def _split(count: int) -> list[list[str]]:
+    """Every API test file in exactly one part. Largest first, dealt back and forth, so the parts take about as long."""
+    api = ROOT / "services" / "api"
+    parts: list[list[str]] = [[] for _ in range(count)]
+    for i, f in enumerate(sorted((api / "tests").rglob("test_*.py"), key=lambda f: -f.stat().st_size)):
+        lap, pos = divmod(i, count)
+        parts[pos if lap % 2 == 0 else count - 1 - pos].append(f.relative_to(api).as_posix())
+    return parts
+
+
+def postgres_tests() -> tuple[bool, str]:
+    """The same API tests on PostgreSQL, the production database, where the row rules between workspaces apply.
+    Needs Docker; the database lives in memory and is thrown away."""
+    api, name, parts = ROOT / "services" / "api", f"proofos-ci-pg-{os.getpid()}", _split(PG_PARTS)
+
+    def docker(*argv: str) -> str:
+        return subprocess.run(["docker", *argv], capture_output=True, text=True, check=True).stdout.strip()
+
+    docker("run", "-d", "--rm", "--name", name, "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-p", "127.0.0.1::5432",
+           "postgres:15-alpine", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=300")
+    try:
+        port = docker("port", name, "5432/tcp").splitlines()[0].rsplit(":", 1)[1]
+        for _ in range(60):  # over TCP: the image first starts on its socket only
+            if subprocess.run(["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-q"], capture_output=True).returncode == 0:
+                break
+            time.sleep(1)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            def one(n: int) -> tuple[bool, str]:
+                docker("exec", name, "createdb", "-U", "postgres", f"part{n}")
+                here = pathlib.Path(tmp, str(n))
+                here.mkdir()
+                env = {"DATABASE_URL": f"postgresql+psycopg://postgres@127.0.0.1:{port}/part{n}", "PYTEST_DEBUG_TEMPROOT": str(here)}
+                return run([PY, "-m", "pytest", "-q", "-p", "no:warnings", "-p", "no:cacheprovider", "--tb=short", *parts[n]], api, env)
+
+            with ThreadPoolExecutor(PG_PARTS) as pool:
+                results = list(pool.map(one, range(PG_PARTS)))
+    finally:
+        subprocess.run(["docker", "stop", "-t", "1", name], capture_output=True)
+    bad = [out for ok, out in results if not ok]
+    if bad:
+        return False, "\n".join(bad)
+    return True, f"{sum(int(m[1]) for _, o in results if (m := re.search(r'(\d+) passed', o)))} passed on PostgreSQL"
 
 
 def api_tests() -> tuple[bool, str]:
     """The API tests in parts that run side by side, each with its own database, temp folder and coverage file.
-    Every test file is in exactly one part; coverage is judged on all parts together."""
-    api = ROOT / "services" / "api"
-    files = sorted((api / "tests").rglob("test_*.py"), key=lambda f: -f.stat().st_size)
-    parts: list[list[str]] = [[] for _ in range(API_PARTS)]
-    for i, f in enumerate(files):  # largest first, dealt back and forth, so the parts take about as long
-        lap, pos = divmod(i, API_PARTS)
-        parts[pos if lap % 2 == 0 else API_PARTS - 1 - pos].append(f.relative_to(api).as_posix())
+    Coverage is judged on all parts together."""
+    api, parts = ROOT / "services" / "api", _split(API_PARTS)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         def one(n: int) -> tuple[bool, str]:
             here = pathlib.Path(tmp, str(n))
@@ -106,7 +146,7 @@ def api_tests() -> tuple[bool, str]:
             ok, out = run([PY, "-m", "coverage", "report", "--fail-under=70", "--format=total"], api, env)
         passed = sum(int(m[1]) for _, o in results if (m := re.search(r"(\d+) passed", o)))
         skipped = sum(int(m[1]) for _, o in results if (m := re.search(r"(\d+) skipped", o)))
-        return ok, f"{passed} passed, {skipped} skipped in {len(files)} files; coverage {out.splitlines()[-1] if out else '?'}%"
+        return ok, f"{passed} passed, {skipped} skipped in {sum(map(len, parts))} files; coverage {out.splitlines()[-1] if out else '?'}%"
 
 
 def _all(results) -> tuple[bool, str]:
@@ -124,6 +164,7 @@ GATES = {
     "secrets": secret_scan,
     "migrations": migration_check,
     "api": api_tests,
+    "postgres": postgres_tests,  # needs Docker
     "proof": lambda: run([PY, "-m", "pytest", "-q", "-p", "no:warnings"], ROOT / "services" / "proof"),
     "mcp": lambda: run([PY, "-m", "pytest", "packages/mcp/tests", "-q", "-p", "no:warnings"], ROOT),
     "agent": lambda: run([PY, "-m", "pytest", "apps/agent/tests", "-q", "-p", "no:warnings", "-p", "no:cacheprovider"], ROOT),

@@ -15,6 +15,7 @@ from app.core.db import get_db
 from app.core.proof import emit
 from app.core.security import actor_of, get_current_user, SlidingWindowLimiter
 from app.core.pubsub import publish
+from app.core.workspace import bind
 from app.models.models import Alert, IntegrationAlertLink, IntegrationConnection, IntegrationMetric
 from app.schemas.schemas import IntegrationMetricOut, MetricIn
 
@@ -78,6 +79,7 @@ async def webhook(connection_id: int, request: Request, db: Session = Depends(ge
     token = request.headers.get("x-integration-token", "") or bearer
     if not row or not token or not hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), row.token_hash):
         raise HTTPException(status_code=401, detail="invalid integration credential")
+    bind(db, row.org_id)
     if row.provider == "otlp":
         raise HTTPException(status_code=400, detail="OTLP connections receive data at /v1/telemetry/otlp/{id}/v1/logs or /v1/traces")
     if not webhook_limiter.allow(str(row.id)):

@@ -833,7 +833,8 @@ chooses **Approve** or **Deny**.
 ### 14.3 Kill switch (emergency stop)
 
 If automation is doing harm, choose **Engage kill switch**. All scripts, automations and
-remediations stop until you choose **Release kill switch**. Both are recorded.
+remediations in your workspace stop until you choose **Release kill switch**. Both are recorded. Other workspaces are
+not affected.
 
 ### 14.4 Your password
 

@@ -147,6 +147,12 @@ the protected interface required by your fleet and firewall it to expected agent
 - **Password recovery** — configure `SMTP_HOST` and `SMTP_FROM`; authenticated SMTP
   also needs `SMTP_USER` and `SMTP_PASSWORD`. Reset links expire after 20 minutes
   and are single-use. Requests are rate-limited by client IP.
+- **Row rules between workspaces** — at each start the API creates the database role `proofos_workspace` and a row-level
+  security policy on every table with customer data, and refuses to start if it cannot. The API's own database user needs
+  to own the tables and be allowed to create roles (the bundled PostgreSQL user is). Restore a dump into a new server with
+  `pg_restore --no-owner --no-privileges`; the next start sets the rights again. A migration that changes the type of an
+  `org_id` column must drop that table's `workspace_…` policy first. `PROOFOS_WORKSPACE_RULES=off` is an emergency switch:
+  the application's own filters remain, the second barrier does not.
 - **WebSocket tenant isolation** — live events are sent only to clients with the
   matching organization claim; events without an organization are dropped.
 - **Backups** — back up Postgres (`pgdata`) and `omniroute-data` (if using the AI

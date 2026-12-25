@@ -262,7 +262,7 @@ def get_script(script_id: int, db: Session = Depends(get_db), user=Depends(get_c
 def queue_run(script_id: int, device_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
     if user.role not in {"admin", "manager"}:
         raise HTTPException(status_code=403, detail="admin/manager only")
-    kill_switch.require_disengaged(db)
+    kill_switch.require_disengaged(db, user.org_id)
     s = db.query(Script).filter(Script.id == script_id).first()
     if not s:
         raise HTTPException(status_code=404, detail="script not found")

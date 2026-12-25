@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.db import SessionLocal, get_db
 from app.core.proof import emit, public_key_hex
 from app.core.security import agent_actor, get_current_user, require_agent, verify_agent
+from app.core.workspace import bind
 from app.models.models import Device, MonitorDefinition, ScriptRun
 from app.services import agent_jobs, monitoring, probes
 
@@ -145,6 +146,10 @@ def _token_valid(db: Session, device_id: int, token: str) -> bool:
 
 def _ws_output(device_id: int, run_id: int, chunk: str) -> None:
     with SessionLocal() as db:
+        dev = db.get(Device, device_id)
+        if dev is None:
+            return
+        bind(db, dev.org_id)
         run = db.get(ScriptRun, run_id, with_for_update=True)
         if run and run.device_id == device_id and run.status in {"running", "cancelling"}:
             agent_jobs.append_output(db, run, chunk)
@@ -154,6 +159,7 @@ def _ws_hello(device_id: int, info: dict) -> None:
     with SessionLocal() as db:
         dev = db.get(Device, device_id)
         if dev:
+            bind(db, dev.org_id)
             dev.agent_version = str(info.get("version", ""))[:50] or dev.agent_version
             dev.status, dev.last_seen = "online", dt.datetime.now(dt.timezone.utc)
             from app.models.models import Alert
@@ -239,6 +245,7 @@ def self_enroll(payload: EnrollIn, request: Request, db: Session = Depends(get_d
         if not enroll_failure_limiter.allow(_login_rate_limit_key(request)):
             raise HTTPException(status_code=429, detail="too many failed enrollments, try again later")
         raise HTTPException(status_code=401, detail="enrollment key is not valid (it may have been replaced)")
+    bind(db, org.id)
     hostname = payload.hostname.strip()[:255]
     secret = _secrets.token_urlsafe(24)
     same_name = db.query(Device).filter(Device.org_id == org.id, Device.hostname == hostname).limit(2).all()

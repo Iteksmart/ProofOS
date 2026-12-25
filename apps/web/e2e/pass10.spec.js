@@ -52,8 +52,12 @@ test("devices show loading, empty, failure and recovery with an honest Last seen
   await page.getByTitle("Reload workspace data").click();
   await expect(page.getByRole("alert").filter({ hasText: "Could not load devices" })).toBeVisible();
   await expect(page.getByText("Bring your first endpoint into focus")).toHaveCount(0);
-  mode = "real";
-  await page.getByRole("button", { name: "Retry devices" }).click();
+  // The page also refreshes by itself, and then the button is rightly gone. So get ready to click first, and let the
+  // server recover only at the moment of the click.
+  const retry = page.getByRole("button", { name: "Retry devices" });
+  await retry.hover();
+  await page.exposeFunction("serverRecovers", () => { mode = "real"; });
+  await retry.evaluate(async (button) => { await window.serverRecovers(); button.click(); });
   await expect(page.getByRole("columnheader", { name: "Last seen" })).toBeVisible();
   const never = page.getByRole("row").filter({ hasText: "Never-seen pilot" });
   await expect(never.getByText("Never seen", { exact: true })).toBeVisible();
