@@ -33,12 +33,11 @@ def test_quotes():
 
 def test_sso_and_compliance_on_professional_timestamps_on_assured(auth_client):
     c, org_id, _ = auth_client
-    cfg = {"provider": "okta", "entity_id": "https://idp.example.test/x", "metadata_url": "https://idp.example.test/meta"}
     _set_plan(org_id, "essentials")
-    assert c.post(f"/v1/sso/config?org_id={org_id}", json=cfg).status_code == 402
+    assert c.post("/v1/sso/connection").status_code == 402
     assert c.get(f"/v1/audits?org_id={org_id}").status_code == 402
     _set_plan(org_id, "professional")
-    assert c.post(f"/v1/sso/config?org_id={org_id}", json=cfg).status_code == 200
+    assert c.post("/v1/sso/connection").status_code == 201
     assert c.get(f"/v1/audits?org_id={org_id}").status_code == 200 and c.get(f"/v1/reports?org_id={org_id}").status_code != 402
     locked = c.get(f"/v1/anchors?org_id={org_id}")
     assert locked.status_code == 402 and "Assured" in locked.json()["detail"] and c.get("/v1/telemetry/services").status_code == 402

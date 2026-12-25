@@ -33,6 +33,7 @@ export default defineConfig({
         PROOF_SIGNING_SEED_HEX: "00".repeat(32),
         ENV: "development",
         ALLOW_BOOTSTRAP: "true",
+        WEB_URL: process.env.PROOFOS_E2E_WEB_URL, // sign-in at a provider returns here
         PROOFOS_PLATFORM_ADMINS: "plans-operator@e2e-test.dev",
         GOOGLE_CLIENT_ID: "",
         GOOGLE_CLIENT_SECRET: "",

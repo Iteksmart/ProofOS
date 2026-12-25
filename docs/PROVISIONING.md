@@ -51,7 +51,7 @@ While a group decides, the role cannot be changed by hand.
 
 ## Signing in
 
-New people have no password. They use Google, SAML single sign-on, or **Forgot password** to set one.
+New people have no password. They use your single sign-on (see `SINGLE_SIGN_ON.md`), Google, or **Forgot password** to set one.
 
 ## Reference
 

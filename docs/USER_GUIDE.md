@@ -391,6 +391,12 @@ exports are shown as sent, not multiplied up.
 what-if checks, request access, and use an access grant an administrator approved. Everything else is refused. Only an
 administrator can change single sign-on, and only an administrator or manager can write a proof record by hand.
 
+### 3.18h-1 Single sign-on
+
+Open **Admin**, find **Single sign-on** and choose **Set up single sign-on** to let people sign in with their Microsoft Entra ID, Okta or
+other SAML account. Test it, turn it on, and if you want, require it for everyone except administrators. People enter their
+email on the sign-in page and choose **Continue with single sign-on**. Steps for each provider: `SINGLE_SIGN_ON.md`.
+
 ### 3.18i Multi-factor sign-in
 
 Open **Admin**, find **Multi-factor sign-in** and press **Set up**. Enter the key in an authenticator app (Microsoft or

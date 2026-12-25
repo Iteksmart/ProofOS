@@ -60,5 +60,4 @@ def test_engineers_cannot_change_sign_on_or_write_ledger_records(auth_client):
     c, org_id, _ = auth_client
     h = _login(c, org_id, "engineer")
     assert c.post("/v1/proof/emit", headers=h, json={"what": "fake.event", "payload": {}}).status_code == 403
-    r = c.post(f"/v1/sso/config?org_id={org_id}", headers=h, json={"provider": "oidc", "entity_id": "x"})
-    assert r.status_code in {402, 403}
+    assert c.post("/v1/sso/connection", headers=h).status_code == 403

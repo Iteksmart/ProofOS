@@ -699,24 +699,6 @@ class PatchOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class SsoConfigIn(BaseModel):
-    provider: str = "saml"
-    entity_id: str = ""
-    metadata_url: str = ""
-    enabled: bool = False
-
-
-class SsoConfigOut(BaseModel):
-    id: int
-    org_id: int
-    provider: str
-    entity_id: str
-    metadata_url: str
-    enabled: bool
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class PushRegister(BaseModel):
     org_id: int
     user_id: int

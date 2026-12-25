@@ -159,7 +159,7 @@ test("authenticator setup shows a key and password sign-in then asks for a code"
 
   await page.goto("/");
   await nav(page, "Admin").click();
-  await page.getByRole("button", { name: "Set up" }).click();
+  await page.getByRole("region", { name: "Multi-factor sign-in" }).getByRole("button", { name: "Set up" }).click();
   await expect(page.getByTestId("mfa-secret")).toHaveText(/^[A-Z2-7]{32}$/);
 
   const { secret } = await (await request.post(`${API}/v1/auth/mfa/setup`, { headers: mine })).json();
@@ -194,7 +194,7 @@ test("a workspace that requires multi-factor sign-in shows the setup screen inst
   await page.goto("/");
   await expect(page.getByText("Your workspace requires multi-factor sign-in.")).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Main navigation" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Set up" }).click();
+  await page.getByRole("region", { name: "Multi-factor sign-in" }).getByRole("button", { name: "Set up" }).click();
   await page.getByLabel("Your password").fill(password);
   await page.getByLabel("6-digit code").fill(await totp(await page.getByTestId("mfa-secret").innerText()));
   await page.getByRole("button", { name: "Turn on" }).click();

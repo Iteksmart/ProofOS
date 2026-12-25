@@ -881,7 +881,12 @@ tr.row-selected td { background: var(--acc-soft); }
 .provisioning > .admin-users, .provisioning > .ops-note, .provisioning > .ops-error, .provisioning > label { width: 100%; }
 .provisioning label { display: grid; gap: 6px; font-size: 12px; color: var(--tx-dim); max-width: 640px; }
 .provisioning input, .provisioning select { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--tx-strong); font-size: 13px; }
-.provisioning label input { width: 100%; }
+.provisioning label input, .provisioning label textarea { width: 100%; }
+.provisioning textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--tx-strong); font: 12px/1.4 ui-monospace, monospace; }
+.provisioning > form { width: 100%; }
+.sso-card { scroll-margin-top: 90px; }
+.provisioning label.check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--tx-strong); }
+.provisioning label.check input { width: auto; min-height: 0; }
 .provisioning label select { width: auto; justify-self: start; min-width: 160px; }
 .admin-users li small, .admin-approvals li small { display: block; color: var(--tx-dim); font-size: 11.5px; }
 .admin-add { display: grid; gap: 10px; margin-top: 12px; }

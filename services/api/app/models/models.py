@@ -360,17 +360,40 @@ class Patch(Base):
 
 
 class SsoConfig(Base):
-    """Per-tenant SSO/SAML identity configuration."""
+    """The identity provider a workspace signs in with (SAML 2.0). See services/saml.py."""
 
     __tablename__ = "sso_configs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), unique=True, index=True)
-    provider: Mapped[str] = mapped_column(String(50), default="saml")  # saml | oidc
-    entity_id: Mapped[str] = mapped_column(String(255), default="")
-    metadata_url: Mapped[str] = mapped_column(String(500), default="")
+    key: Mapped[str] = mapped_column(String(32), unique=True, index=True, default="", server_default="")  # in this workspace's sign-in addresses
+    entity_id: Mapped[str] = mapped_column(String(255), default="")  # the provider's
+    sso_url: Mapped[str] = mapped_column(String(1000), default="", server_default="")
+    certificates: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # JSON list, base64 DER
+    metadata_url: Mapped[str] = mapped_column(String(500), default="")  # empty when the XML was pasted
+    metadata_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    required: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # everyone but administrators must use it
+    tested_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tested_by: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    problem: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    problem_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class SsoLogin(Base):
+    """One sign-in at a workspace's identity provider, from the request to the finished sign-in. Kept for an hour."""
+
+    __tablename__ = "sso_logins"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # the SAML request ID
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"), index=True)
+    browser_sha256: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    state: Mapped[str] = mapped_column(String(10), default="started", server_default="started")  # test | started | verified | used
+    tester_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # an administrator testing: nobody is signed in
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    verified_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class TraceSpan(Base):

@@ -41,7 +41,7 @@ from app.schemas.schemas import (
 )
 
 settings = get_settings()
-from app.services import people, totp, vault
+from app.services import people, saml, totp, vault
 
 TURNED_OFF = "This account is turned off. Ask your administrator."
 
@@ -167,6 +167,8 @@ def login(payload: LoginIn, db: Session = Depends(get_db), _rl: None = Depends(r
         raise HTTPException(status_code=401, detail="bad credentials")
     if user.disabled_at is not None:
         raise HTTPException(status_code=403, detail=TURNED_OFF)
+    if saml.must_use(db, user):
+        raise HTTPException(status_code=403, detail="Your workspace signs in with single sign-on. Choose Continue with single sign-on.")
     if user.totp_enabled:
         _second_factor(db, user, payload.code)
     token = user_token(user, "password")

@@ -126,7 +126,7 @@ Checked on the live public site, `https://proofos.itechsmart.dev`, with `scripts
 | Vault | 7 | Automatic secret rotation for common systems (AD, local admin). |
 | Vulnerability matching (OSV + CISA KEV) | 7.5 | Advisories on CISA's Known Exploited Vulnerabilities list are flagged, counted and listed first, with the federal fix-by date and ransomware use; filter to exploited only; the AI security review ranks them first. Catalogue fetched daily with an offline fallback (live: catalogue 2026.11.30). Pending patches shown beside findings. For 9: Windows and macOS coverage (Linux distributions only today) and one-click fix through a staged rollout. |
 | Kill switch | 8 | Scope by customer or device group, not only global. |
-| SSO (SAML, Google), SCIM provisioning | 8 | Run SCIM against live Entra ID and Okta tenants; add OIDC and one SAML provider per workspace. |
+| SSO (SAML, Google), SCIM provisioning | 8 | Run SAML and SCIM against live Entra ID and Okta tenants; add OIDC. |
 
 ## Evidence and compliance
 

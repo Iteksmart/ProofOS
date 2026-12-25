@@ -1146,18 +1146,6 @@ def test_patch_register_and_deploy(auth_client):
     assert r.json()["run_id"]
 
 
-def test_sso_config_and_metadata(auth_client):
-    client, org_id, _ = auth_client
-    r = client.post("/v1/sso/config", params={"org_id": org_id}, json={"provider": "saml", "entity_id": "https://idp.example.com", "metadata_url": "https://idp.example.com/metadata", "enabled": True})
-    assert r.status_code == 200, r.text
-    assert r.json()["enabled"] is True
-    r = client.get(f"/v1/sso/config?org_id={org_id}")
-    assert r.json()["entity_id"] == "https://idp.example.com"
-    r = client.get("/v1/sso/sp-metadata")
-    assert r.status_code == 200, r.text
-    assert "EntityDescriptor" in r.text
-
-
 def test_root_cause_and_apm(auth_client):
     client, org_id, _ = auth_client
     r = client.post("/v1/devices", json={"org_id": org_id, "hostname": "ws-rc", "os": "Linux", "ip": "10.0.0.9"})
@@ -1196,13 +1184,6 @@ def test_google_sso_build_url(monkeypatch):
     assert "client_id=abc123" in url
     assert "state=mystate" in url
     assert "redirect_uri=http" in url
-
-
-def test_saml_acs_not_configured(auth_client):
-    client, org_id, _ = auth_client
-    r = client.post("/v1/sso/acs")
-    assert r.status_code == 400, r.text  # SAML_IDP_METADATA_URL unset in test env
-    assert "SAML_IDP_METADATA_URL" in r.json()["detail"]
 
 
 def test_push_register_and_status(auth_client):

@@ -8,6 +8,7 @@ Pricing (per managed endpoint per month, USD):
                           single sign-on (SAML), basic compliance audits and reports
   Assured       $7.50   + logs/metrics/traces and dashboards, independent timestamps (RFC 3161),
                           priority support
+Single sign-on is set up per workspace (services/saml.py).
 Changed 15 Dec 2026: single sign-on and basic compliance reports moved from Assured to Professional.
 Nobody loses a feature: workspaces keep what they had, and Assured keeps timestamps and telemetry.
 Paid plans have a $99 monthly minimum. Volume discounts: 10% from 500 endpoints, 20% from

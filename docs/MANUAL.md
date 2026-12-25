@@ -178,7 +178,8 @@ All settings are read from environment variables (via `.env`).
 | Variable | Purpose |
 |---|---|
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Google OIDC |
-| `SAML_ENTITY_ID` / `SAML_ACS_URL` / `SAML_IDP_METADATA_URL` | Okta/SAML |
+
+SAML is set up in each workspace under **Admin → Single sign-on** and needs only `WEB_URL` here.
 
 ---
 
@@ -404,15 +405,12 @@ Configure `ITECHSMART_MCP_URL` + `ITECHSMART_API_KEY`, then:
 3. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `WEB_URL`.
 4. Ensure the user's Google email matches a ProofOS user → click **Sign in with Google**.
 
-### 10.2 Okta / SAML 2.0
+### 10.2 SAML 2.0 (Microsoft Entra ID, Okta and others)
 
-1. Okta → Applications → **Create App Integration → SAML 2.0**.
-2. SSO URL: `https://<host>/v1/sso/acs`; Audience URI: `https://<host>/sp`.
-3. Add `email` attribute → `user.email`, Name ID = EmailAddress.
-4. Copy the **IdP metadata URL** → set `SAML_IDP_METADATA_URL`.
-5. `GET /v1/sso/sp-metadata` returns ProofOS's SP metadata for Okta.
+Each workspace connects its own provider. An administrator does it under **Admin → Single sign-on**: copy the three
+addresses to the provider, save the provider's metadata, test the sign-in, then turn it on.
 
-Full steps: `docs/OKTA.md`.
+Full steps: `docs/SINGLE_SIGN_ON.md`.
 
 ---
 

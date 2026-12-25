@@ -90,11 +90,6 @@ class Settings(BaseSettings):
     # Remote desktop providers (screen KVM). MeshCentral/VNC must be running on the endpoint.
     meshcentral_url: str = os.getenv("MESHCENTRAL_URL", "https://localhost:8096")
     vnc_port: int = int(os.getenv("VNC_PORT", "5900"))
-    # SSO/SAML (SP-side) — live IdP validation requires python3-saml + a real IdP.
-    saml_entity_id: str = os.getenv("SAML_ENTITY_ID", "https://proofos.local/sp")
-    saml_acs_url: str = os.getenv("SAML_ACS_URL", "https://proofos.local/v1/sso/acs")
-    saml_idp_metadata_url: str = os.getenv("SAML_IDP_METADATA_URL", "")
-    saml_idp_entity_id: str = os.getenv("SAML_IDP_ENTITY_ID", "")
     # Firebase Cloud Messaging (push notifications).
     fcm_project_id: str = os.getenv("FCM_PROJECT_ID", "")
     fcm_service_account_json: str = os.getenv("FCM_SERVICE_ACCOUNT_JSON", "")

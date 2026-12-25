@@ -108,7 +108,7 @@ endpoints at an average of $4.
 1. Signed Windows MSI and macOS pkg installers (removes "install Python first", the biggest deployment friction).
 2. A cloud server and status page (trust and uptime).
 3. Self-service billing portal (change card, cancel) through Stripe.
-4. Per-tenant single sign-on settings, so each client uses its own Microsoft Entra or Google sign-in.
+4. ~~Per-tenant single sign-on settings~~ Built: each workspace connects its own SAML provider. Next: a try-out with a live Entra ID or Okta tenant.
 5. SOC 2 Type I once there are 5–10 paying customers.
 
 ---
