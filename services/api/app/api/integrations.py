@@ -18,6 +18,7 @@ from app.core.pubsub import publish
 from app.core.workspace import bind
 from app.models.models import Alert, IntegrationAlertLink, IntegrationConnection, IntegrationMetric
 from app.schemas.schemas import IntegrationMetricOut, MetricIn
+from app.services import monitoring
 
 router = APIRouter()
 webhook_limiter = SlidingWindowLimiter(120, 60)
@@ -131,8 +132,22 @@ async def webhook(connection_id: int, request: Request, db: Session = Depends(ge
         link = db.query(IntegrationAlertLink).filter(IntegrationAlertLink.connection_id == row.id,
             IntegrationAlertLink.external_key == record["external_key"]).first()
         alert = db.get(Alert, link.alert_id) if link else None
+        fp = monitoring.fingerprint(row.org_id, None, row.provider, f"external:{row.id}:{record['external_key']}")
+        released = db.query(Alert).filter(Alert.org_id == row.org_id, Alert.fingerprint == fp).order_by(Alert.id.desc()).first()
+        if released is not None and (alert is None or released.id > alert.id):  # held by a maintenance window, raised when it ended
+            alert = released
+            if link is None:
+                link = IntegrationAlertLink(org_id=row.org_id, connection_id=row.id, external_key=record["external_key"])
+                db.add(link)
+            link.alert_id, link.status = alert.id, "firing"
+        if record["resolved"]:
+            if monitoring.drop_held(db, row.org_id, fp) and (alert is None or alert.acked):
+                continue  # it came and went during the window
+        elif (alert is None or link.status in {"new", "resolved"}) and monitoring.held_back(
+                db, row.org_id, None, row.provider, record["severity"], record["message"], fp):
+            continue
         if not alert:
-            alert = Alert(org_id=row.org_id, kind=row.provider)
+            alert = Alert(org_id=row.org_id, kind=row.provider, fingerprint=fp)
             db.add(alert)
             db.flush()
             link = IntegrationAlertLink(org_id=row.org_id, connection_id=row.id,

@@ -144,7 +144,7 @@ def run_checks(org_id: int, kind: str = Query("ping", pattern="^(ping|tcp)$"), p
         results.append({"device_id": dev.id, "hostname": dev.hostname, "status": r.status, "latency_ms": r.latency_ms, "detail": r.detail})
         key = f"sweep:{kind}:{port}"
         if r.status == "critical":
-            a, outcome = monitoring.raise_alert(db, org_id, dev.id, kind, "critical", f"{dev.hostname} unreachable at {target}: {r.detail}", key)
+            a, outcome = monitoring.raise_alert(db, org_id, dev.id, kind, "critical", f"{dev.hostname} unreachable at {target}: {r.detail}", key, recurring=True)
             if outcome == "new" and a is not None:
                 alerts.append(a)
         elif r.status == "ok":
@@ -339,7 +339,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.models import AlertMute, MonitorDefinition
+from sqlalchemy import func
+
+from app.models.models import AlertMute, HeldAlert, MonitorDefinition
+from app.services import monitoring
 
 
 class MonitorIn(BaseModel):
@@ -447,10 +450,25 @@ def run_definition_now(mid: int, db: Session = Depends(get_db), user=Depends(get
 @router.get("/mutes")
 def list_mutes(db: Session = Depends(get_db), user=Depends(get_current_user)):
     rows = db.query(AlertMute).filter(AlertMute.org_id == user.org_id).order_by(AlertMute.ends_at.desc()).limit(100).all()
+    waiting = dict(db.query(HeldAlert.mute_id, func.count()).filter(HeldAlert.org_id == user.org_id).group_by(HeldAlert.mute_id).all())
     now = _dt.datetime.now(_dt.timezone.utc)
     aware = lambda t: t if t.tzinfo else t.replace(tzinfo=_dt.timezone.utc)  # noqa: E731
-    return [{"id": r.id, "device_id": r.device_id, "kind": r.kind, "reason": r.reason, "starts_at": r.starts_at, "ends_at": r.ends_at,
+    return [{"id": r.id, "device_id": r.device_id, "kind": r.kind, "kind_label": monitoring.GROUPS.get(r.kind, (r.kind,))[0], "held": waiting.get(r.id, 0), "reason": r.reason, "starts_at": r.starts_at, "ends_at": r.ends_at,
              "suppressed": r.suppressed, "created_by": r.created_by, "active": aware(r.starts_at) <= now <= aware(r.ends_at)} for r in rows]
+
+
+@router.get("/mutes/kinds")
+def mute_kinds(user=Depends(get_current_user)):
+    """The groups of alerts a maintenance window can be limited to."""
+    return [{"kind": key, "label": label} for key, (label, _) in monitoring.GROUPS.items()]
+
+
+@router.get("/held")
+def list_held(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Alerts waiting for a maintenance window to end."""
+    rows = db.query(HeldAlert).filter(HeldAlert.org_id == user.org_id).order_by(HeldAlert.last_seen_at.desc()).limit(200).all()
+    return [{"id": r.id, "device_id": r.device_id, "mute_id": r.mute_id, "kind": r.kind, "severity": r.severity, "message": r.message,
+             "occurrences": r.occurrences, "first_seen_at": r.first_seen_at, "last_seen_at": r.last_seen_at} for r in rows]
 
 
 @router.post("/mutes", status_code=201)
@@ -458,6 +476,10 @@ def create_mute(payload: MuteIn, db: Session = Depends(get_db), user=Depends(get
     _writer(user)
     if payload.device_id and not db.query(Device).filter(Device.id == payload.device_id, Device.org_id == user.org_id).first():
         raise HTTPException(status_code=404, detail="device not found")
+    if payload.kind in monitoring.NEVER_HELD:
+        raise HTTPException(status_code=422, detail="calls for help are never held back")
+    if payload.kind.startswith("group:") and payload.kind not in monitoring.GROUPS:
+        raise HTTPException(status_code=422, detail="unknown alert group")
     now = _dt.datetime.now(_dt.timezone.utc)
     m = AlertMute(org_id=user.org_id, device_id=payload.device_id, kind=payload.kind, reason=payload.reason, starts_at=now,
                   ends_at=now + _dt.timedelta(minutes=payload.minutes), created_by=user.email)

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.models.models import Alert, Approval, Automation, AutomationRun, Device, RemediationOutcome, Script, ScriptRun, Ticket
+from app.services import monitoring
 
 
 def _matches(condition: str, context: dict, *, strict: bool = False) -> bool:
@@ -176,8 +177,13 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
         elif a.action in {"notify", "alert"}:
             sev = "warning" if a.action == "notify" else "critical"
             alert_context = {key: value for key, value in context.items() if key != "title"}
-            db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=f"Automation '{a.name}' fired: {trigger} {alert_context}"))
+            message = f"Automation '{a.name}' fired: {trigger} {alert_context}"
+            key = monitoring.fingerprint(org_id, context.get("device_id"), trigger, f"automation:{a.id}:{alert_context}")
             result = f"trigger={trigger} action={a.action}"
+            if monitoring.held_back(db, org_id, context.get("device_id"), trigger, sev, message, key):
+                result += ": held back by a maintenance window"
+            else:
+                db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=message))
         else:
             result = f"trigger={trigger} action={a.action}"
 

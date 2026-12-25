@@ -19,8 +19,8 @@ import logging
 from sqlalchemy.orm import Session
 
 from app.core.proof import emit
-from app.models.models import Alert, Device, Org, SecurityReview
-from app.services import plans, security_ai
+from app.models.models import Alert, Device, HeldAlert, Org, SecurityReview
+from app.services import monitoring, plans, security_ai
 
 log = logging.getLogger("proofos.security_monitor")
 ALERT_KIND = "security"
@@ -89,13 +89,20 @@ def review(db: Session, org_id: int, trigger: str = "scheduled", force: bool = F
                          signals=json.dumps(current), new_signals=json.dumps(new), facts_sha256=digest, created_at=now)
     db.add(row)
     hosts = {d.hostname: d.id for d in db.query(Device).filter(Device.org_id == org_id).all()}
+    # a finding held by a maintenance window and fixed during it is forgotten
+    still_true = {hashlib.sha256(f"{org_id}:{s['key']}".encode()).hexdigest() for s in current}
+    for held in db.query(HeldAlert).filter(HeldAlert.org_id == org_id, HeldAlert.kind == ALERT_KIND).all():
+        if held.fingerprint not in still_true:
+            db.delete(held)
     for s in new:
         fingerprint = hashlib.sha256(f"{org_id}:{s['key']}".encode()).hexdigest()
         if db.query(Alert).filter(Alert.org_id == org_id, Alert.fingerprint == fingerprint, Alert.acked.is_(False)).first():
             continue
-        db.add(Alert(org_id=org_id, device_id=hosts.get(s["endpoint"]), kind=ALERT_KIND, fingerprint=fingerprint,
-                     severity="critical" if s["severity"] == "critical" else "warning",
-                     message=f"{s['title']}. Security review: {result['summary'][:300]}", last_seen_at=now))
+        device_id, severity = hosts.get(s["endpoint"]), "critical" if s["severity"] == "critical" else "warning"
+        message = f"{s['title']}. Security review: {result['summary'][:300]}"
+        if not monitoring.held_back(db, org_id, device_id, ALERT_KIND, severity, message, fingerprint):
+            db.add(Alert(org_id=org_id, device_id=device_id, kind=ALERT_KIND, fingerprint=fingerprint, severity=severity,
+                         message=message, last_seen_at=now))
     db.commit()
     emit(db, "security.monitor.reviewed", {"review_id": row.id, "trigger": trigger, "engine": row.engine, "model": row.model,
          "risk_level": row.risk_level, "signals": len(current), "new_signals": [s["key"] for s in new][:50], "facts_sha256": digest},

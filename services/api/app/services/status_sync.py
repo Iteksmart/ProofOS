@@ -53,7 +53,7 @@ def _held_back(db: Session, dev: Device, kind: str, now: dt.datetime) -> bool:
     if dev.last_seen is None:
         return False
     last = _utc(dev.last_seen)
-    ended = any(last <= _utc(m.ends_at) < now and m.device_id in (None, dev.id) and (not m.kind or m.kind == kind)
+    ended = any(last <= _utc(m.ends_at) < now and monitoring.covers(m, dev.id, kind)
                 for m in db.query(AlertMute).filter(AlertMute.org_id == dev.org_id).all())
     if not ended:
         return False

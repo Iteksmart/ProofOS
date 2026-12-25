@@ -120,17 +120,21 @@ export function MonitorsPanel({ api, devices, canWrite }) {
   const [editing, setEditing] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState("");
-  const [mute, setMute] = useState({ device_id: "", reason: "", minutes: 60 });
+  const [mute, setMute] = useState({ device_id: "", kind: "", reason: "", minutes: 60 });
+  const [muteKinds, setMuteKinds] = useState([]);
+  const [held, setHeld] = useState([]);
   const [error, setError] = useState("");
   async function load() {
     try {
-      const [defs, muteRows] = await Promise.all([api("/v1/monitor/definitions"), api("/v1/monitor/mutes")]);
+      const [defs, muteRows, heldRows] = await Promise.all([api("/v1/monitor/definitions"), api("/v1/monitor/mutes"), api("/v1/monitor/held")]);
+      setHeld(heldRows);
       setRows(defs);
       setMutes(muteRows);
       setLoaded(true);
       setError("");
     } catch (e) { setError(e.message); }
   }
+  useEffect(() => { api("/v1/monitor/mutes/kinds").then(setMuteKinds).catch((e) => setError(e.message)); }, []);
   useEffect(() => { load(); const t = setInterval(load, 20000); return () => clearInterval(t); }, []);
   async function act(fn) { setError(""); try { await fn(); await load(); } catch (e) { setError(e.message); } }
   const host = (id) => devices.find((d) => d.id === id)?.hostname || "—";
@@ -174,18 +178,24 @@ export function MonitorsPanel({ api, devices, canWrite }) {
       </form>}
       <h3 className="ops-section-title mt-4">Maintenance windows</h3>
       {mutes.length ? <ul className="contact-list">{mutes.slice(0, 6).map((m) => <li key={m.id}><strong>{m.reason}</strong>
-        <small>{host(m.device_id)}{m.kind ? ` · ${m.kind}` : " · all alerts"} · until {when(m.ends_at)} · {m.suppressed} suppressed</small>
+        <small>{m.device_id ? host(m.device_id) : "All endpoints"} · {m.kind_label || "all alerts"} · until {when(m.ends_at)} · {m.suppressed} suppressed{m.held ? ` · ${m.held} waiting` : ""}</small>
         <Status tone={m.active ? "warn" : "neutral"}>{m.active ? "active" : "ended"}</Status>
         {canWrite && m.active && <button className="ops-link" onClick={() => act(() => api(`/v1/monitor/mutes/${m.id}/end`, { method: "POST" }))}>End now</button>}</li>)}</ul>
         : <p className="ops-muted">No maintenance windows.</p>}
+      {held.length > 0 && <><h4 className="ops-section-title mt-4">Waiting for the window to end</h4>
+        <ul className="contact-list" aria-label="Alerts waiting">{held.map((h) => <li key={h.id}><strong>{h.message}</strong>
+          <small>{h.device_id ? host(h.device_id) : "No endpoint"} · {when(h.first_seen_at)}{h.occurrences > 1 ? ` · ${h.occurrences} times` : ""}</small>
+          <Status tone={h.severity === "critical" ? "bad" : "warn"}>{h.severity}</Status></li>)}</ul></>}
       {canWrite && <form className="inline-fields" onSubmit={(e) => { e.preventDefault(); act(async () => {
-        await api("/v1/monitor/mutes", { method: "POST", body: JSON.stringify({ device_id: mute.device_id ? Number(mute.device_id) : null, reason: mute.reason, minutes: Number(mute.minutes) }) });
-        setMute({ device_id: "", reason: "", minutes: 60 }); }); }}>
+        await api("/v1/monitor/mutes", { method: "POST", body: JSON.stringify({ device_id: mute.device_id ? Number(mute.device_id) : null, kind: mute.kind, reason: mute.reason, minutes: Number(mute.minutes) }) });
+        setMute({ device_id: "", kind: "", reason: "", minutes: 60 }); }); }}>
         <label>Endpoint<select value={mute.device_id} onChange={(e) => setMute({ ...mute, device_id: e.target.value })}><option value="">All endpoints</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.hostname}</option>)}</select></label>
+        <label>Alerts to hold<select value={mute.kind} onChange={(e) => setMute({ ...mute, kind: e.target.value })}><option value="">All alerts</option>{muteKinds.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select></label>
         <label>Reason<input required minLength={3} value={mute.reason} onChange={(e) => setMute({ ...mute, reason: e.target.value })} placeholder="Firmware upgrade" /></label>
         <label>Minutes<input type="number" min="5" value={mute.minutes} onChange={(e) => setMute({ ...mute, minutes: e.target.value })} /></label>
         <button className="ops-button" type="submit">Start maintenance window</button>
       </form>}
+      {canWrite && <p className="ops-muted">Problems that are still there when the window ends are raised then. Security incidents come through unless you choose them by name, and calls for help always do. Grafana, Alertmanager and service objective alerts belong to no endpoint, so only a window for all endpoints holds them.</p>}
     </section>
   );
 }

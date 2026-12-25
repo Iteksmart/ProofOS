@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.proof import emit
 from app.models.models import Alert, Device, Org, Script, ScriptRun
-from app.services import discovery, kill_switch
+from app.services import discovery, kill_switch, monitoring
 
 MAX_KNOWN = 1000
 
@@ -51,8 +51,10 @@ def check(db: Session, org: Org) -> int:
     if known:
         for key in new[:10]:
             row = found[key]
-            db.add(Alert(org_id=org.id, kind="home.new_device", severity="warning", fingerprint=f"newdev:{key}"[:64],
-                         message=f"A new device joined your network: {row.get('hostname') or row['ip']} ({row['ip']}). If you do not recognise it, check your Wi-Fi password."))
+            fp = f"newdev:{key}"[:64]
+            message = f"A new device joined your network: {row.get('hostname') or row['ip']} ({row['ip']}). If you do not recognise it, check your Wi-Fi password."
+            if not monitoring.held_back(db, org.id, None, "home.new_device", "warning", message, fp):
+                db.add(Alert(org_id=org.id, kind="home.new_device", severity="warning", fingerprint=fp, message=message))
     org.known_hosts = json.dumps((known + new)[-MAX_KNOWN:])
     db.commit()
     return len(new) if known else 0

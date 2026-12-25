@@ -173,14 +173,14 @@ def record(db: Session, device: Device, disks: list[dict], health: list[dict]) -
         key = f"storage:{device.id}:{monitor_mount}"
         if v["used_percent"] >= WARN_PCT:
             raise_alert(db, device.org_id, device.id, "storage.full", "critical" if v["used_percent"] >= CRIT_PCT else "warning",
-                        f"{device.hostname} {monitor_mount} is {v['used_percent']}% full ({_gb(v['free_bytes'])} free)", key)
+                        f"{device.hostname} {monitor_mount} is {v['used_percent']}% full ({_gb(v['free_bytes'])} free)", key, recurring=True)
         else:
             resolve_alert(db, device.org_id, device.id, "storage.full", key)
         fkey = f"forecast:{device.id}:{monitor_mount}"
         if v["days_to_full"] is not None and v["days_to_full"] < FORECAST_DAYS and v["used_percent"] < CRIT_PCT:
             raise_alert(db, device.org_id, device.id, "storage.forecast", "warning",
                         f"{device.hostname} {monitor_mount} will be full in about {v['days_to_full']:g} days "
-                        f"(growing {_gb(v['growth_bytes_per_day'])} a day)", fkey)
+                        f"(growing {_gb(v['growth_bytes_per_day'])} a day)", fkey, recurring=True)
         else:
             resolve_alert(db, device.org_id, device.id, "storage.forecast", fkey)
     for d in health[:32]:
@@ -188,7 +188,7 @@ def record(db: Session, device: Device, disks: list[dict], health: list[dict]) -
         state = (d.get("health") or "unknown").lower()
         if state in ("unhealthy", "warning"):
             raise_alert(db, device.org_id, device.id, "storage.health", "critical" if state == "unhealthy" else "warning",
-                        f"{device.hostname}: disk {d.get('model') or d.get('name')} reports {state}{': ' + d['detail'] if d.get('detail') else ''}. Back it up and plan a replacement.", key)
+                        f"{device.hostname}: disk {d.get('model') or d.get('name')} reports {state}{': ' + d['detail'] if d.get('detail') else ''}. Back it up and plan a replacement.", key, recurring=True)
         elif state == "healthy":
             resolve_alert(db, device.org_id, device.id, "storage.health", key)
     if t.minute < 5:  # keep about 60 days of history

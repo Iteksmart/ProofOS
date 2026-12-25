@@ -582,9 +582,15 @@ attack.
 
 ### 5.3 Maintenance windows
 
-Planned work? Under **Maintenance windows**, choose the endpoint (or all), a reason and
-minutes, then **Start maintenance window**. Alerts in that window are counted but not sent.
-**End now** finishes it early.
+Planned work? Under **Maintenance windows**, choose the endpoint (or all), which alerts to hold (all, or one group such
+as backups or network devices), a reason and minutes, then **Start maintenance window**. **End now** finishes it early.
+
+- Alerts in the window are counted and not sent. This covers every source, including Grafana, Alertmanager, automations, service objectives and security reviews.
+- A problem that is still there when the window ends is raised then. One-time events, such as a failed backup, are listed under **Waiting for the window to end**; if the problem clears first, for example the next backup succeeds, nothing is raised.
+- Device restarts, network configuration changes and configuration drift are the planned work itself. They are counted, stay on their own pages, and are not raised afterwards.
+- **Security incidents and automatic containment always come through** a window for all alerts. To hold them, choose that group by name.
+- A family member's call for help is never held back.
+- Grafana, Alertmanager and service objective alerts belong to no endpoint, so only a window for all endpoints holds them.
 
 ---
 

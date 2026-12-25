@@ -129,7 +129,7 @@ def apply_result(db: Session, nd: NetworkDevice, r: dict) -> dict:
                 events.append(("snmp_ok_again", nd.host, "resolved"))
         else:
             _, outcome = raise_alert(db, nd.org_id, nd.device_id, "network.snmp", "warning",
-                                     f"{dev.hostname if dev else nd.host} answers but SNMP does not: {nd.last_error or 'no reply'}", skey)
+                                     f"{dev.hostname if dev else nd.host} answers but SNMP does not: {nd.last_error or 'no reply'}", skey, recurring=True)
             events.append(("snmp_failed", nd.host, outcome))
     key = f"netdev:{nd.id}"
     if dev:
@@ -138,7 +138,7 @@ def apply_result(db: Session, nd: NetworkDevice, r: dict) -> dict:
             dev.ip = nd.host[:50]
     if not reachable:
         _, outcome = raise_alert(db, nd.org_id, nd.device_id, "network.unreachable", "critical",
-                                 f"{dev.hostname if dev else nd.host} ({nd.host}) is not answering the collector: {nd.last_error or 'no reply'}", key)
+                                 f"{dev.hostname if dev else nd.host} ({nd.host}) is not answering the collector: {nd.last_error or 'no reply'}", key, recurring=True)
         events.append(("unreachable", nd.host, outcome))
     elif resolve_alert(db, nd.org_id, nd.device_id, "network.unreachable", key):
         events.append(("reachable_again", nd.host, "resolved"))

@@ -242,6 +242,7 @@ async def _monitor_loop() -> None:
                 from app.services import change_postcheck
 
                 change_postcheck.sweep(db)  # ten minutes after a change: did the computers it touched come back healthy
+                monitoring.release_held(db)  # before incidents and push: what maintenance windows held back and is still true
                 from app.services import incidents as incident_svc
 
                 incident_svc.sweep(db)  # before push: related alerts become one incident, one notification

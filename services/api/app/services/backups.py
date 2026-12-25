@@ -211,7 +211,7 @@ def sweep(db: Session, force: bool = False) -> int:
             dev = db.get(Device, a.device_id)
             hours = int((t - since).total_seconds() // 3600)
             _, outcome = raise_alert(db, a.org_id, a.device_id, "backup.missed", "warning",
-                                     f"No successful backup of {dev.hostname if dev else a.device_id} for {hours} hours (policy {p.name})", key)
+                                     f"No successful backup of {dev.hostname if dev else a.device_id} for {hours} hours (policy {p.name})", key, recurring=True)
             changed += outcome == "new"
     db.commit()
     return changed

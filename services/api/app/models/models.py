@@ -619,6 +619,24 @@ class AlertMute(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class HeldAlert(Base):
+    """An alert for something that happens once, waiting for a maintenance window to end. Dropped if the problem clears first."""
+
+    __tablename__ = "held_alerts"
+    __table_args__ = (UniqueConstraint("org_id", "fingerprint", name="uq_held_alert"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("orgs.id"))
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), nullable=True, index=True)
+    mute_id: Mapped[int] = mapped_column(ForeignKey("alert_mutes.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(50))
+    severity: Mapped[str] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(Text)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    occurrences: Mapped[int] = mapped_column(Integer, default=1)
+    first_seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class DevicePosture(Base):
     """Latest security-posture evaluation of an endpoint (disk encryption, firewall, AV, reboot, agent)."""
 

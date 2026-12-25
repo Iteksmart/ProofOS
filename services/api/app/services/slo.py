@@ -6,6 +6,7 @@ import datetime as dt
 from sqlalchemy.orm import Session
 
 from app.models.models import Alert, ServiceSlo, TelemetryEvent
+from app.services import monitoring
 
 _ERRORS = {"ERROR", "FATAL", "CRITICAL"}
 SLO_ALERT = "slo_breach"
@@ -59,7 +60,11 @@ def check(db: Session, org_id: int) -> list[dict]:
         tag = f"[SLO {slo.service}]"
         open_alert = db.query(Alert).filter(Alert.org_id == org_id, Alert.kind == SLO_ALERT, Alert.acked.is_(False),
             Alert.message.startswith(tag)).first()
-        if state["status"] == "breaching" and not open_alert:
+        mute = monitoring.active_mute(db, org_id, None, SLO_ALERT) if state["status"] == "breaching" and not open_alert else None
+        if mute is not None:
+            mute.suppressed += 1  # still breaching when the window ends: the next check raises it
+            db.commit()
+        elif state["status"] == "breaching" and not open_alert:
             alert = Alert(org_id=org_id, kind=SLO_ALERT, severity="critical", message=f"{tag} " + "; ".join(state["reasons"]))
             db.add(alert)
             db.commit()

@@ -349,9 +349,11 @@ def _detach_dependents(db: Session, device_id: int) -> None:
     PostgreSQL enforces these foreign keys; without this, any endpoint that ever raised
     an alert or ran a command could not be deleted. The signed proof ledger keeps the record.
     """
-    from app.models.models import Base
+    from app.models.models import Base, HeldAlert
 
     from sqlalchemy import select
+
+    db.query(HeldAlert).filter(HeldAlert.device_id == device_id).delete(synchronize_session=False)  # nothing left to warn about
 
     def detach(parent, ids, ancestry=()):
         for table in Base.metadata.tables.values():

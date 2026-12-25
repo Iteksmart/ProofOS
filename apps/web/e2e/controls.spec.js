@@ -30,8 +30,23 @@ test("monitors, maintenance windows, posture and the change workflow work in the
   await row.getByRole("button", { name: "Run now" }).click();
   await expect(row).toContainText("ok");
   await monitors.getByLabel("Reason").fill("Planned firmware upgrade");
+  await monitors.getByLabel("Alerts to hold").selectOption({ label: "Grafana and Alertmanager" });
   await monitors.getByRole("button", { name: "Start maintenance window" }).click();
   await expect(monitors.getByText("Planned firmware upgrade")).toBeVisible();
+  await expect(monitors.getByText(/All endpoints · Grafana and Alertmanager/)).toBeVisible();
+
+  // An outside alert during the window waits on the list, and is raised after the window ends.
+  const hook = await (await request.post(`${API}/v1/integrations/connections?org_id=${auth.org.id}`, { headers, data: { name: "Grafana QA", provider: "grafana" } })).json();
+  const sent = await request.post(`${API}/v1/integrations/webhooks/${hook.id}`, { headers: { "X-Integration-Token": hook.token },
+    data: { alerts: [{ status: "firing", labels: { alertname: "Queue stuck", severity: "critical" }, annotations: {} }] } });
+  expect(sent.status()).toBe(202);
+  await nav("Overview");
+  await nav("Monitor");
+  await expect(monitors.getByRole("list", { name: "Alerts waiting" })).toContainText("Queue stuck");
+  await monitors.getByRole("button", { name: "End now" }).click();
+  await expect(monitors.getByRole("list", { name: "Alerts waiting" })).toHaveCount(0, { timeout: 60000 });
+  const raised = await (await request.get(`${API}/v1/monitor/alerts?org_id=${auth.org.id}`, { headers })).json();
+  expect(raised.filter((a) => a.message.includes("Queue stuck"))).toHaveLength(1);
 
   // Posture: the endpoint without disk encryption is non-compliant.
   await nav("Posture");

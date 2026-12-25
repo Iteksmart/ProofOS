@@ -133,7 +133,7 @@ test("monitor + scripts + automations", async ({ page }) => {
   await bootstrap(page);
   await registerDevice(page, "monitor-ws-01");
   await nav("Monitor")(page);
-  await page.getByLabel("Device").selectOption({ index: 1 });
+  await page.getByLabel(/^Device/).selectOption({ index: 1 });
   await page.getByPlaceholder("10.0.0.1:443").fill("10.1.1.1:80");
   await page.getByRole("button", { name: "Add check" }).click();
   await expect(page.getByText("10.1.1.1:80")).toBeVisible({ timeout: 10000 });
