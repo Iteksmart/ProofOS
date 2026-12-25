@@ -9,7 +9,7 @@ os.environ.setdefault("PROOF_SIGNING_SEED_HEX", "00" * 32)
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, text
+from sqlalchemy import Engine, event, inspect, text
 
 
 @event.listens_for(Engine, "connect")
@@ -39,7 +39,7 @@ def client(monkeypatch):
     from app.main import app
 
     if engine.dialect.name == "postgresql":  # building the tables for every test is slow there; empty them instead
-        if not _built:
+        if not _built or not inspect(engine).has_table("orgs"):  # test_api.py removes the tables when it is done
             main.init_db()
             _built.append(True)
         monkeypatch.setattr(main, "init_db", lambda: None)

@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 const API = "http://127.0.0.1:8018";
 
+// The page may still be refreshing when a test ends; an answer cut off then is not a failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("an alert says which services it takes down", async ({ page, request }) => {
   const auth = await (await request.post(`${API}/v1/auth/bootstrap`, { data: { name: `Alert QA ${Date.now()}` } })).json();
   const headers = { Authorization: `Bearer ${auth.access_token}` };
