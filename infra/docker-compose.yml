@@ -1,7 +1,12 @@
+# Memory limits: each service has a ceiling well above its measured peak, so one runaway part restarts alone and cannot
+# take the whole machine down. Swap is off for them on purpose: a clean restart beats minutes of crawling. They are
+# ceilings, not reservations. See docs/PRODUCTION.md before lowering one.
 services:
   postgres:
     image: postgres:15-alpine
     restart: unless-stopped
+    mem_limit: ${PROOFOS_POSTGRES_MEMORY:-3g}
+    memswap_limit: ${PROOFOS_POSTGRES_MEMORY:-3g}
     networks: [data]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-proofos}
@@ -33,7 +38,11 @@ services:
 
   redis:
     image: redis:7-alpine
+    # Refuses new data at this size instead of being stopped at the container limit. It holds only live messages.
+    command: [redis-server, --maxmemory, 256mb, --maxmemory-policy, noeviction]
     restart: unless-stopped
+    mem_limit: ${PROOFOS_REDIS_MEMORY:-384m}
+    memswap_limit: ${PROOFOS_REDIS_MEMORY:-384m}
     networks: [data]
     ports:
       - "127.0.0.1:6379:6379"
@@ -45,6 +54,8 @@ services:
 
   api:
     restart: unless-stopped
+    mem_limit: ${PROOFOS_API_MEMORY:-3g}
+    memswap_limit: ${PROOFOS_API_MEMORY:-3g}
     networks:
       web: {}
       data: {}
@@ -100,6 +111,8 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
     restart: unless-stopped
+    mem_limit: ${PROOFOS_CLICKHOUSE_MEMORY:-3g}
+    memswap_limit: ${PROOFOS_CLICKHOUSE_MEMORY:-3g}
     # The API reaches it on the internal data network. Docker publishes no ports for a container that is only on
     # an internal network, so a private network shared with nothing else carries the loopback-only, password-protected port.
     networks: [data, clickhouse-host]
@@ -123,6 +136,8 @@ services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.110.0
     restart: unless-stopped
+    mem_limit: ${PROOFOS_OTEL_MEMORY:-512m}
+    memswap_limit: ${PROOFOS_OTEL_MEMORY:-512m}
     profiles: ["telemetry"]
     networks: [web]
     # Apps send OTLP (gRPC 4317 or protobuf/JSON HTTP 4318) here; the collector forwards to ProofOS as OTLP/JSON.
@@ -142,6 +157,8 @@ services:
   omniroute:
     image: diegosouzapw/omniroute:latest
     restart: unless-stopped
+    mem_limit: ${PROOFOS_OMNIROUTE_MEMORY:-1536m}
+    memswap_limit: ${PROOFOS_OMNIROUTE_MEMORY:-1536m}
     networks: [ai]
     profiles: ["ai"]
     ports:
@@ -153,6 +170,8 @@ services:
 
   proof:
     restart: unless-stopped
+    mem_limit: ${PROOFOS_PROOF_MEMORY:-512m}
+    memswap_limit: ${PROOFOS_PROOF_MEMORY:-512m}
     networks: [data]
     build:
       context: ../services/proof
@@ -169,6 +188,8 @@ services:
 
   web:
     restart: unless-stopped
+    mem_limit: ${PROOFOS_WEB_MEMORY:-256m}
+    memswap_limit: ${PROOFOS_WEB_MEMORY:-256m}
     networks:
       web:
         # Fixed so the API's TRUSTED_PROXY_IPS always matches; otherwise visitors' real addresses are lost.
@@ -187,6 +208,8 @@ services:
   meshcentral:
     image: ${MESHCENTRAL_IMAGE:-meshcentral/meshcentral:latest}
     restart: unless-stopped
+    mem_limit: ${PROOFOS_MESHCENTRAL_MEMORY:-1g}
+    memswap_limit: ${PROOFOS_MESHCENTRAL_MEMORY:-1g}
     networks: [meshcentral]
     ports:
       - "${MESHCENTRAL_WEB_BIND_IP:-127.0.0.1}:8096:8086"

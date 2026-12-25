@@ -215,6 +215,10 @@ jobs:
           cp .env.example .env
           docker compose -f infra/docker-compose.yml config --quiet
           docker compose -f infra/docker-compose.yml -f infra/docker-compose.production.yml config --quiet
+      - name: Every service has a memory limit
+        run: |
+          docker compose -f infra/docker-compose.yml -f infra/docker-compose.itechsmart.yml --profile "*" config --format json |
+            jq -e '[.services | to_entries[] | select((.value.mem_limit // "0" | tonumber) == 0) | .key] | if . == [] then true else error("no mem_limit: \(.)") end'
 
   e2e:
     name: E2E (Playwright)

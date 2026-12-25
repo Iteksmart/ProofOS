@@ -153,6 +153,24 @@ the protected interface required by your fleet and firewall it to expected agent
   `pg_restore --no-owner --no-privileges`; the next start sets the rights again. A migration that changes the type of an
   `org_id` column must drop that table's `workspace_…` policy first. `PROOFOS_WORKSPACE_RULES=off` is an emergency switch:
   the application's own filters remain, the second barrier does not.
+- **Memory limits** — every container has a ceiling, so a runaway part is stopped and restarted by itself instead of
+  taking the server down. They are ceilings, not reservations: normal use is about 2 GB in total. Change one in the
+  environment Compose reads (for example `PROOFOS_API_MEMORY=2g`), then run `up -d` again.
+
+  | Service | Setting | Default | Highest seen under test load |
+  |---|---|---|---|
+  | api (4 workers) | `PROOFOS_API_MEMORY` | 3g | 1.8 GB |
+  | postgres | `PROOFOS_POSTGRES_MEMORY` | 3g | 1.6 GB |
+  | clickhouse | `PROOFOS_CLICKHOUSE_MEMORY` | 3g | 2.1 GB in normal use |
+  | meshcentral | `PROOFOS_MESHCENTRAL_MEMORY` | 1g | 0.5 GB in normal use |
+  | proof | `PROOFOS_PROOF_MEMORY` | 512m | 0.2 GB in normal use |
+  | redis | `PROOFOS_REDIS_MEMORY` | 384m | under 0.1 GB in normal use |
+  | web | `PROOFOS_WEB_MEMORY` | 256m | under 0.1 GB in normal use |
+  | omniroute, otel-collector (optional) | `PROOFOS_OMNIROUTE_MEMORY`, `PROOFOS_OTEL_MEMORY` | 1536m, 512m | not measured |
+
+  On a small server, lower `PROOFOS_API_WORKERS` before lowering the API limit. Keep the Redis limit above 256 MB: Redis
+  refuses new data at that size by itself. If a container keeps restarting, `docker inspect -f '{{.State.OOMKilled}}'`
+  says whether memory was the reason.
 - **WebSocket tenant isolation** — live events are sent only to clients with the
   matching organization claim; events without an organization are dropped.
 - **Backups** — back up Postgres (`pgdata`) and `omniroute-data` (if using the AI
