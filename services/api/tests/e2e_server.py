@@ -3,6 +3,7 @@
 Starts from an empty database, and allows many sign-ins a minute: all tests sign in from one address, and on a fast
 machine they pass the real limit of 10. That limit itself is tested in test_api.py.
 """
+import os
 import pathlib
 import sys
 
@@ -16,6 +17,9 @@ if __name__ == "__main__":
     for name in ("e2e.db", "e2e.db-journal"):
         (API / name).unlink(missing_ok=True)
 
+    # SQLite lets one writer in at a time. The security monitor starts by itself after two minutes and would make a test
+    # that is saving at that moment wait past its limit. No browser test uses it; the API tests cover it.
+    os.environ["PROOFOS_SECURITY_MONITOR_MINUTES"] = "0"
     from app.core import security
     from app.main import app
 
