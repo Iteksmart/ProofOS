@@ -12,8 +12,9 @@ import re
 from sqlalchemy.orm import Session
 
 from app.core.proof import emit
-from app.models.models import Device, NetworkDevice
+from app.models.models import Alert, Device, NetworkDevice
 from app.services import vault
+from app.services import automation_engine
 from app.services.monitoring import raise_alert, resolve_alert
 
 # Enterprise numbers (IANA) under 1.3.6.1.4.1 -> vendor
@@ -132,17 +133,27 @@ def apply_result(db: Session, nd: NetworkDevice, r: dict) -> dict:
                                      f"{dev.hostname if dev else nd.host} answers but SNMP does not: {nd.last_error or 'no reply'}", skey, recurring=True)
             events.append(("snmp_failed", nd.host, outcome))
     key = f"netdev:{nd.id}"
+    went_offline = False
     if dev:
         dev.status, dev.last_seen = ("online" if reachable else "offline"), (t if reachable else dev.last_seen)
         if dev.ip != nd.host and re.fullmatch(r"[0-9a-fA-F.:]+", nd.host):
             dev.ip = nd.host[:50]
     if not reachable:
-        _, outcome = raise_alert(db, nd.org_id, nd.device_id, "network.unreachable", "critical",
+        alert, outcome = raise_alert(db, nd.org_id, nd.device_id, "network.unreachable", "critical",
                                  f"{dev.hostname if dev else nd.host} ({nd.host}) is not answering the collector: {nd.last_error or 'no reply'}", key, recurring=True)
         events.append(("unreachable", nd.host, outcome))
+        # Never polled before (was_reachable is None): a wrong address, not an outage. The outcome is "new" once per outage or
+        # when a maintenance window ends, and again after someone acknowledges the alert; that last one must not run the rules.
+        went_offline = bool(dev and dev.last_seen and was_reachable is not None and outcome == "new" and not db.query(Alert.id).filter(
+            Alert.org_id == nd.org_id, Alert.device_id == dev.id, Alert.kind == "network.unreachable", Alert.id != alert.id,
+            Alert.created_at >= dev.last_seen).first())
     elif resolve_alert(db, nd.org_id, nd.device_id, "network.unreachable", key):
         events.append(("reachable_again", nd.host, "resolved"))
+    if reachable:
+        automation_engine.device_came_back(db, nd.org_id, nd.device_id)
     db.commit()
+    if went_offline:
+        automation_engine.device_went_offline(db, dev)
     if was_reachable is not None and was_reachable != reachable:
         emit(db, "network.device.reachable" if reachable else "network.device.unreachable", {"network_device_id": nd.id, "host": nd.host},
              {"actor_id": nd.collector_id, "actor_type": "agent"}, {"org_id": nd.org_id, "device_id": nd.device_id}, {"reason": "collector poll"})

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models.models import Alert, Approval, Automation, AutomationRun, Device, RemediationOutcome, Script, ScriptRun, Ticket
-from app.services import monitoring
+from app.models.models import Alert, Approval, Automation, AutomationRun, Device, HeldAlert, NetworkDevice, RemediationOutcome, Script, ScriptRun, Ticket
+from app.services import kill_switch, monitoring
+
+log = logging.getLogger("proofos.automations")
+OFFLINE = "device.offline"
 
 
 def _matches(condition: str, context: dict, *, strict: bool = False) -> bool:
@@ -38,6 +42,24 @@ def _matches(condition: str, context: dict, *, strict: bool = False) -> bool:
             return False
         return a > e if op == "gt" else a < e
     return not strict
+
+
+def device_went_offline(db: Session, device: Device) -> None:
+    """Run the workspace's "an endpoint goes offline" rules. Call once per outage, after committing. A broken rule must not
+    stop the caller, which is watching every other endpoint too."""
+    try:
+        evaluate(db, device.org_id, OFFLINE, {"device_id": device.id, "hostname": device.hostname, "device_type": device.device_type or "workstation",
+                                              "os": device.os or "", "status": "offline"})
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        log.warning("offline rules failed for device %s: %s", device.id, type(exc).__name__)
+
+
+def device_came_back(db: Session, org_id: int, device_id: int) -> None:
+    """Close what the offline rules raised, like the offline alert itself. The caller commits."""
+    db.query(Alert).filter(Alert.org_id == org_id, Alert.device_id == device_id, Alert.kind == OFFLINE, Alert.acked.is_(False)).update(
+        {"acked": True}, synchronize_session=False)
+    db.query(HeldAlert).filter(HeldAlert.org_id == org_id, HeldAlert.device_id == device_id, HeldAlert.kind == OFFLINE).delete(synchronize_session=False)
 
 
 def _blast_radius(context: dict) -> int:
@@ -96,6 +118,20 @@ def simulate(db: Session, org_id: int, trigger: str, context: dict | None = None
     return plan
 
 
+def _already_waiting(db: Session, a: Automation, device_id: int, mode: str) -> bool:
+    """An endpoint that keeps dropping off must not pile up the same script, approval or ticket."""
+    if mode == "auto":
+        found = db.query(ScriptRun.id).filter(ScriptRun.org_id == a.org_id, ScriptRun.device_id == device_id,
+                                              ScriptRun.script_id == a.remediation_script_id, ScriptRun.status == "pending")
+    elif mode == "manual":
+        found = db.query(Ticket.id).filter(Ticket.org_id == a.org_id, Ticket.device_id == device_id, Ticket.title == f"Remediation needed: {a.name}",
+                                           Ticket.status.notin_(("closed", "resolved", "cancelled")))
+    else:
+        found = db.query(Approval.id).filter(Approval.org_id == a.org_id, Approval.requester_id == f"automation:{a.id}",
+                                             Approval.target_id == device_id, Approval.status == "pending")
+    return found.first() is not None
+
+
 def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None) -> list[AutomationRun]:
     """Run enabled automations. Remediation is routed by autonomy:
     manual → escalate to a ticket; semi → human Approval; auto → execute (recorded outcome).
@@ -126,10 +162,17 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
                 result = "remediation skipped: missing script_id or device_id"
             elif level == "off":
                 result = "remediation skipped: AI and automation are off for this client"
+            elif db.query(NetworkDevice.id).filter(NetworkDevice.device_id == device.id).first():
+                result = "remediation skipped: a network device has no agent to run a script"
+            elif kill_switch.engaged(db, org_id):
+                result = "remediation skipped: the kill switch is engaged"
+            elif _already_waiting(db, a, device_id, mode):
+                result = "remediation skipped: the one from last time is still waiting"
             elif mode == "manual":
                 db.add(
                     Ticket(
                         org_id=org_id,
+                        device_id=device_id,
                         title=f"Remediation needed: {a.name}",
                         body=f"Trigger {trigger} on device {device_id}",
                         priority="high",
@@ -141,6 +184,8 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
                 db.add(ScriptRun(org_id=org_id, device_id=device_id, script_id=a.remediation_script_id, status="pending"))
                 db.add(RemediationOutcome(org_id=org_id, action=a.name, script_id=a.remediation_script_id, device_id=device_id, success=None, note="auto-executed"))
                 result = f"auto-executed script #{a.remediation_script_id} on device {device_id}"
+                if trigger == OFFLINE:
+                    result = f"script #{a.remediation_script_id} is queued and runs if device {device_id} reconnects within 24 hours"
             else:  # semi
                 db.add(
                     Approval(
@@ -178,12 +223,15 @@ def evaluate(db: Session, org_id: int, trigger: str, context: dict | None = None
             sev = "warning" if a.action == "notify" else "critical"
             alert_context = {key: value for key, value in context.items() if key != "title"}
             message = f"Automation '{a.name}' fired: {trigger} {alert_context}"
+            if trigger == OFFLINE and context.get("hostname"):
+                message = f"Automation '{a.name}': {context['hostname']} went offline"
             key = monitoring.fingerprint(org_id, context.get("device_id"), trigger, f"automation:{a.id}:{alert_context}")
             result = f"trigger={trigger} action={a.action}"
             if monitoring.held_back(db, org_id, context.get("device_id"), trigger, sev, message, key):
                 result += ": held back by a maintenance window"
             else:
-                db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=message))
+                db.add(Alert(org_id=org_id, device_id=context.get("device_id"), kind=trigger, severity=sev, message=message,
+                             no_group=trigger == OFFLINE))  # one outage, already alerted: not "several problems"
         else:
             result = f"trigger={trigger} action={a.action}"
 

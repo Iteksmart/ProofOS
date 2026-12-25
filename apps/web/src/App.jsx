@@ -192,6 +192,9 @@ function Field({ label, children }) {
 
 const inputCls = "field-input";
 const TRIGGER_LABELS = { "ticket.opened": "A ticket is opened", "ticket.closed": "A ticket is closed", "device.offline": "An endpoint goes offline" };
+const CONDITION_HINTS = { "device.offline": '{"field":"device_type","op":"eq","value":"server"}' };
+const actionsFor = (trigger) => Object.entries(ACTION_LABELS).filter(([v]) => v !== "raise_ticket_priority" || trigger === "ticket.opened");
+const actionAfter = (trigger, action) => (actionsFor(trigger).some(([v]) => v === action) ? action : "notify");
 const ACTION_LABELS = { notify: "Notify the team", alert: "Raise an alert", raise_ticket_priority: "Raise new ticket priority to High", remediate: "Run a fix (script)" };
 const STARTER_SCRIPTS = [
   { name: "Linux disk usage", version: "1.0.0", body: "df -hP" },
@@ -1949,13 +1952,13 @@ export default function App() {
               <h2 className="ops-section-title">New rule: when something happens, do something</h2>
               <Field label="Name"><input className={inputCls} required placeholder="name" value={newAutomation.name} onChange={(e) => setNewAutomation({ ...newAutomation, name: e.target.value })} /></Field>
               <Field label="When">
-                <select className={inputCls} value={newAutomation.trigger} onChange={(e) => setNewAutomation({ ...newAutomation, trigger: e.target.value })}>
+                <select className={inputCls} value={newAutomation.trigger} onChange={(e) => setNewAutomation({ ...newAutomation, trigger: e.target.value, action: actionAfter(e.target.value, newAutomation.action) })}>
                   {Object.entries(TRIGGER_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </Field>
               <Field label="Do">
                 <select className={inputCls} value={newAutomation.action} onChange={(e) => setNewAutomation({ ...newAutomation, action: e.target.value })}>
-                  {Object.entries(ACTION_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {actionsFor(newAutomation.trigger).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </Field>
               {newAutomation.action === "remediate" && (
@@ -1973,14 +1976,17 @@ export default function App() {
                   </Field>
                 </>
               )}
-              <Field label="Only if (optional)"><input className={inputCls} placeholder='condition JSON {"field":"priority","op":"eq","value":"urgent"}' value={newAutomation.condition} onChange={(e) => setNewAutomation({ ...newAutomation, condition: e.target.value })} /></Field>
+              <Field label="Only if (optional)"><input className={inputCls} placeholder={`condition JSON ${CONDITION_HINTS[newAutomation.trigger] || '{"field":"priority","op":"eq","value":"urgent"}'}`} value={newAutomation.condition} onChange={(e) => setNewAutomation({ ...newAutomation, condition: e.target.value })} /></Field>
               <span className="ops-head-actions">
                 <button className="ops-button primary" type="submit">Create rule</button>
-                <button className="ops-button" type="button" title="Shows what your rules would do for an urgent ticket, without doing it" onClick={() => runAction(async () => {
-                  const j = await api(`/v1/automations/simulate`, { method: "POST", body: JSON.stringify({ org_id: orgId, trigger: newAutomation.trigger || "ticket.opened", context: { priority: "urgent" } }) });
+                <button className="ops-button" type="button" title={newAutomation.trigger === "device.offline" ? "Shows what your rules would do if your first endpoint went offline, without doing it" : "Shows what your rules would do for an urgent ticket, without doing it"} onClick={() => runAction(async () => {
+                  const d = newAutomation.trigger === "device.offline" ? devices[0] : null;
+                  const context = d ? { device_id: d.id, hostname: d.hostname, device_type: d.device_type || "workstation", os: d.os || "", status: "offline" } : { priority: "urgent" };
+                  const j = await api(`/v1/automations/simulate`, { method: "POST", body: JSON.stringify({ org_id: orgId, trigger: newAutomation.trigger || "ticket.opened", context }) });
                   return j;
                 }, (j) => "Simulation: " + (j.length ? j.map((p) => `${p.name} → ${p.would_fire ? `${p.planned} (blast ${p.blast_radius}, safe path: ${p.safe_path})` : "not fired"}`).join(" | ") : "no matching rules."))}>Simulate</button>
               </span>
+              {newAutomation.trigger === "device.offline" && <p className="ops-muted">Fires once when an agent has been silent for 10 minutes, or a network device stops answering. A maintenance window holds it back until the window ends. A script you choose to run automatically is queued, and runs if the endpoint reconnects within 24 hours. Network devices have no agent, so scripts do not run on them.</p>}
             </form>
             {automations.length ? <Table head={["Rule", "When", "Do", "Only if", "Status", ""]}>
               {automations.map((a) => (
@@ -1998,8 +2004,8 @@ export default function App() {
               <Panel title={`Edit rule · ${editAuto.name}`} onClose={() => setEditAuto(null)}>
                 <div className="form-row grid md:grid-cols-4 gap-2">
                   <Field label="Name"><input className={inputCls} value={editAuto.name} onChange={(e) => setEditAuto({ ...editAuto, name: e.target.value })} /></Field>
-                  <Field label="When"><select className={inputCls} value={editAuto.trigger} onChange={(e) => setEditAuto({ ...editAuto, trigger: e.target.value })}>{Object.entries(TRIGGER_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
-                  <Field label="Do"><select className={inputCls} value={editAuto.action} onChange={(e) => setEditAuto({ ...editAuto, action: e.target.value })}>{Object.entries(ACTION_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                  <Field label="When"><select className={inputCls} value={editAuto.trigger} onChange={(e) => setEditAuto({ ...editAuto, trigger: e.target.value, action: actionAfter(e.target.value, editAuto.action) })}>{Object.entries(TRIGGER_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+                  <Field label="Do"><select className={inputCls} value={editAuto.action} onChange={(e) => setEditAuto({ ...editAuto, action: e.target.value })}>{actionsFor(editAuto.trigger).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
                   <Field label="Only if"><input className={inputCls} value={editAuto.condition || ""} onChange={(e) => setEditAuto({ ...editAuto, condition: e.target.value })} /></Field>
                 </div>
                 <button className="ops-button primary" onClick={() => runAction(async () => { await api(`/v1/automations/${editAuto.id}`, { method: "PATCH", body: JSON.stringify(editAuto) }); setEditAuto(null); load(); }, "Automation rule updated.")}>Save</button>

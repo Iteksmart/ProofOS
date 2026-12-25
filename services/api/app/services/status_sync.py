@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.pubsub import publish
 from app.models.models import Alert, AlertMute, Device, DeviceMetric
-from app.services import monitoring
+from app.services import automation_engine, monitoring
 from app.services.notifier import send_alert
 
 ONLINE_AFTER_S = 180   # heartbeat within 3 min → online
@@ -71,6 +71,7 @@ def sync_device_statuses(db: Session, org_id: int | None = None) -> dict:
 
     changed = 0
     new_alerts: list[Alert] = []
+    went_offline: list[Device] = []
     # Only consider devices that have heartbeated at least once (agent enrolled). One query, not one per device.
     reporting = {i for (i,) in db.query(DeviceMetric.device_id).filter(DeviceMetric.device_id.in_([d.id for d in devices])).distinct().all()} if devices else set()
     for dev in devices:
@@ -87,6 +88,8 @@ def sync_device_statuses(db: Session, org_id: int | None = None) -> dict:
         if desired == "online":
             db.query(Alert).filter(Alert.org_id == dev.org_id, Alert.device_id == dev.id,
                 Alert.kind.in_(["device_stale", "device_offline"]), Alert.acked.is_(False)).update({"acked": True}, synchronize_session=False)
+            if dev.status != "online":
+                automation_engine.device_came_back(db, dev.org_id, dev.id)
         moved = desired != dev.status
         if not moved and not (desired in {"stale", "offline"} and _held_back(db, dev, f"device_{desired}", now)):
             continue
@@ -106,11 +109,15 @@ def sync_device_statuses(db: Session, org_id: int | None = None) -> dict:
                 alert = Alert(org_id=dev.org_id, device_id=dev.id, kind=f"device_{desired}", severity=severity, message=f"{dev.hostname} is {desired}")
                 db.add(alert)
                 new_alerts.append(alert)
+            if desired == "offline" and mute is None:
+                went_offline.append(dev)
         publish({"type": "device", "device_id": dev.id, "hostname": dev.hostname, "status": dev.status, "org_id": dev.org_id})
 
     db.commit()
     for alert in new_alerts:
         db.refresh(alert)
         send_alert({"id": alert.id, "org_id": alert.org_id, "device_id": alert.device_id, "kind": alert.kind, "severity": alert.severity, "message": alert.message}, db)
+    for dev in went_offline:
+        automation_engine.device_went_offline(db, dev)
 
     return {"changed": changed, "alerts": len(new_alerts)}

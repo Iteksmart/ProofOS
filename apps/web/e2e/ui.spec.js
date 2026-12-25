@@ -149,6 +149,20 @@ test("monitor + scripts + automations", async ({ page }) => {
   await page.getByRole("button", { name: "Create rule" }).click();
   await expect(page.getByText("ui-auto")).toBeVisible({ timeout: 10000 });
   await page.getByRole("button", { name: "Simulate" }).click();
+
+  // The offline trigger offers only what it can do, and the simulation uses a real endpoint.
+  const rule = page.getByRole("form", { name: "New automation rule" });
+  await rule.getByLabel(/^Do/).selectOption("raise_ticket_priority");
+  await rule.getByLabel(/^When/).selectOption("device.offline");
+  await expect(rule.getByLabel(/^Do/)).toHaveValue("notify");
+  await expect(rule.getByText("Fires once when an agent has been silent for 10 minutes")).toBeVisible();
+  await rule.getByPlaceholder("name").fill("offline-servers");
+  await rule.getByLabel(/^Only if/).fill('{"field":"hostname","op":"eq","value":"monitor-ws-01"}');
+  await rule.getByRole("button", { name: "Create rule" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "offline-servers" })).toContainText("An endpoint goes offline");
+  await rule.getByLabel(/^When/).selectOption("device.offline");
+  await rule.getByRole("button", { name: "Simulate" }).click();
+  await expect(page.getByText(/offline-servers → notify/)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

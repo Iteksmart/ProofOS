@@ -831,7 +831,16 @@ it), and a role (section 1). Add a second admin or manager so approvals work.
 You cannot change your own access; ask another admin. Changing your password signs out your other devices. If the person
 knew passwords stored in the Vault, change those passwords too: ProofOS cannot take back something they have seen.
 
-### 14.2 Approvals
+### 14.2 Automation rules and approvals
+
+A rule on **Automations** says: when this happens, do that. It can start when a ticket is opened or closed, or when **an endpoint
+goes offline**.
+
+- **Offline** means the agent has been silent for 10 minutes, or a network device stopped answering its collector. The rule fires once per outage. A maintenance window holds it back; if the endpoint is still offline when the window ends, it fires then.
+- **Only if** limits the rule. For offline rules you can use `device_type`, `hostname` or `os`, for example `{"field":"device_type","op":"eq","value":"server"}`.
+- **Run a fix (script)**: an offline endpoint cannot run anything yet. The script is queued, and runs if the endpoint reconnects within 24 hours; after that it expires. The same script is never queued twice for one endpoint. Network devices have no agent, so scripts do not run on them.
+- The alert a rule raised closes by itself when the endpoint is back.
+- The kill switch stops rules from running scripts. They still notify.
 
 Actions proposed by the AI copilot or automations wait under **Approvals** until someone
 chooses **Approve** or **Deny**.

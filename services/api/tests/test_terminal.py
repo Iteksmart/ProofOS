@@ -59,8 +59,12 @@ def test_terminal_relay_records_and_receipts(auth_client):
     assert rec["status"] == "ended" and rec["recording_complete"] is True and len(rec["transcript_sha256"]) == 64
     assert [(e["d"], e["data"]) for e in rec["events"]] == [("in", "uptime\r"), ("out", "up 3 days\r\n")]
     assert rec["bytes_in"] == 7 and rec["bytes_out"] == 11
-    whats = [p["what"] for p in c.get("/v1/proof?limit=50").json()]
-    assert "remote.terminal.opened" in whats and "remote.terminal.closed" in whats
+    for _ in range(50):  # and the receipt is signed just after the recording is saved
+        whats = [p["what"] for p in c.get("/v1/proof?limit=50").json()]
+        if "remote.terminal.closed" in whats:
+            break
+        time.sleep(0.1)
+    assert whats.count("remote.terminal.opened") == 1 and whats.count("remote.terminal.closed") == 1
 
 
 def test_terminal_refusals(auth_client):
